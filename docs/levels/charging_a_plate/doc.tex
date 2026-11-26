@@ -1,0 +1,442 @@
+\documentclass{leveldoc}
+\DocUses{foundations,deflection_plates,power_supply,ramp_the_coil}
+\DocFingerprint{a2917129f404f425}
+
+\begin{document}
+
+\section{What the level asks}\label{sec:asks}
+
+The game's text:
+\leveldescription
+
+One ion ($q = \val{q}$, $m = \val{m}$) is launched from $(\val{xZero}, \val{yZero})$ along $+x$
+with $T_0 = \val{Tzero}$, in Newton's mechanics ($c = \infty$), and must enter the detector
+$\val{xDetLo} \le x \le \val{xDetHi}$, $\val{yDetLo} \le y \le \val{yDetHi}$; it has no acceptance
+window, kinetic window or gate. Two metal plates, boxes standing on the board's plane, lie above
+and below the launch line. The lower plate is grounded. The upper one is connected through a
+resistor $R = \val{R}$ to a DC source whose level $V_\mathrm{s}$ the player sets with the power
+supply on the plate's centre $(\val{xSup}, \val{ySup})$, on a slider from $-\val{vSlider}$ to
+$\val{vSlider}$; without the supply the source keeps the level file's value, $0$. Both plates
+start at potential $0$ (the upper plate's bias is grounded, and a supply sets the source, not the
+plate, \physref{2.10}), so the upper plate charges from the moment the ion is launched. A flight
+ends when the ion touches a plate (its box enlarged by a contact shell $\val{contact}$), leaves the
+world, enters the detector, or reaches $t = \val{tMax}$ (\xsecref{foundations}{sec:board}).
+
+The reference sets $V_\mathrm{s} = \val{Vs}$. The plate charges with the time constant
+$\tau = RC = \val{tau}$; while the ion passes between the plates it holds $\val{fIn}$\,\% to
+$\val{fOut}$\,\% of $V_\mathrm{s}$, and the negative plate pulls the positive ion up into the
+detector's left face. This is the circuits arc's first level, so this document derives what the
+arc shares: a plate's charge and potential through its coefficients of capacitance (here from the
+boundary elements, refined and extrapolated to the continuum), the circuit that charges it, the
+field of a plate whose potential changes, and the work that field does on the ion. It then marches
+the flight with an exact energy balance as its check and finds the interval of $V_\mathrm{s}$ that
+solves.
+
+\section{Setup}\label{sec:setup}
+
+The level file, field by field (the appendix reproduces it):
+\setuptable
+
+The plates are boxes $\val{len}$ long, $\val{thick}$ thick and $\val{height}$ high, symmetric about
+$z = 0$ (half-height $h_z = \val{hz}$). The upper plate, A, covers
+$\val{xTopA} \le x \le \val{xTopB}$, $\val{yTopA} \le y \le \val{yTopB}$; the lower one, B,
+$\val{xBotA} \le x \le \val{xBotB}$, $\val{yBotA} \le y \le \val{yBotB}$; the gap between their
+inner faces is $g = \val{gap}$, and the two are mirror images in the line $y = \val{yc}$. The ion
+starts with momentum $p_\mathrm{i} = \val{pZero}$ and speed $v_0 = \val{vZero}$; along the launch
+line it is between the plates' ends from $t_\mathrm{in} = \val{tIn}$ to
+$t_\mathrm{out} = \val{tOut}$. The world is $-1 \le x \le \val{xWorld}$, $-1 \le y \le \val{yWorld}$.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[axis equal image, width=0.92\linewidth, xmin=-1.6, xmax=31.6, ymin=-1.6, ymax=21.6,
+  xtick={0,5,...,30}, ytick={0,5,...,20}, tick label style={font=\small},
+  xlabel={$x$}, ylabel={$y$}, label style={font=\small}]
+  \draw[black!8] (0,0) grid (30,20);
+  \draw[black!45, dashed] (-1,-1) rectangle (\rawval{xWorld},\rawval{yWorld});
+  \fill[green!50!black, fill opacity=0.18] (\rawval{xDetLo},\rawval{yDetLo}) rectangle (\rawval{xDetHi},\rawval{yDetHi});
+  \draw[green!40!black] (\rawval{xDetLo},\rawval{yDetLo}) rectangle (\rawval{xDetHi},\rawval{yDetHi});
+  \fill[black!20] (\rawval{xTopA},\rawval{yTopA}) rectangle (\rawval{xTopB},\rawval{yTopB});
+  \draw[orange!80!black, thick] (\rawval{xTopA},\rawval{yTopA}) rectangle (\rawval{xTopB},\rawval{yTopB});
+  \fill[black!20] (\rawval{xBotA},\rawval{yBotA}) rectangle (\rawval{xBotB},\rawval{yBotB});
+  \draw[black!70] (\rawval{xBotA},\rawval{yBotA}) rectangle (\rawval{xBotB},\rawval{yBotB});
+  \addplot[thin, black!45] table {pathloin.dat};
+  \addplot[thin, black!45] table {pathhiin.dat};
+  \addplot[thick, orange!80!black, dashed] table {pathstatic.dat};
+  \addplot[very thick, blue!60!black] table {pathref.dat};
+  \fill (\rawval{xZero},\rawval{yZero}) circle[radius=0.15];
+\end{axis}
+\end{tikzpicture}
+\caption{The plates (grey; the charged one, A, outlined in orange), the detector (green) and the
+reference flight (blue). Dashed orange: the same supply with the plate charged at once, which lifts
+the ion over the detector. Grey: the flights just inside the two edges of the solving interval of
+\S\ref{sec:others}, one entering through the detector's bottom face near its right end, the other
+through its left face near the top.}
+\label{fig:board}
+\end{figure}
+
+\section{Principles and model}\label{sec:model}
+
+\begin{principles}
+  \item A conductor is an equipotential, and the charges of a set of conductors are linear in
+    their potentials, $Q_i = \sum_j C_{ij} V_j$, with the coefficients of capacitance $C_{ii}$ and
+    of induction $C_{ij}$, a matrix that Green's reciprocation theorem makes symmetric
+    (\Jackson{§1.11, eq.~(1.61), and Problem~1.12}). Column $j$ of $C$ is the charge of the unit
+    system: conductor $j$ at potential 1, the others at 0.
+  \item The plates' surface charge by the boundary elements of \levelref{deflection_plates}:
+    constant densities on rectangles, the integral \xeqref{deflection_plates}{eq:rectangle} and its
+    field, \xeqref{deflection_plates}{eq:p-u-simple} with the solid angle for the normal part, collocation
+    \xeqref{deflection_plates}{eq:collocation}, the mirror through $z = 0$ applied exactly.
+  \item The lumped circuit: a resistor carries $I = \Delta V/R$, the source holds its level, and
+    charge is conserved, so the current into the plate is the rate of its charge (\physref{2.9}).
+  \item Newton's equation with the electric force \xeqref{foundations}{eq:eom} at $c = \infty$;
+    the work of a time-dependent potential (\S\ref{sec:work}).
+  \item The board's rules; the classical Runge--Kutta method, cubic Hermite interpolation and the
+    error estimate from the step $2h$ (\xsecref{foundations}{sec:board},
+    \xsecref{foundations}{sec:numerics}), as in \xsecref{ramp_the_coil}{sec:march}; the composite
+    Simpson rule \xeqref{foundations}{eq:simpson}.
+\end{principles}
+
+The source drives a current through $R$ into plate A, whose potential $V(t)$ starts at $0$;
+plate B stays at $0$. At each instant the field is the electrostatic field of the plates at their
+present potentials. The ion starts at $\vect{x}(0) = (\val{xZero}, \val{yZero})$ with
+$\vect{p}(0) = (p_\mathrm{i}, 0)$ when the circuit starts, at $t = 0$, and moves until the first of
+the board's events. With $c = \infty$ Liénard's power \xeqref{foundations}{eq:larmor} vanishes:
+the ion does not radiate.
+
+\begin{assumption}{Quasi-static fields}\label{as:quasistatic}
+The plates' charge rearranges at once and its field fills space at once, so the field at each
+moment is the static one at the plates' present potentials, and the charging current makes no
+magnetic field. What this leaves out is of the order of the light time across the setup against
+$\tau$, and of $v/c$; in this level's world $c$ is infinite, and nothing is neglected. The game
+makes the same model, exact in its Newtonian plate levels (\physref{2.10}).
+\end{assumption}
+
+\begin{assumption}{An ideal lumped circuit}\label{as:lumped}
+The source holds its level exactly, the resistor obeys Ohm's law, and the leads have no
+resistance, inductance or capacitance of their own: the plates' capacitance is the circuit's only
+one. This is the game's circuit (\physref{2.9}).
+\end{assumption}
+
+\begin{assumption}{No back-action, no image}\label{as:backaction}
+The ion induces charge on the plates and so changes the current in the circuit (the
+Shockley--Ramo current); that is left out, as the game leaves it out (\physref{2.10}). The plate's
+charge tends to $C V_\mathrm{s} = \val{Qend}$, and the ion changes its potential by at most
+$\abs{q}/C$, a fraction $\val{backAction}$ of $\abs{V_\mathrm{s}}$. The ion's image force is left
+out too (\physref{2.7}): at the reference's closest approach to a plate, $\val{dminRef}$, its bound
+$q^2/d^2$ is $\val{imageRef}$ of $T_0$ per cell.
+\end{assumption}
+
+\begin{assumption}{The panels' continuum limit}\label{as:panels}
+The surface charge is computed on three meshes and extrapolated to the continuum
+(\S\ref{sec:mesh}); what the extrapolation leaves is estimated by its own correction:
+$\val{Cunc}$ in $C$, $\val{yRefUnc}$ in the reference's end height. This is the document's own
+approximation; the game solves the same problem on finite meshes of its own (\S\ref{sec:engine}).
+\end{assumption}
+
+\section{Derivation}\label{sec:derivation}
+
+\subsection{The plates' charges and the circuit's capacitance}\label{sec:capacitance}
+
+By the first principle the plates' charges are
+\begin{equation}\label{eq:maxwell}
+  Q_\mathrm{A} = C_\mathrm{AA}V_\mathrm{A} + C_\mathrm{AB}V_\mathrm{B}, \qquad
+  Q_\mathrm{B} = C_\mathrm{BA}V_\mathrm{A} + C_\mathrm{BB}V_\mathrm{B},
+\end{equation}
+with $C_\mathrm{AB} = C_\mathrm{BA}$; the reflection in $y = \val{yc}$ exchanges the plates, so also
+$C_\mathrm{AA} = C_\mathrm{BB}$. With B grounded, $Q_\mathrm{A} = C V_\mathrm{A}$ with
+$C = C_\mathrm{AA}$: the charge on A per unit of its potential, the other conductor grounded,
+Jackson's capacitance of a conductor among others. The column of A is the unit system with A at 1
+and B at 0: the densities $\sigma_k$ that solve \xeqref{deflection_plates}{eq:collocation} with
+the right-hand side 1 on A's rectangles and 0 on B's. Then
+$C_\mathrm{AA} = 2\sum_{k \in \mathrm{A}} \sigma_k a_k$ and
+$C_\mathrm{BA} = 2\sum_{k \in \mathrm{B}} \sigma_k a_k$, with $a_k$ a rectangle's area and the
+factor 2 for the mirror half below $z = 0$.
+
+\subsection{The mesh and the continuum limit}\label{sec:mesh}
+
+Each plate's upper half is meshed as in \xsecref{deflection_plates}{sec:plates}: the four side faces
+from $z = 0$ to $h_z$, and the top face. The density is singular at the boxes' edges, so the
+rectangles are graded towards them: an edge from $a$ to $b$ in $n$ parts is cut at the
+Chebyshev--Lobatto points
+\begin{equation}\label{eq:nodes}
+  s_k = a + \frac{b - a}{2}\left(1 - \cos\frac{\pi k}{n}\right), \qquad k = 0, \dots, n,
+\end{equation}
+dense at both ends, and the half-height, whose foot $z = 0$ is the mirror plane and not an edge,
+at $s_k = h_z\sin(\pi k/2n)$, dense at the top only. Mesh $k$ has
+\begin{equation}\label{eq:counts}
+  (n_x, n_y, n_z) = k\,(\val{bx}, \val{by}, \val{bz})
+\end{equation}
+parts along the length, across the thickness and up the half-height, so that the thin faces are
+refined with the rest; a plate has $2n_xn_z + 2n_yn_z + n_xn_y$ rectangles, the two plates
+$\val{nA}$, $\val{nB}$ and $\val{nC}$ for $k = 1, 2, 4$.
+
+A quantity computed on the three meshes, $q_1, q_2, q_3$, approaches its continuum value as
+$q_k \approx q_\infty + a\,k^{-p}$; with the ratio of successive changes
+$r = (q_2 - q_1)/(q_3 - q_2) = 2^p$,
+\begin{equation}\label{eq:richardson}
+  q_\infty = q_3 + \frac{q_3 - q_2}{r - 1},
+\end{equation}
+Richardson's extrapolation with the observed order. The size of the correction,
+$\abs{q_3 - q_2}/(r - 1)$, is taken as the uncertainty of $q_\infty$. A fourth mesh, $k = 3$
+($\val{nD}$ rectangles), tests the power law in \S\ref{sec:hand}.
+
+The scheme is checked on a problem with a known answer, the unit cube (one box, meshes
+$(n, n, n/2)$ with $n = \val{cubeNA}, \val{cubeNB}, \val{cubeNC}$): $C = \val{cubeA}$,
+$\val{cubeB}$, $\val{cubeC}$, extrapolated to $\val{cubeInf}$ ($r = \val{cubeRatio}$), within
+$\val{cubeErr}$ of the value $\val{cubeRef}$ that PHYSICS.md's test E1 takes from Hwang and Douglas
+(2004) (\physref{9}); the finest mesh alone is $\val{cubeErrLast}$ off. The collocation systems are
+solved by LU to residuals of $\val{solveRes}$.
+
+For the plates, $C_\mathrm{AA} = \val{CA}$, $\val{CB}$, $\val{CC}$ on the three meshes
+($r = \val{Cratio}$, order $p = \val{orderC}$) give
+\begin{equation}\label{eq:capacitance}
+  C = \val{Cinf} \pm \val{Cunc}, \qquad \tau = RC = \val{tau},
+\end{equation}
+and $C_\mathrm{AB} = \val{Cab}$. The parallel-plate formula $A/(4\pi g)$, with the facing area
+$A = \val{len} \times \val{height}$, gives only $\val{Cpar}$, a factor $\val{Cratiopar}$ less: the
+plates are about as far apart as they are high, and most of A's field lines end elsewhere than on
+B. Alone, without B, plate A has the capacitance $\val{Ciso}$ (the same meshes and extrapolation);
+the grounded B raises it to $C$ and carries the fraction $-C_\mathrm{BA}/C_\mathrm{AA} =
+\val{induced}$ of A's charge, opposite in sign; the rest of A's field ends at infinity.
+
+\subsection{The charging}\label{sec:charging}
+
+The source drives the current $I = (V_\mathrm{s} - V)/R$ through the resistor into A, and charge
+conservation makes it the rate of A's charge, $I = \dd Q_\mathrm{A}/\dd t = C\,\dd V/\dd t$ by
+\eqref{eq:maxwell} with $V_\mathrm{B} = 0$. So $\tau\,\dd V/\dd t = V_\mathrm{s} - V$ with
+$V(0) = 0$:
+\begin{equation}\label{eq:charging}
+  V(t) = V_\mathrm{s}\left(1 - e^{-t/\tau}\right), \qquad
+  I(t) = \frac{V_\mathrm{s}}{R}\,e^{-t/\tau}, \qquad \tau = RC.
+\end{equation}
+At $t_\mathrm{in}$, at the middle $\tfrac12(t_\mathrm{in} + t_\mathrm{out}) = \val{tMid}$ and at
+$t_\mathrm{out}$ the plate holds $\val{fIn}$\,\%, $\val{fMid}$\,\% and $\val{fOut}$\,\% of
+$V_\mathrm{s}$; the current starts at $V_\mathrm{s}/R = \val{Iinit}$. The source does the work
+$\int V_\mathrm{s} I\,\dd t = CV_\mathrm{s}^2$; the plate stores $\tfrac12 CV_\mathrm{s}^2$
+(\Jackson{eq.~(1.62)} with $V_\mathrm{B} = 0$), and the resistor turns
+$\int I^2R\,\dd t = V_\mathrm{s}^2\tau/2R = \tfrac12 CV_\mathrm{s}^2$ into heat: half the work,
+whatever $R$ is.
+
+\subsection{The field of a charging plate}\label{sec:superposition}
+
+The static potential is linear in the plates' potentials. With $\phi_1$ and $\vect{E}_1$ the unit
+system's (A at 1, B at 0), the quasi-static model (\ref{as:quasistatic}) gives at every instant
+\begin{equation}\label{eq:superposition}
+  \phi(\vect{x}, t) = V(t)\,\phi_1(\vect{x}), \qquad \vect{E}(\vect{x}, t) = V(t)\,\vect{E}_1(\vect{x}).
+\end{equation}
+At the gap's centre $(\val{xc}, \val{yc})$, $E_{1,y} = \val{eyUnit}$ against the uniform gap's
+$-1/g = \val{eyUniform}$ \xeqref{deflection_plates}{eq:uniform}, smaller in size by the fraction
+$\val{eyRel}$, as for the static plates of \levelref{power_supply}; there $\phi_1 = \val{phiUnit}$. The plate's potential
+reaches far: at the launch point $\phi_1 = \val{phiLaunch}$.
+
+\subsection{The motion and the work of the changing potential}\label{sec:work}
+
+The ion moves by $m\,\dd\vect{v}/\dd t = qV(t)\,\vect{E}_1(\vect{x})$. Its potential energy
+$qV(t)\phi_1(\vect{x})$ now changes with time as well as with place, and the energy is not
+conserved: with $\dd T/\dd t = q\vect{E}\cdot\vect{v} = -qV\,\vect{v}\cdot\nabla\phi_1$,
+\[
+  \deriv{}{t}\Big[T + qV(t)\phi_1(\vect{x})\Big]
+    = -qV\,\vect{v}\cdot\nabla\phi_1 + qV\,\vect{v}\cdot\nabla\phi_1 + q\dot V\phi_1
+    = q\dot V\phi_1 .
+\]
+With $V(0) = 0$,
+\begin{equation}\label{eq:work-plate}
+  W = T + qV(t)\,\phi_1(\vect{x}) - w = T_0, \qquad
+  w(t) = \int_0^t q\,\dot V(t')\,\phi_1\big(\vect{x}(t')\big)\,\dd t',
+\end{equation}
+which the march carries as a fifth state and checks. For the reference $qV\phi_1 < 0$ in the gap:
+the ion falls into the potential well while it is shallow and climbs out after it has deepened,
+$w < 0$, and it leaves slower than it came.
+
+\subsection{The kick to first order}\label{sec:first}
+
+Along the undeflected line $x = x_0 + v_0t$, $y = y_0$ the transverse force is
+$qV(t)E_{1,y}$; to first order in $V_\mathrm{s}$ the height at the time
+$t^* = (x_\mathrm{det} - x_0)/v_0 = \val{tStar}$ when the line meets the detector's face is
+\begin{equation}\label{eq:first-order}
+  y^{(1)} = y_0 + \frac{qV_\mathrm{s}}{m}\int_0^{t^*}(t^* - t)\left(1 - e^{-t/\tau}\right)
+    E_{1,y}(x_0 + v_0t, y_0)\,\dd t .
+\end{equation}
+Against the same plate charged at once (the factor $1 - e^{-t/\tau}$ replaced by 1), the charging
+scales the lift by the fraction
+$f = \int(t^* - t)(1 - e^{-t/\tau})E_{1,y}\,\dd t \big/ \int(t^* - t)E_{1,y}\,\dd t$: to first
+order the charging plate at $V_\mathrm{s}$ acts as a static plate at $fV_\mathrm{s}$. In the
+uniform-gap limit ($E_{1,y} = -1/g$ between the plates' ends, 0 outside) the integral is
+elementary,
+\begin{equation}\label{eq:uniform-kick}
+  \int_{t_\mathrm{in}}^{t_\mathrm{out}}(t^* - t)\left(1 - e^{-t/\tau}\right)\dd t
+  = \Big[t^*t - \tfrac12 t^2 + \tau(t^* - t)\,e^{-t/\tau} - \tau^2e^{-t/\tau}\Big]_{t_\mathrm{in}}^{t_\mathrm{out}},
+\end{equation}
+as differentiating the bracket shows. Figure~\ref{fig:charging} shows the two factors of the
+integrand that set $f$: the plate fills while the ion approaches, and the field along the line
+reaches well beyond the plates' ends, where the plate holds least before and most after.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.9\linewidth, height=0.42\linewidth, xmin=0, xmax=\rawval{tStar}, ymin=0, ymax=1.05,
+  xlabel={$t = (x - x_0)/v_0$}, tick label style={font=\small}, label style={font=\small},
+  legend style={font=\small, at={(0.98,0.45)}, anchor=east}, legend cell align=left]
+  \fill[black!8] (\rawval{tIn},0) rectangle (\rawval{tOut},1.05);
+  \addplot[thick, orange!80!black] table {charging.dat};
+  \addlegendentry{$V(t)/V_\mathrm{s} = 1 - e^{-t/\tau}$}
+  \addplot[thick, blue!60!black] table {linefield.dat};
+  \addlegendentry{$-g\,E_{1,y}(x_0 + v_0t, y_0)$}
+\end{axis}
+\end{tikzpicture}
+\caption{The charging fraction \eqref{eq:charging} and the unit system's transverse field along the
+launch line, relative to the uniform gap's $-1/g$, against the time at which the undeflected ion
+passes; grey: between the plates' ends.}
+\label{fig:charging}
+\end{figure}
+
+\subsection{The march and the edges of the window}\label{sec:march}
+
+There is no closed form. The state $(x, y, p_x, p_y, w)$ is marched by
+\xeqref{foundations}{eq:rk4} at $h = \val{H}$, the field \eqref{eq:superposition} summed over the
+panels at every stage. After each step the cubic Hermite interpolant is sampled at 64 points for
+the events (the plates' boxes enlarged by $\val{contact}$, then the world, then the detector), and
+the first is refined by 80 bisections. The error is estimated against the run at $2h$ as
+$\abs{\Delta}/15$ (\xsecref{foundations}{sec:numerics}).
+
+An edge of the interval of $V_\mathrm{s}$ that solves is a path through a corner of the detector.
+The ion climbs all the way, so it enters if it is above the bottom face at the right end,
+$y(x_\mathrm{det,hi}) \ge y_\mathrm{det,lo}$, and not above the top at the left end,
+$y(x_\mathrm{det,lo}) \le y_\mathrm{det,hi}$: the lower edge passes the corner
+$(\val{edgeLoX}, \val{edgeLoY})$, the upper edge the corner $(\val{edgeHiX}, \val{edgeHiY})$. The
+flight is marched past the detector, its heights read on the interpolant at the two abscissae,
+and each condition $g(V_\mathrm{s}) = y - y_\mathrm{corner} = 0$ solved by the secant method,
+$V_{k+1} = V_k - g_k(V_k - V_{k-1})/(g_k - g_{k-1})$, from guesses that scale the reference by
+\eqref{eq:first-order}'s proportionality, until $\abs{g} < 10^{-11}$; on each mesh, then
+\eqref{eq:richardson}.
+
+\section{The reference solution by hand}\label{sec:hand}
+
+\begin{procedure}
+  \item\label{st:cap} \emph{The capacitance.} Mesh the plates by \eqref{eq:nodes} and
+    \eqref{eq:counts}, solve \xeqref{deflection_plates}{eq:collocation} for the unit systems, and
+    sum the charges (\S\ref{sec:capacitance}): $C = \val{CA}$, $\val{CB}$, $\val{CC}$, so by
+    \eqref{eq:richardson} $C = \val{Cinf}$ and $\tau = \val{tau}$.
+  \item\label{st:charging} \emph{The charging.} By \eqref{eq:charging} the plate holds
+    $\val{fIn}$\,\% of $V_\mathrm{s} = \val{Vs}$ when the ion reaches the plates' ends and
+    $\val{fOut}$\,\% when it leaves them.
+  \item\label{st:first} \emph{The first-order kick.} $E_{1,y}$ along the launch line from the
+    finest mesh's panels, \eqref{eq:first-order} by Simpson's rule with $\val{nq}$ intervals of
+    $\val{hq}$: $y^{(1)} = \val{yFirst}$, a lift of $\val{liftFirst}$, and $f = \val{frac}$, so the
+    charging plate acts as a static one at $fV_\mathrm{s} = \val{vEff}$. The uniform gap,
+    \eqref{eq:uniform-kick}, gives $f = \val{fracUniform}$ and $y^{(1)} = \val{yUniform}$: the
+    fringe fields beyond the plates' ends carry $\val{fringePct}$\,\% of the first-order lift.
+  \item\label{st:march} \emph{The march} on the finest mesh (\S\ref{sec:march}), every
+    $5$ time units and at the entry:
+
+    \smallskip
+    \centerline{\val{march}}
+    \smallskip
+
+    The ion enters the detector through its \val{faceRef} face after $\val{stepsRef}$ steps; it
+    passes the plates no nearer than $\val{dminRef}$.
+  \item\label{st:mesh} \emph{The continuum.} The entry's height on the three meshes is
+    $\val{yA}$, $\val{yB}$, $\val{yC}$ (order $\val{orderY}$), so $y_\mathrm{e} = \val{yRef}$ by
+    \eqref{eq:richardson}; the mesh $k = 3$ gives $\val{yD}$, within $\val{checkDev}$ of the power
+    law through the three. Likewise $t_\mathrm{e} = \val{tRef}$, $\vect{p}_\mathrm{e} =
+    (\val{pxRef}, \val{pyRef})$, at $\val{angRef}^\circ$ above the axis, and the kinetic energy
+    $T_\mathrm{e} = \val{kinRef}$.
+  \item\label{st:checks} \emph{The checks.} $W$ of \eqref{eq:work-plate} stays at $T_0$ to
+    $\val{wDev}$ on every flight and mesh; the step error is $\val{errStep}$. The changing
+    potential did the work $w = \val{workRef}$, and at the entry the ion still has the potential
+    energy $qV\phi_1 = \val{potEnd}$ (the plate then at $\val{vEnd}$\,\% of $V_\mathrm{s}$), so it
+    arrives with $\val{kinLoss}$ less kinetic energy than it was launched with, $\val{kinLossPct}$\,\%
+    of $T_0$. The first-order lift misses the march's $\val{liftRef}$ by $\val{firstRel}$ of it:
+    the ion rises towards plate A, where the field is stronger.
+\end{procedure}
+
+\begin{result}[The reference flight]
+With $V_\mathrm{s} = \val{Vs}$ the plate charges with $\tau = \val{tau}$, and the ion enters the
+detector through its left face at $(\val{xRef}, \val{yRef})$ at $t = \val{tRef}$. The level is
+solved.
+\end{result}
+
+\section{Comparison with the game}\label{sec:comparison}
+
+\comparisontable
+
+The game's verified run is a constant-panel solution at the verification's panel size
+$\val{panelV}$, its preview at $\val{panelP}$ (\physref{2.7}). Our continuum value is exact to its
+extrapolation's uncertainty; the game's carries the error of its mesh. That error is estimated
+before comparing by our own scheme at the same panel sizes, $(n_x, n_y, n_z) = \val{cV}$ and
+$\val{cP}$ ($\val{nV}$ and $\val{nP}$ rectangles), whose end height is off by $\val{dVy}$ and
+$\val{dPy}$, and whose end time is off by $\val{dVt}$ at the verification's size; a different
+discretization at the same size errs by the same order, and the tolerances allow three times our
+scheme's error, plus the extrapolation's uncertainty and ten times the step error: $\val{tolY}$ in
+height, $\val{tolT}$ in time and $\val{tolK}$ in the kinetic energy for the reference, and
+$\val{tolPY}$ for its preview's height. Faces and the supply's off state, which fix a coordinate
+exactly, get $10^{-9}$.
+
+The game's verified end height differs from ours by $\val{cmpRefYDiff}$ and its preview's by
+$\val{cmpRefPYDiff}$: the size of our own scheme's error at the same panel sizes, below the
+continuum like ours, and smaller at the finer size. The comparison resolves the circuit: the end
+height's sensitivity to the time constant is $\partial y_\mathrm{e}/\partial\ln\tau =
+\val{sensTau}$, so an error of $\val{tauResolved}$\,\% in the game's $\tau$ alone would use the
+whole tolerance.
+
+The largest difference is in the entry point of the flight just inside the lower edge,
+$\val{cmpLoInXeDiff}$ in $x_\mathrm{e}$ (and $\val{cmpLoInTeDiff}$ in its time): it enters through
+the bottom face with the slope $\val{LoInSlope}$, so an error in its height moves the entry along
+the face by that error divided by the slope; its tolerance follows from the same rule.
+
+\section{Other solutions}\label{sec:others}
+
+With no supply placed the source stays at $0$, the plates carry no charge, and the ion flies
+straight out through the world's \val{offFace} edge at $t = \val{offT}$. Charged at once, the same
+supply $\val{Vs}$ would lift it to $\val{staticYDet}$ at the detector's face, over the detector; it
+leaves at $y = \val{staticY}$ (Figure~\ref{fig:board}). The charging is what makes this setting
+solve. Half the reference, $\val{HalfVs}$, lifts the ion only to $\val{HalfYDet}$ at the
+detector's face, and it leaves at $\val{HalfY}$; the opposite sign, $\val{RevVs}$, pushes it down
+to $\val{RevYDet}$ there (it leaves at $\val{RevY}$). To first order the lift is odd in
+$V_\mathrm{s}$ \eqref{eq:first-order}, so only negative settings can solve.
+
+The settings that solve form one interval (\S\ref{sec:march}):
+\begin{equation}\label{eq:window}
+  \val{edgeHi} \;<\; V_\mathrm{s} \;<\; \val{edgeLo},
+\end{equation}
+uncertain by $\val{edgeHiUnc}$ and $\val{edgeLoUnc}$, $\val{width}$ wide, $\val{widthPct}$\,\% of
+the slider's range. It holds none of the points the slider rule keeps clear: $0$, the ends
+$\pm\val{vSlider}$ and the halves' middles $\pm\val{vSliderMid}$. At the weaker edge the path
+passes the detector's lower right corner, at the stronger one its upper left corner; both stay
+more than $\val{edgeHiDmin}$ from the plates. The game's verdicts on settings just inside and just
+outside each edge, $\val{LoInMargin}$\,\%, $\val{LoOutMargin}$\,\%, $\val{HiInMargin}$\,\% and
+$\val{HiOutMargin}$\,\% from it (the table's rows labelled by their settings), agree with
+\eqref{eq:window}. Those margins are wider than the game's mesh can move an edge: our scheme at the
+verification's panel size moves them by $\val{edgeLoShift}$ and $\val{edgeHiShift}$, and three
+times that plus the edges' uncertainties is $\val{edgeAllow}$.
+
+\section{What the game computes}\label{sec:engine}
+
+The game solves the plates by the boundary element method with flat triangles of constant density,
+graded towards the edges, the mirror through $z = 0$ applied exactly, at the panel sizes
+$\val{panelP}$ (preview) and $\val{panelV}$ (verification) (\physref{2.7}). Its circuit takes the
+driven plate's block of the capacitance matrix, with the grounded plate as ground, and is
+integrated by modified nodal analysis and the stiff integrator RADAU5 at tolerance $10^{-12}$
+(\physref{2.9}, \physref{5.4}); for this chain it is the exponential \eqref{eq:charging}, which its
+tests Z4 and Z10 match to about $10^{-10}$. The field is the static solution plus
+$(V(t) - V(0))$ times the unit system's, \eqref{eq:superposition}, and the ion flies in it with the
+adaptive eighth-order Runge--Kutta method, its steps ending on the circuit's (\physref{2.10},
+\physref{5}, \physref{6}), verified as in \physref{7}. The back-action is left out and bounded
+(\ref{as:backaction}).
+
+Everything but the mesh is the same problem, solved to about $10^{-10}$ by the game and here to
+the step error $\val{errStep}$ and the extrapolation's uncertainty (\ref{as:panels}); the differences in \S\ref{sec:comparison} are the game's mesh, of
+the size the same panel sizes give in our scheme.
+
+\section{Further reading}\label{sec:reading}
+
+Coefficients of capacitance and the conductors' energy: \Jackson{§1.11}; Green's reciprocation
+theorem: \Jackson{Problem~1.12}. The plates' boundary elements: \levelref{deflection_plates}; the
+same plates at a fixed potential: \levelref{power_supply}; a field that changes in time, with an
+exact invariant of the march: \levelref{ramp_the_coil}. The engine's circuits:
+\physref{2.9}--\physref{2.10}.
+
+\levelfileappendix
+
+\end{document}

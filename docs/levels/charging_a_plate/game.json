@@ -1,0 +1,487 @@
+{
+ "level_file": "levels/49_charging_a_plate.json",
+ "level_sha256": "a2917129f404f425",
+ "golden_hash": "b768fbaeeb9f4406",
+ "recorded": "2026-11-26",
+ "command": "generator scan <level file> <the reference, then placements.json>",
+ "results": [
+  {
+   "flights": [
+    {
+     "disturbance": 1,
+     "outcome": "Arrived",
+     "preview": {
+      "end": {
+       "p": [
+        0.9660997690028058,
+        0.16353161372872574,
+        0.0
+       ],
+       "t": 27.138346080258334,
+       "x": [
+        27.0,
+        12.491527232934828,
+        0.0
+       ]
+      },
+      "energy_max_abs_error": null,
+      "kinetic_initial": 0.5,
+      "outcome": "Arrived",
+      "radiated_energy": 0.0,
+      "steps": 118
+     },
+     "shot": 1,
+     "status": "Verified",
+     "verified": {
+      "end": {
+       "p": [
+        0.9660844924512009,
+        0.163559855781125,
+        0.0
+       ],
+       "t": 27.13850447486792,
+       "x": [
+        27.0,
+        12.491842445431345,
+        0.0
+       ]
+      },
+      "energy_max_abs_error": null,
+      "kinetic_initial": 0.5,
+      "outcome": "Arrived",
+      "radiated_energy": 0.0,
+      "steps": 118
+     }
+    }
+   ],
+   "placement": [
+    {
+     "kind": "supply",
+     "node": [
+      11,
+      13,
+      0
+     ],
+     "value": -120000.0
+    }
+   ]
+  },
+  {
+   "flights": [
+    {
+     "disturbance": 1,
+     "outcome": "LeftBounds",
+     "preview": {
+      "end": {
+       "p": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "t": 30.999999999999993,
+       "x": [
+        31.0,
+        10.0,
+        0.0
+       ]
+      },
+      "energy_max_abs_error": null,
+      "kinetic_initial": 0.5,
+      "outcome": "LeftBounds",
+      "radiated_energy": 0.0,
+      "steps": 20
+     },
+     "shot": 1,
+     "status": "Verified",
+     "verified": {
+      "end": {
+       "p": [
+        1.0,
+        0.0,
+        0.0
+       ],
+       "t": 30.999999999999993,
+       "x": [
+        31.0,
+        10.0,
+        0.0
+       ]
+      },
+      "energy_max_abs_error": null,
+      "kinetic_initial": 0.5,
+      "outcome": "LeftBounds",
+      "radiated_energy": 0.0,
+      "steps": 23
+     }
+    }
+   ],
+   "placement": []
+  },
+  {
+   "flights": [
+    {
+     "disturbance": 1,
+     "outcome": "LeftBounds",
+     "preview": {
+      "end": {
+       "p": [
+        0.9854070664611553,
+        0.08168187529949077,
+        0.0
+       ],
+       "t": 31.08807787007716,
+       "x": [
+        31.0,
+        11.553785697721596,
+        0.0
+       ]
+      },
+      "energy_max_abs_error": null,
+      "kinetic_initial": 0.5,
+      "outcome": "LeftBounds",
+      "radiated_energy": 0.0,
+      "steps": 127
+     },
+     "shot": 1,
+     "status": "Verified",
+     "verified": {
+      "end": {
+       "p": [
+        0.9854000598048298,
+        0.08169836686818582,
+        0.0
+       ],
+       "t": 31.088175989596945,
+       "x": [
+        31.0,
+        11.554026504191812,
+        0.0
+       ]
+      },
+      "energy_max_abs_error": null,
+      "kinetic_initial": 0.5,
+      "outcome": "LeftBounds",
+      "radiated_energy": 0.0,
+      "steps": 127
+     }
+    }
+   ],
+   "placement": [
+    {
+     "kind": "supply",
+     "node": [
+      11,
+      13,
+      0
+     ],
+     "value": -60000.0
+    }
+   ]
+  },
+  {
+   "flights": [
+    {
+     "disturbance": 1,
+     "outcome": "LeftBounds",
+     "preview": {
+      "end": {
+       "p": [
+        1.0083062838373251,
+        -0.1597826494114572,
+        0.0
+       ],
+       "t": 31.093230290034708,
+       "x": [
+        31.0,
+        6.985613263329467,
+        0.0
+       ]
+      },
+      "energy_max_abs_error": null,
+      "kinetic_initial": 0.5,
+      "outcome": "LeftBounds",
+      "radiated_energy": 0.0,
+      "steps": 127
+     },
+     "shot": 1,
+     "status": "Verified",
+     "verified": {
+      "end": {
+       "p": [
+        1.0083092279532408,
+        -0.15982036908175806,
+        0.0
+       ],
+       "t": 31.09313293058349,
+       "x": [
+        31.0,
+        6.985074444801299,
+        0.0
+       ]
+      },
+      "energy_max_abs_error": null,
+      "kinetic_initial": 0.5,
+      "outcome": "LeftBounds",
+      "radiated_energy": 0.0,
+      "steps": 127
+     }
+    }
+   ],
+   "placement": [
+    {
+     "kind": "supply",
+     "node": [
+      11,
+      13,
+      0
+     ],
+     "value": 120000.0
+    }
+   ]
+  },
+  {
+   "flights": [
+    {
+     "disturbance": 1,
+     "outcome": "Arrived",
+     "preview": {
+      "end": {
+       "p": [
+        0.9788040582929146,
+        0.11091615775318195,
+        0.0
+       ],
+       "t": 30.046267514461803,
+       "x": [
+        29.924896453938164,
+        12.0,
+        0.0
+       ]
+      },
+      "energy_max_abs_error": null,
+      "kinetic_initial": 0.5,
+      "outcome": "Arrived",
+      "radiated_energy": 0.0,
+      "steps": 125
+     },
+     "shot": 1,
+     "status": "Verified",
+     "verified": {
+      "end": {
+       "p": [
+        0.9787951562157959,
+        0.11093732267244527,
+        0.0
+       ],
+       "t": 30.043745777892756,
+       "x": [
+        29.922301257559017,
+        12.0,
+        0.0
+       ]
+      },
+      "energy_max_abs_error": null,
+      "kinetic_initial": 0.5,
+      "outcome": "Arrived",
+      "radiated_energy": 0.0,
+      "steps": 125
+     }
+    }
+   ],
+   "placement": [
+    {
+     "kind": "supply",
+     "node": [
+      11,
+      13,
+      0
+     ],
+     "value": -81400.0
+    }
+   ]
+  },
+  {
+   "flights": [
+    {
+     "disturbance": 1,
+     "outcome": "LeftBounds",
+     "preview": {
+      "end": {
+       "p": [
+        0.9786351121694542,
+        0.1099021700990894,
+        0.0
+       ],
+       "t": 31.14252466423401,
+       "x": [
+        31.0,
+        12.100507937923556,
+        0.0
+       ]
+      },
+      "energy_max_abs_error": null,
+      "kinetic_initial": 0.5,
+      "outcome": "LeftBounds",
+      "radiated_energy": 0.0,
+      "steps": 127
+     },
+     "shot": 1,
+     "status": "Verified",
+     "verified": {
+      "end": {
+       "p": [
+        0.9786249034468134,
+        0.10992347601659257,
+        0.0
+       ],
+       "t": 31.142664118657507,
+       "x": [
+        31.0,
+        12.100824071647796,
+        0.0
+       ]
+      },
+      "energy_max_abs_error": null,
+      "kinetic_initial": 0.5,
+      "outcome": "LeftBounds",
+      "radiated_energy": 0.0,
+      "steps": 127
+     }
+    }
+   ],
+   "placement": [
+    {
+     "kind": "supply",
+     "node": [
+      11,
+      13,
+      0
+     ],
+     "value": -80600.0
+    }
+   ]
+  },
+  {
+   "flights": [
+    {
+     "disturbance": 1,
+     "outcome": "Arrived",
+     "preview": {
+      "end": {
+       "p": [
+        0.956218422634199,
+        0.19444604598032483,
+        0.0
+       ],
+       "t": 27.20116101275655,
+       "x": [
+        27.0,
+        12.983051681739335,
+        0.0
+       ]
+      },
+      "energy_max_abs_error": null,
+      "kinetic_initial": 0.5,
+      "outcome": "Arrived",
+      "radiated_energy": 0.0,
+      "steps": 118
+     },
+     "shot": 1,
+     "status": "Verified",
+     "verified": {
+      "end": {
+       "p": [
+        0.9561991311848657,
+        0.1944773200018329,
+        0.0
+       ],
+       "t": 27.201355484070515,
+       "x": [
+        27.0,
+        12.983408914027464,
+        0.0
+       ]
+      },
+      "energy_max_abs_error": null,
+      "kinetic_initial": 0.5,
+      "outcome": "Arrived",
+      "radiated_energy": 0.0,
+      "steps": 119
+     }
+    }
+   ],
+   "placement": [
+    {
+     "kind": "supply",
+     "node": [
+      11,
+      13,
+      0
+     ],
+     "value": -142500.0
+    }
+   ]
+  },
+  {
+   "flights": [
+    {
+     "disturbance": 1,
+     "outcome": "LeftBounds",
+     "preview": {
+      "end": {
+       "p": [
+        0.9517914039507657,
+        0.19676375319573758,
+        0.0
+       ],
+       "t": 31.400479577453176,
+       "x": [
+        31.0,
+        13.83870920761665,
+        0.0
+       ]
+      },
+      "energy_max_abs_error": null,
+      "kinetic_initial": 0.5,
+      "outcome": "LeftBounds",
+      "radiated_energy": 0.0,
+      "steps": 128
+     },
+     "shot": 1,
+     "status": "Verified",
+     "verified": {
+      "end": {
+       "p": [
+        0.951769329300357,
+        0.19679570734967095,
+        0.0
+       ],
+       "t": 31.400768342310677,
+       "x": [
+        31.0,
+        13.839219996784767,
+        0.0
+       ]
+      },
+      "energy_max_abs_error": null,
+      "kinetic_initial": 0.5,
+      "outcome": "LeftBounds",
+      "radiated_energy": 0.0,
+      "steps": 128
+     }
+    }
+   ],
+   "placement": [
+    {
+     "kind": "supply",
+     "node": [
+      11,
+      13,
+      0
+     ],
+     "value": -143900.0
+    }
+   ]
+  }
+ ]
+}
