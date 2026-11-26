@@ -1,4 +1,4 @@
-# Handoff (2026-11-14): where the work stands and what comes next
+# Handoff (2026-11-26): where the work stands and what comes next
 
 Read this instead of the previous sessions' transcripts. Project rules: `CLAUDE.md`; the
 self-field plan and its log: `docs/DARWIN.md` §4–5; the metals' plan: `docs/DRUDE.md`
@@ -7,6 +7,63 @@ self-field plan and its log: `docs/DARWIN.md` §4–5; the metals' plan: `docs/D
 Levels are named here, not numbered: the numbers move when a level is added (the Corbino
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
 quoted (#34, #61) are a past session's list, kept as labels only.
+
+## Start here (the session of 2026-11-26)
+
+**The owner (2026-11-26): postpone the level documents; make new levels next.** The
+documents stop at Charging a plate (49), committed and pushed (`1308eea`); the next in order,
+when they resume, is Chopper (50) (*Next*, item 6, has the method notes). Nothing is in
+progress and the tree is clean: `main` = `worktree-tubes-next` = `origin/main` at this
+handoff's commit.
+
+**The plan shown to the owner, waiting for the owner to choose where to start** (the
+sources: *Next* below, `docs/DRUDE.md` Phases 2–4, `docs/CURRICULUM.md` arcs 13–15, SPEC.md
+§8 and §14):
+
+1. *Almost ready, one decision:* **Thermal noise** (opens a *Heat and noise* arc). Its
+   engine is committed (`1d483cc`: the measures `Measure::SpreadRatio` and `Measure::Decay`,
+   DEC-42; the thermal-wall contacts `MetalSpec::thermal_contacts`, DEC-43; tests D13, D14,
+   Y31; PHYSICS.md §2.11 *Thermal noise*; `pairs.py` `tube_noise`). The level is not
+   designed: the planned capacitance control (a grounded plate beside the floating contact)
+   moves `C` by at most 15 %, and the goals' error bars (ratio ±19 %, decay ±14 %) need a
+   factor of two. **Recommended, waiting on the owner:** a capacitor as a new player control
+   (a lumped capacitance on the contact, a list or a log slider over a decade; the engine has
+   `circuits[].capacitance`). Measured: RC about 2, preview 24.4 s, verification 112.5 s.
+   The prototypes and checks: `prototypes/noise/` (`LEVEL_CHECKS.md`, `proto2.py --thermal`).
+2. *Levels the engine builds as it is:* **Tuned tank** and **Plasma resonance** (the
+   frequency slider, DEC-30), **Relaxation** (a kicked floating contact rings at ω_p),
+   **Calibrated field** (a Hall probe reads the solenoid that turns a beam onto a collector;
+   prototype first). **Generator** is high risk: at the levels' frequencies a cut does not
+   open a ring (*The finding that changes the Transformer's design*, below); measure before
+   designing. **Resistive anode** was prototyped and steered too weakly (DEC-11).
+   Blocked by open numerics: **Carriers' inertia** (the AC mobility's phase, *State*) and the
+   **Transformer** (an interlude, below).
+3. *Small extensions:* a **uniform AC electric field** (DRUDE.md Phase 2 item 4, 3–4 days):
+   **Polarization**, **Faraday cage**, **Receiving antenna**, then **Crystal radio**, the AC
+   arc's missing finale. **Temperatures** (item 5, about a week): **Hot carriers**, then
+   Seebeck, Peltier, Thermocouple, Self-heating.
+4. *Larger stages:* semiconductor devices (DRUDE.md Phase 3 item 2, ~3 weeks: diode, LED,
+   photodiode, bipolar transistor; also the transistors arc's missing finale), full
+   electrodynamics for the carriers (item 3, 3–4 weeks; then the classical blackbody, item 4),
+   wave optics (SPEC.md §8; what exists and what is missing: *Done: Self-inductance*,
+   *Optics*, below), the Jackson catalogue's particle-world features (`docs/JACKSON.md`, *New
+   features*), the interludes' format (SPEC.md §14).
+
+**Recommended order (given to the owner, not yet confirmed):** Thermal noise with the
+capacitor control (the engine is done, it opens an arc); then Tuned tank, Relaxation and
+Plasma resonance (quick AC introductions, no new physics); then the uniform AC field and its
+levels, ending in Crystal radio, which completes the AC arc. Calibrated field fits in as an
+easy win wherever its prototype works. Ask the owner which to start with, and whether to add
+the capacitor control kind, before designing.
+
+Every new level follows CLAUDE.md's checklist: a design in `scripts/designs/` and
+`curriculum.py`, `scripts/reality.py`, its scales, slider windows clear of 0, the ends and
+the halves' middles (≥ 5 %), the timing rules (preview ≤ 30 s, streaming at speed 1,
+verification within minutes), `python scripts/levels.py --only <slug>`, the golden hash with
+`GOLDEN_ONLY`, the reference and radiation tests, `docs/LEVELS.md`, a capture; new controls
+with editor support and `check_editable`, new marks with legend rows, `scripts/pairs.py`;
+DECISIONS.md entries; then the pre-commit checks and `affected.py run`. The level document
+is postponed with the rest (the owner, 2026-11-26).
 
 ## Waiting on the owner (the session of 2026-11-15, 04:20–12:00)
 
@@ -60,7 +117,9 @@ list the others here.
 
 ## Next
 
-Reviewed 2026-11-14 against the tree, the plans and the tools' reports. In order:
+Reviewed 2026-11-14 against the tree, the plans and the tools' reports; *Start here* above
+supersedes it where they differ (item 1's measures are committed, `1d483cc`; item 6 is paused).
+In order:
 
 1. **The thermal-noise level's measures are written and not committed** (DRUDE.md Phase 2
    item 1). The worktree has held them since 2026-11-05, in nine files under `crates/`:
@@ -150,7 +209,8 @@ Reviewed 2026-11-14 against the tree, the plans and the tools' reports. In order
 5. **Phase 2's two extensions not started**, neither waiting on the above: a uniform AC
    field (item 4: Polarization, Faraday cage, Receiving antenna) and temperatures (item 5,
    opening with Hot carriers).
-6. **Level documents:** the first 36 levels in curriculum order have one (2026-11-15 added
+6. **Level documents** (paused by the owner, 2026-11-26, at Charging a plate (49); next:
+   Chopper (50)): the first 36 levels in curriculum order have one (2026-11-15 added
    Glass screen, Fast lane, First coil, First magnet, Ferrite shield, Stern–Gerlach, the
    beta-ray spectrometer, Dempster, the two Wien filters and the calutron: the first coil
    carries the magnetic arc's derivations, first magnet and Stern–Gerlach check their
@@ -240,8 +300,8 @@ Housekeeping, none urgent:
 
 ## State
 
-`main` = `worktree-tubes-next` = `a6564e1` (worktree `.claude/worktrees/tubes-next`, which
-also holds item 1's uncommitted changes).
+`main` = `worktree-tubes-next` = `origin/main` (worktree `.claude/worktrees/tubes-next`;
+2026-11-26, clean: item 1's changes were committed in `1d483cc`).
 
 - Heavy tests: 529, every one recorded with its coverage at `a6564e1` (`python
   scripts/affected.py status` on the clean main checkout, 2026-11-14: none selected). Item
