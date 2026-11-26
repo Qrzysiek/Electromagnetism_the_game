@@ -179,8 +179,19 @@ Reviewed 2026-11-14 against the tree, the plans and the tools' reports. In order
    at its amplitude are as large as the second) and RF beam line (48: the stray field moves the
    gate entry by nearly the gate's height and the cone's width, so the charges centre both cases,
    with margins down to 0.125°; half a period late is every antenna reversed, not the opposite
-   charge; the empty board by the hyperbolic motion in a uniform field). Next in order: Charging
-   a plate (49), the circuits arc's first document. **The step estimate's convention, fixed 2026-11-15** in that day's documents: they had compared
+   charge; the empty board by the hyperbolic motion in a uniform field). The session of
+   2026-11-26 added Charging a plate (49), the circuits arc's first document: the coefficients
+   of capacitance, the RC charging, the field of a plate whose potential changes (V(t) times the
+   unit system's) and the work of the changing potential, the march's exact check (the ion loses
+   4 % of T0: it falls into the gap's well while it is shallow). The plates' boundary elements are
+   graded and refined three times, then extrapolated to the continuum (the unit cube to 3e-5;
+   a fourth mesh within 6e-6 of the power law), so the tolerances are the game's own mesh error,
+   estimated by the same scheme at the game's panel sizes (allowed three times), not the earlier
+   plate documents' 0.03–0.55: the reference's end height is 6.4e-4 off against 2.4e-3, which
+   resolves the game's τ to 0.2 %. The same method would tighten those earlier plate documents
+   (Deflection plates to Microscope column). Its NOTES.md: the design comment's solving interval
+   (−140k to −85k) is a coarse scan's; it is −143.2k to −81.0k, and the game agrees. Next in
+   order: Chopper (50). **The step estimate's convention, fixed 2026-11-15** in that day's documents: they had compared
    the run at the step h but quoted `|y_h - y_{h/2}|/15`, the h/2 run's error (16 times
    smaller than the h run's); now the partner runs at 2h, as the Foundations state it (the mass
    spectrometer reports its h/2 run instead). `slingshot`'s, the example they followed, keeps
