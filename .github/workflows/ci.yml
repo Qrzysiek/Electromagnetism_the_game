@@ -51,12 +51,17 @@ jobs:
         run: |
           failed=0
           for slug in $(sed 's/#.*//' crates/level/tests/sample.txt); do
-            files=(levels/[0-9]*_"$slug".json)
-            if [ ! -f "${files[0]}" ] || [ "${#files[@]}" -ne 1 ]; then
-              echo "sample.txt: '$slug' names no single level"; failed=1; continue
+            # The level whose file's name is <number>_<slug> exactly.
+            name=""
+            for f in levels/[0-9]*.json; do
+              stem=$(basename "$f" .json)
+              if [ "${stem#*_}" = "$slug" ]; then name=$stem; fi
+            done
+            if [ -z "$name" ]; then
+              echo "sample.txt: '$slug' names no level"; failed=1; continue
             fi
-            name=$(basename "${files[0]}" .json)
-            out=$(cargo test --release -p level --test per_level -- --ignored --exact "level::$name" 2>&1)
+            # `|| failed=1`: the step's shell stops at the first failing command otherwise.
+            out=$(cargo test --release -p level --test per_level -- --ignored --exact "level::$name" 2>&1) || failed=1
             echo "$out" | tail -5
             echo "$out" | grep -q "1 passed" || failed=1
           done
