@@ -142,6 +142,7 @@ from designs.components import (
     thermal_noise,
     through_the_cloud,
     triode,
+    tuned_tank,
     vacuum_diode,
     wheatstone_bridge,
 )
@@ -401,6 +402,7 @@ ARCS.append(("AC and induction", [
         ("self_inductance", self_inductance),
     ]),
     ("Intermediate", [
+        ("tuned_tank", tuned_tank),
         ("field_tuned_damping", field_tuned_damping),
         ("lock_in_hall", lock_in_hall),
     ]),

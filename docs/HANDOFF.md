@@ -8,7 +8,7 @@ Levels are named here, not numbered: the numbers move when a level is added (the
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
 quoted (#34, #61) are a past session's list, kept as labels only.
 
-## Start here (the session of 2026-11-27: the design documents' audit resolved; testing rebuilt for the least total time; the documents consolidated)
+## Start here (the session of 2026-11-27: the design documents' audit resolved; testing rebuilt for the least total time; the documents consolidated; Tuned tank built)
 
 **State.** Pushed by the owner's leave (2026-11-27): `main`, `origin/main` and
 `worktree-tubes-next` at `b397171`, the main checkout's game and generator rebuilt,
@@ -22,6 +22,16 @@ new, the tools' reference moved out of CLAUDE.md and README.md; README.md's *Doc
 map; SPEC.md §11 pointing to PHYSICS.md §9; this file's superseded sections moved to
 *History*), and the testing rebuilt by the owner's criterion (below, DEC-50: `f08966e`,
 `b397171`).
+
+**Tuned tank (127), the plan's next level** (DEC-51; the owner, 2026-11-27: "continue with
+the plan"): Ringing tank's tank driven by the supply's sine, its amplitude (±10) and its
+frequency (0.1–3, logarithmic); the goal the tank node's swing 25–45 over t = 120–190, after
+the start-up ringing. The node answers 1 per volt far below resonance, 4.4–4.8 at ω ≈ 0.26,
+0.1 at ω = 1; off resonance even the full amplitude falls short. Verified 38.00 ± 0.35 at
+A = 8, ω = 0.26; A solves on 5.5–9.0 (17.5 %), ω on 0.234–0.285 (5.8 %); preview 16.2 s,
+verification 77.4 s, field maps 14 units a second; capture `prototypes/tuned_tank/capture.png`.
+Field-tuned damping, Lock-in Hall and Thermal noise moved up one number (128–130), files and
+hashes unchanged. Next in the plan: Relaxation, then Plasma resonance.
 
 **Testing by the least total time** (the owner, 2026-11-27: "What solution will save the most
 total time spent on the testing related tasks while still ensuring that the code works
@@ -46,10 +56,10 @@ not affect them, which led to the testing above.
 
 **Waiting on the owner (2026-11-27), besides the items below:**
 
-1. **Next, by the plan the owner confirmed (2026-11-27, "continue with the plan"):** Tuned
-   tank, Relaxation and Plasma resonance (quick AC introductions, no new physics), then the
-   uniform AC field and its levels, ending in Crystal radio (*The plan shown to the owner*,
-   below).
+1. **Next, by the plan (the owner, 2026-11-27: "continue with the plan"):** Tuned tank done
+   (above); then Relaxation and Plasma resonance (quick AC introductions, no new physics),
+   then the uniform AC field and its levels, ending in Crystal radio (*The plan shown to the
+   owner*, below).
 2. **Optics: the method is decided** (DEC-47, the owner's principle: the shared FDTD, preview
    and verdict at two resolutions, the exact solutions as test references; SPEC.md §8
    rewritten). Step A, when the owner schedules it: a light source, an intensity goal, the

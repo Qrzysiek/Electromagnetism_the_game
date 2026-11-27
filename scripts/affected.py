@@ -579,7 +579,7 @@ def summarize(selected):
 def status(args):
     records = load_records()
     program = Program(fresh=False)
-    names = program.tests()
+    names = all_tests(records, program)  # renumbered levels' records followed, not saved
     selected = select(records, program, names)
     print(f"{len(selected)} of {len(names)} heavy tests selected ({len(records['tests'])} recorded)")
     reasons = {}
@@ -596,7 +596,7 @@ def note(args):
     files = changed_files(args.base)
     records = load_records()
     program = Program(fresh=False)
-    names = program.tests()
+    names = all_tests(records, program)  # renumbered levels' records followed, not saved
     selected = select(records, program, names)
     crates, python = checks_for(files)
     checks = ([f"Rust (fmt, clippy, the fast tier of {', '.join(crates)})"] if crates else []) \

@@ -116,12 +116,12 @@ def test_an_estimate_is_the_last_run_else_a_guess_by_kind():
     a test never run is guessed by its level's kind: a metal tube's high enough that its first
     run, twice as long when its hash is new, stays within the limit (Thermal noise's took 480 s
     four at a time; a guess of a tenth of the kind once killed a new metal level as hung)."""
-    assert affected.expected_seconds("level::129_thermal_noise", {"seconds": 479.7}) == 479.7
-    assert affected.expected_seconds("level::129_thermal_noise", None) == 600.0
+    assert affected.expected_seconds("level::130_thermal_noise", {"seconds": 479.7}) == 479.7
+    assert affected.expected_seconds("level::130_thermal_noise", None) == 600.0
     assert affected.expected_seconds("level::109_ohms_law", None) == 600.0
     assert affected.expected_seconds("level::108_magnetron", None) == 120.0
     assert affected.expected_seconds("level::01_first_bend", None) == 5.0
-    assert 4 * affected.expected_seconds("level::129_thermal_noise", None) > 2 * 479.7
+    assert 4 * affected.expected_seconds("level::130_thermal_noise", None) > 2 * 479.7
 
 
 def test_the_sample_is_named_by_slug(tmp_path, monkeypatch):

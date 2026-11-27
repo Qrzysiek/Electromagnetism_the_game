@@ -1814,6 +1814,27 @@ REALITY["ringing_tank"] = R(
                 "to ground)", "strip, right end (grounded)"],
     metals=["strip (the tank's resistor)"])
 
+REALITY["tuned_tank"] = R(
+    "A tuned circuit driven at its resonance: how a radio picks one station",
+    kept("Resonance",
+         "Driven at the tank's own frequency, each swing of the supply adds to the tank's "
+         "while the strip takes away a fraction of its energy: the tank's node swings about "
+         "Q times wider than the supply (Q ≈ 4 here). Off resonance the coil and the "
+         "capacitor work against the drive, and the swing falls."),
+    kept("Selectivity",
+         "The tank answers a band about ω₀/Q wide: the higher its Q, the narrower the band, "
+         "and the better a receiver's tuned circuit separates neighbouring stations."),
+    kept("Stray capacitance",
+         "The strip and its contact add about 0.3 to the capacitor, so the tank resonates a "
+         "little below 1/√(LC), as stray capacitance detunes real circuits."),
+    simpler("An ideal coil and capacitor",
+            "The coil and the capacitor are ideal lumped parts with no losses of their own; "
+            "a real coil's wire resists and its core heats, so only the strip damps here."),
+    METAL_CLASSICAL, METAL_Z,
+    electrodes=["strip, left end (the tank's node: the coil from your supply, the capacitor "
+                "to ground)", "strip, right end (grounded)"],
+    metals=["strip (the tank's resistor)"])
+
 REALITY["field_tuned_damping"] = R(
     "A tuned circuit whose Q a magnetic field sets",
     kept("The field sets the damping",

@@ -370,8 +370,9 @@ magnetoresistance) instead of the planned cut, which at these frequencies is a c
      electrons to a macroparticle.
 2. **A drive's frequency on a slider** (1–2 days). Test: the AC conductivity through the
    level path against D2. *AC and induction:* **Carriers' inertia** (at ωτ = 1 the current
-   lags 45°: a phase goal), **Tuned tank**, **Plasma resonance** (a floating plate driven
-   at ω_p).
+   lags 45°: a phase goal), **Tuned tank** (*built 2026-11-27*, DEC-51: Ringing tank's
+   tank driven by the supply's sine, its amplitude and frequency), **Plasma resonance**
+   (a floating plate driven at ω_p).
 3. **Ring shapes** (a rectangle with a rectangular hole, contacts on its outer and inner
    sides; 2–3 days). Tests: the ring's background field (two rectangles' closed forms), the
    Corbino magnetoresistance against Drude's 1 + (ω_c τ)², its quarter-turn symmetry.

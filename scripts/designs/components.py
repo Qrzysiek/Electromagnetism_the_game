@@ -1188,6 +1188,54 @@ def ringing_tank():
 
 
 
+def tuned_tank():
+    # Designed with `generator tube-scan` (prototypes/tuned_tank/proto.py): Ringing tank's
+    # parallel tank (L 7.5, C 1.5, the long strip as its resistor, no series resistance)
+    # driven by the player's sine A sin(w t) through the coil: the supply's level sets A, its
+    # frequency slider w (DEC-30). The node's response H = 1 / (1 - w^2 L C' + i w L / R):
+    # 1 far below resonance (the coil a short), Q = R sqrt(C'/L) at it, falling as 1/w^2
+    # above (the capacitor shorts it); C' = C plus the strip's and contact's ~0.3. Measured
+    # (preview, A = 5, the swing over t = 120-190 per volt): 1.28, 1.83, 2.79, 4.35, 4.39,
+    # 3.37, 2.23, 1.49, 0.80, 0.40 at w = 0.12, 0.18, 0.22, 0.25, 0.27, 0.29, 0.31, 0.34,
+    # 0.40, 0.55. The window starts five periods in, the start-up ringing (its decay time
+    # 2Q/w0 ~ 34) down to ~3 %. At A = 8 (per volt a little more: the strip warms, its R and
+    # the Q rise): 19.5, 22.7, 26.3, 31.2, 36.3, 38.2, 36.9, 32.5, 26.7, 21.4, 18.0 at w =
+    # 0.21 to 0.31 in steps of 0.01; the verification 22.61 / 38.00 / 21.78 against the
+    # preview's 22.66 / 38.24 / 21.40 at 0.22 / 0.26 / 0.30 (error bars ~0.4-0.6), a preview
+    # to t = 195 ~16 s and a verification ~78 s. Goal 25-45 (the peak at A = 8 inside, 45
+    # above it so that A's window stays clear of the slider's end): w solves on ~0.227-0.293
+    # at A = 8, A on ~5.2-9.4 at w = 0.26; off resonance even A = 10 cannot reach 25 (it
+    # needs |H| >= 2.5, w within ~0.21-0.31). The slider's start, the sine's own w = 0.1,
+    # gives |H| ~1.2. `generator window` (the preview): A solves on 5.5-9.0 at w = 0.26 (every
+    # 0.5; 5 and 9.5 not: 17.5 % of the slider; A = -8 swings 38.7, so -9 to -5.5 alike), w on
+    # 0.234-0.285 at A = 8 (13 logarithmic steps over 0.2-0.32; 0.225 and 0.296 not: 5.8 % of
+    # the slider; of 11 steps over 0.1-3 only 0.277). A = 10 at w = 0.12 swings 12.4; A = 8 at
+    # w = 1 swings 0.92 (the capacitor shorting the drive). The field maps: 14 units a second.
+    return level(
+        "Tuned tank",
+        "Ringing tank's circuit, now driven: your supply swings the coil's far end as "
+        "$A \\sin \\omega t$, its level setting $A$ and its second slider $\\omega$. Far below "
+        "the tank's own frequency (the one it rang at) the strip's end simply follows the "
+        "supply; far above it the capacitor shorts the swing out. Near it each swing of the "
+        "supply adds to the tank's, and the end swings several times wider than the supply: "
+        "the tank resonates, as a radio's tuned circuit does at its station's frequency. Make "
+        "the strip's end swing between 25 and 45 (half its peak-to-peak, from $t = 120$ to "
+        "$190$, once the start-up ringing has died away).",
+        grid=(24, 20), c=None, t_max=195.0,
+        # 0: the strip's left end, the tank's node (the coil from your supply, the capacitor
+        # to ground); 1: its right end (grounded).
+        electrodes=[contact(3, 10, 4, tunable=True), contact(21, 10, 4)],
+        supplies=slider(10.0, 8.0, 3.0),
+        supply_omegas=omega_slider(0.1, 3.0, 0.26),
+        tube=tube(0, None, 0, 0, 0, 0, step=METAL_STEP,
+                  circuits=[tube_circuit(0, sine(0.0, 0.1), resistance=0.0,
+                                         inductance=7.5, capacitance=1.5)],
+                  potentials=[potential_goal(0, "swing", 25.0, 45.0, 120.0, 190.0)],
+                  metals=[metal((4, 8), (20, 12), [0, 1], seed=11, **METAL)]),
+        reference=[supply(3, 10, 8.0, 0.26)])
+
+
+
 def field_tuned_damping():
     # Designed with `generator tube-scan` (prototypes/ftd_proto.py): Ringing tank's
     # parallel tank (no series resistance) with Magnetoresistance's short wide strip (4 along

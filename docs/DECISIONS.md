@@ -1997,3 +1997,41 @@ Entries are numbered in order and never renumbered.
     named its levels by number, and the two renumbered on 2026-11-05 (Laminations, Inverter)
     matched no test (`--exact` with no match runs nothing and passes), unchecked on Linux
     since.
+
+## DEC-51: Tuned tank (level 127): Ringing tank's circuit driven at its resonance
+
+- **Status:** in use (since 2026-11-27)
+- **Area:** level design
+- **Choice:** Ringing tank's parallel tank (a coil L = 7.5 from the player's supply to the
+  long strip's left contact, a capacitor C = 1.5 from it to ground, the strip's right contact
+  grounded; no series resistance) driven by the player's sine `A sin ωt`: the supply's level
+  sets `A` (±10), its frequency slider `ω` (0.1–3, logarithmic; DEC-30). The goal: the tank
+  node's swing (half its peak-to-peak) 25–45 over t = 120–190, five periods after the drive
+  starts, when the start-up ringing (its decay time 2Q/ω₀ ≈ 34) is down to ~3 %. The
+  reference A = 8, ω = 0.26.
+- **Purpose:** the AC arc's resonance (DRUDE.md Phase 2 item 2, the plan of 2026-11-26): the
+  player finds the frequency the tank rang at in Ringing tank and drives it there. The node's
+  response `H = 1/(1 − ω²LC′ + iωL/R)` is 1 far below resonance (the coil shorts the
+  capacitor's side to the supply), Q ≈ 4.4–4.8 at it, and falls as 1/ω² above it; with
+  `A ≤ 10` no frequency more than ~15 % from resonance reaches the goal, so the two controls
+  interact (the swing is `A |H(ω)|`): a larger amplitude slightly off resonance or a smaller
+  one on it. Measured (`generator window`, the preview): A solves on 5.5–9.0 at the
+  reference ω (17.5 % of the slider; −9 to −5.5 alike), ω on 0.234–0.285 at the reference A
+  (5.8 % of the logarithmic slider); A = 10 at ω = 0.12 swings 12.4.
+- **Alternatives:** the oscillation's amplitude at a fixed ω as the goal (Ringing tank's
+  measure: it would need the level to name the answer's frequency, and it rejects the
+  drive's own swing off that frequency); the strip's heat (the same resonance as the swing
+  squared, less direct than the voltage across the tank); the supply's offset on the slider
+  with a fixed amplitude (`supply_offset`: the offset does nothing to the swing, so the level
+  would have one control); a ±50 amplitude slider (Ringing tank's: A = 20 off resonance would
+  reach the goal at ω ≈ 0.12, the tank unused); a window from t = 5 (the start-up transient
+  beats with the drive off resonance and inflates the swing); the goal 25–40 (the peak at
+  A = 8, 38.2, too near its top).
+- **Where:** `scripts/designs/components.py` (`tuned_tank`), `scripts/designs/curriculum.py`
+  (the AC arc's intermediate tier, before Field-tuned damping), `scripts/reality.py`,
+  `prototypes/tuned_tank/proto.py`, `docs/LEVELS.md`.
+- **History:**
+  - 2026-11-27: designed. The reference verified 38.00 ± 0.35 (preview 38.24); preview 16.2 s,
+    verification 77.4 s, the field maps 14 time units a second. The levels after it moved up
+    one number (Field-tuned damping to 128, Lock-in Hall to 129, Thermal noise to 130), their
+    files and golden hashes unchanged.

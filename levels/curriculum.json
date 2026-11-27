@@ -412,6 +412,7 @@
         {
           "name": "Intermediate",
           "levels": [
+            "tuned_tank",
             "field_tuned_damping",
             "lock_in_hall"
           ]

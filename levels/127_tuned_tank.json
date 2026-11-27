@@ -1,0 +1,182 @@
+{
+  "format_version": 2,
+  "engine_version": "0.1.0",
+  "name": "Tuned tank",
+  "description": "Ringing tank's circuit, now driven: your supply swings the coil's far end as $A \\sin \\omega t$, its level setting $A$ and its second slider $\\omega$. Far below the tank's own frequency (the one it rang at) the strip's end simply follows the supply; far above it the capacitor shorts the swing out. Near it each swing of the supply adds to the tank's, and the end swings several times wider than the supply: the tank resonates, as a radio's tuned circuit does at its station's frequency. Make the strip's end swing between 25 and 45 (half its peak-to-peak, from $t = 120$ to $190$, once the start-up ringing has died away).",
+  "reality": {
+    "represents": "A tuned circuit driven at its resonance: how a radio picks one station",
+    "remarks": [
+      {
+        "kind": "kept",
+        "line": "Resonance",
+        "detail": "Driven at the tank's own frequency, each swing of the supply adds to the tank's while the strip takes away a fraction of its energy: the tank's node swings about Q times wider than the supply (Q ≈ 4 here). Off resonance the coil and the capacitor work against the drive, and the swing falls."
+      },
+      {
+        "kind": "kept",
+        "line": "Selectivity",
+        "detail": "The tank answers a band about ω₀/Q wide: the higher its Q, the narrower the band, and the better a receiver's tuned circuit separates neighbouring stations."
+      },
+      {
+        "kind": "kept",
+        "line": "Stray capacitance",
+        "detail": "The strip and its contact add about 0.3 to the capacitor, so the tank resonates a little below 1/√(LC), as stray capacitance detunes real circuits."
+      },
+      {
+        "kind": "simplified",
+        "line": "An ideal coil and capacitor",
+        "detail": "The coil and the capacitor are ideal lumped parts with no losses of their own; a real coil's wire resists and its core heats, so only the strip damps here."
+      },
+      {
+        "kind": "simplified",
+        "line": "A classical metal, a semiconductor by its ratios",
+        "detail": "The carriers are classical particles at the lattice's temperature bouncing off fixed ion cores (the Drude model). A real metal's electrons are a degenerate quantum gas whose own ratios (plasma oscillations per collision, screening per free path) the model cannot afford; its carriers have a lightly doped semiconductor's ratios (the Scales section names which), which conducts by the same laws."
+      },
+      {
+        "kind": "simplified",
+        "line": "A conductor seen end-on",
+        "detail": "The strip is infinitely long along z, its carriers lines of charge moving as one: currents are per unit length, and the noise is larger than a real conductor's, whose carriers move independently along its length."
+      }
+    ]
+  },
+  "grid": {
+    "nx": 24,
+    "ny": 20,
+    "nz": 0,
+    "subdivision": 1
+  },
+  "physics": {
+    "c": null,
+    "charge_radius": 0.3,
+    "magnet_radius": 0.3,
+    "wire_radius": 0.1,
+    "antenna_radius": 0.3,
+    "t_max": 195.0,
+    "tolerances": {
+      "preview": 1e-10,
+      "verify": 1e-12
+    }
+  },
+  "shots": [],
+  "elements": [],
+  "coils": [],
+  "limits": {
+    "max_charges": 0,
+    "magnitudes": [],
+    "allow_positive": true,
+    "allow_negative": true,
+    "max_magnets": 0,
+    "magnet_strengths": [],
+    "supply_voltages": [
+      -10.0,
+      3.0,
+      8.0,
+      10.0
+    ],
+    "supply_omegas": [
+      0.1,
+      0.26,
+      3.0
+    ]
+  },
+  "reference_solution": [
+    {
+      "node": [
+        3,
+        10,
+        0
+      ],
+      "kind": "supply",
+      "value": 8.0,
+      "omega": 0.26
+    }
+  ],
+  "electrodes": [
+    {
+      "center": [
+        3,
+        10,
+        0
+      ],
+      "length": 4,
+      "thickness": 2.0,
+      "height": 4.0,
+      "angle_deg": 90.0,
+      "bias": {
+        "kind": "grounded"
+      },
+      "tunable": true,
+      "label": "strip, left end (the tank's node: the coil from your supply, the capacitor to ground)"
+    },
+    {
+      "center": [
+        21,
+        10,
+        0
+      ],
+      "length": 4,
+      "thickness": 2.0,
+      "height": 4.0,
+      "angle_deg": 90.0,
+      "bias": {
+        "kind": "grounded"
+      },
+      "label": "strip, right end (grounded)"
+    }
+  ],
+  "tube": {
+    "cathode": 0,
+    "charge_per_mass": -1.0,
+    "step": 0.035,
+    "circuits": [
+      {
+        "electrode": 0,
+        "source": {
+          "kind": "sine",
+          "amplitude": 0.0,
+          "omega": 0.1
+        },
+        "inductance": 7.5,
+        "resistance": 0.0,
+        "capacitance": 1.5
+      }
+    ],
+    "potential_goals": [
+      {
+        "electrode": 0,
+        "measure": "swing",
+        "min": 25.0,
+        "max": 45.0,
+        "start": 120.0,
+        "end": 190.0
+      }
+    ],
+    "metals": [
+      {
+        "corners": [
+          [
+            4,
+            8,
+            0
+          ],
+          [
+            20,
+            12,
+            0
+          ]
+        ],
+        "contacts": [
+          0,
+          1
+        ],
+        "density": 2.0,
+        "charge_per_mass": -1.0,
+        "thermal_speed": 2.0,
+        "mean_free_path": 1.0,
+        "core_radius": 0.01,
+        "carriers_per_area": 50.0,
+        "seed": 11,
+        "label": "strip (the tank's resistor)"
+      }
+    ]
+  }
+}
