@@ -574,9 +574,12 @@ def run_tests(chosen, exe, records, snap_id, coverage, jobs, threads):
     items = []
     for name, _ in chosen:
         r = records["tests"].get(name)
-        # Without any record, the plain estimate is a tenth of the guess by kind.
+        # Without any record, the plain estimate is the guess by kind itself: it also sets the
+        # hang limit (four times it). A tenth of it (until 2026-11-27) gave a new metal level's
+        # `repeated::` 120 s and so the 600 s floor, and Thermal noise's, twice its `golden::`'s
+        # 552 s, was killed as hung.
         estimate = expected_seconds(name, r, records["tests"]) if coverage \
-            else (plain_seconds(name, r, records["tests"]) or expected_seconds(name, r, records["tests"]) / 10)
+            else (plain_seconds(name, r, records["tests"]) or expected_seconds(name, r, records["tests"]))
         d = os.path.join(PROF, name.replace(":", "_"))
         items.append(runner.Item(
             id=name, estimate=estimate,

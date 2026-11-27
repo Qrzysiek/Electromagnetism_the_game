@@ -576,6 +576,12 @@ Entries are numbered in order and never renumbered.
     their tests: the run dropped their records, and Wheatstone bridge's `repeated::`
     (about 700 s, twice its `golden::`'s 347), guessed at 120 s, was killed as hung at
     600 s, stopping the job after 115 tests. That run went on with the golden verdicts first.
+  - 2026-11-27: a test with no record at all (a new level's) takes the guess by its level's
+    kind as its plain estimate, not a tenth of it. Thermal noise's tests were new: its
+    `repeated::`, guessed at 120 s (a metal level's 1200 / 10), got the 600 s floor and was
+    killed as hung, its `golden::` having taken 552 s; run by name it passed (5081 s beside
+    the coverage run). A new metal level's verdicts now get hang limits of 2400 s
+    (`golden::`, `reference::`) and 4800 s (`repeated::`).
 
 ## DEC-17: A pinned toolchain and CI's hygiene checks
 
