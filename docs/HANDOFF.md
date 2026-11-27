@@ -1,4 +1,4 @@
-# Handoff (2026-11-26): where the work stands and what comes next
+# Handoff (2026-11-27): where the work stands and what comes next
 
 Read this instead of the previous sessions' transcripts. Project rules: `CLAUDE.md`; the
 self-field plan and its log: `docs/DARWIN.md` §4–5; the metals' plan: `docs/DRUDE.md`
@@ -8,7 +8,41 @@ Levels are named here, not numbered: the numbers move when a level is added (the
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
 quoted (#34, #61) are a past session's list, kept as labels only.
 
-## Start here (the session of 2026-11-26, evening): Thermal noise built
+## Start here (the session of 2026-11-27, night)
+
+**State.** Committed on `worktree-tubes-next`, **nothing pushed** (`main` and `origin/main`
+stay at `453f091`): `e9e2d13` Thermal noise (below), `2549521` the `affected.py` fix (a new
+level's tests had a 600 s hang limit: DEC-16's history), then the audit archive and this
+handoff. Heavy tests: all 533 selected (a new type variant); 532 verdicts passed, and
+`repeated::129_thermal_noise`, killed at that limit, passed by name (5081 s). The coverage of
+the 404 others was refreshed overnight and the stale record rerun after it (`python
+scripts/affected.py status` should select nothing; if it selects anything, run it). The
+owner asked for the PC to sleep when the work was done.
+
+**Waiting on the owner (2026-11-27), besides the four items below:**
+
+1. **Push** the commits and fast-forward `main`?
+2. **The design documents' audit** (`audits/2026-11-27_design-docs/AUDIT.md`, 27
+   contradictions: 6 high, 10 medium, 11 low; the page shown to the owner is linked there):
+   apply the fixes as one documentation commit, and T2 (the preview budget: `cost.rs` keeps
+   1 s and 20 s against the owner's 30 s and minutes) as a separate code change? Record
+   verdicts in its `RESOLUTION.md`.
+3. **Optics** (the owner's question, "how far are we from it"): the owner's principle
+   (2026-11-27): extend the shared engine, a separate world or solver only when necessary or
+   very inefficient. Proposed and waiting: optics in the tube world on `physics::fdtd2d` (it
+   already runs over the tube's metal outlines), step A (a light source, an intensity goal,
+   the field authoritative for the verdict at two resolutions, tube levels without a
+   cathode, the tests; first levels: double slit, a waveguide's cutoff, a cavity's
+   resonance) about 1–1.5 weeks; then ε(x) (lenses, total internal reflection, Brewster), ε(ω)
+   (prisms; a Drude medium gives Shiny and Transparent metal as continua), the E_z
+   polarization, free-curve shapes: 6–9 weeks for SPEC.md §8's list. FDTD as the main method
+   (preview and verdict), the exact solutions (cylinder scattering, Fresnel) as test
+   references, instead of SPEC.md §8's boundary-integral solver: SPEC.md §8, a DECISIONS.md
+   entry and the playbook to change with it (audit finding S8).
+4. **The backlog item** "ball lightning" (`docs/DRUDE.md` Phase 4) is recorded, not
+   scheduled; keep its table of pieces current as features land.
+
+## The session of 2026-11-26, evening: Thermal noise built
 
 **The owner's choices (2026-11-26):** start the new levels with Thermal noise; its size control
 a capacitor on the floating contact, a logarithmic slider (of the options in
@@ -57,9 +91,7 @@ a capacitor on the floating contact, a logarithmic slider (of the options in
 verified; D13's new case in a field 0.998 ± 0.02 of `kT/C`; `pairs.py --only tube_capacitor`
 264 cases, none crashes or hangs (234 refused by the setup checks); fmt, clippy, the fast tier,
 mypy and pytest (52) clean. The session lost its connection during those checks
-(2026-11-27 00:09); the next resumed with the heavy tests: the change adds a type variant and
-fields, so `affected.py run` selects all of them (about 1.5 h of verdicts, then about 10 h of
-coverage, through `scripts/refresh_coverage.py`; interrupted, start it again).
+(2026-11-27 00:09); the next resumed with the heavy tests (*Start here*).
 
 **The owner (2026-11-26): postpone the level documents; make new levels next.** The
 documents stop at Charging a plate (49), committed and pushed (`1308eea`); the next in order,
