@@ -26,13 +26,16 @@ file's code and its declarations, both hashed without comments or layout), the w
 files its run executed (LLVM source-based coverage, `-C instrument-coverage`) and the
 snapshot that coverage was taken at, the build's global inputs, its level's physics
 (`Level::physics_json`, hashed) and, for `golden::`, the golden entry. A change to a
-function's body selects the tests that executed its file; a change to the declarations
-(constants, statics, types, signatures, macros, `const fn` bodies: what can act without
-running, which coverage cannot see) or a new or removed file selects every test; a changed
-global input, physics or golden entry its tests; a test that failed or was never recorded is
-selected; and a test whose coverage is older than its last verdict (a code change may have
-sent it into files it did not execute before) is selected by any change to the engine until
-`refresh` brings its coverage up to date. The runs are deterministic: a test whose inputs are
+function's body selects the tests that executed its file; a change to a declaration
+(a constant, static, type, signature, macro, `const fn` body: what can act without running,
+which coverage cannot see) the tests that executed a file naming it, directly or through a
+declaration naming it (`changes`; every test where it cannot be followed); a change to a
+file's unit tests alone, none; a changed global input, physics or golden entry its tests; a
+test that failed or was never recorded is selected; and a test whose coverage is older than
+its last verdict (a code change may have sent it into files it did not execute before) is
+selected by any change to the engine until `refresh` brings its coverage up to date, or
+until a run finds that nothing it executed changed and carries its coverage over
+(`carry_coverage`). The runs are deterministic: a test whose inputs are
 bit for bit unchanged can only give its recorded result. The records live in the main
 checkout's `target/affected/records.json`, shared by its worktrees (what a test executes does not
 depend on the checkout; each builds its own programs in its own `target/affected/`);
@@ -41,6 +44,7 @@ once would lose one's.
 """
 
 import argparse
+import copy
 import datetime
 import glob
 import hashlib
@@ -221,6 +225,407 @@ def declarations(text):
     return " ".join(out)
 
 
+# The declarations item by item (2026-11-27). Until then a change to any declaration selected
+# every test: T2 (two constants and a field in `cost.rs`, a file no heavy test executes) ran
+# all 533 verdicts (1.5 h) and their coverage (hours more). A declaration acts only where it
+# is named: a changed item selects the tests that executed a file naming it, directly or
+# through another declaration that names it (a function returning the changed type, a field
+# of it, an alias). What cannot be followed (an item the parser does not know, a public glob
+# re-export, a version of a file no longer at hand) still selects every test.
+
+OPEN, CLOSE = {"(", "[", "{"}, {")", "]", "}"}
+IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*$")
+ALL = "*"  # a seed that reaches every test
+FN_QUALIFIERS = {"const", "async", "unsafe", "extern", "default"}
+
+
+def idents(toks):
+    return {x for x in toks if IDENT.match(x)}
+
+
+def group_end(t, i):
+    """The index after the bracket group that opens at `t[i]`."""
+    depth = 0
+    for j in range(i, len(t)):
+        if t[j] in OPEN:
+            depth += 1
+        elif t[j] in CLOSE:
+            depth -= 1
+            if depth == 0:
+                return j + 1
+    return len(t)
+
+
+def until(t, i, stops, end):
+    """The index of the first token of `stops` at bracket depth 0 from `i` (`end` if none)."""
+    depth = 0
+    for j in range(i, end):
+        if depth == 0 and t[j] in stops:
+            return j
+        if t[j] in OPEN:
+            depth += 1
+        elif t[j] in CLOSE:
+            depth -= 1
+    return end
+
+
+def angle_end(t, i, end):
+    """The index after the `<...>` that opens at `t[i]` (an arrow's `>` aside)."""
+    depth = 0
+    for j in range(i, end):
+        if t[j] == "<":
+            depth += 1
+        elif t[j] == ">" and t[j - 1] != "-":
+            depth -= 1
+            if depth == 0:
+                return j + 1
+    return end
+
+
+def split_commas(t, a, b):
+    """The spans of `t[a:b]` between the commas at depth 0, `<...>` counted (a list of
+    fields or variants)."""
+    spans, depth, s = [], 0, a
+    for k in range(a, b):
+        x = t[k]
+        if x in OPEN or x == "<":
+            depth += 1
+        elif x in CLOSE or (x == ">" and t[k - 1] != "-"):
+            depth -= 1
+        elif x == "," and depth == 0:
+            spans.append((s, k))
+            s = k + 1
+    if s < b:
+        spans.append((s, b))
+    return spans
+
+
+def skip_attrs(t, i, end):
+    """The index after the outer attributes at `i`, and whether one is `#[cfg(test)]`."""
+    test = False
+    while i + 1 < end and t[i] == "#" and t[i + 1] == "[":
+        j = group_end(t, i + 1)
+        test = test or t[i + 1:j] == ["[", "cfg", "(", "test", ")", "]"]
+        i = j
+    return i, test
+
+
+def skip_vis(t, i, end):
+    if i < end and t[i] == "pub":
+        i += 1
+        if i < end and t[i] == "(":
+            i = group_end(t, i)
+    return i
+
+
+def head(part):
+    """A type's or trait's name in an impl's header: its path's last segment before its
+    generics (`&'a mut crate::a::Foo<T>`: `Foo`)."""
+    name = ""
+    for x in part:
+        if x == "<":
+            break
+        if IDENT.match(x) and x not in ("dyn", "mut", "crate", "super", "self"):
+            name = x
+    return name
+
+
+def parse(text):
+    """A file's declarations item by item, as the heavy tests' program compiles it
+    (`#[cfg(test)]` items aside), and the hash of its code without those: ({key: (hash,
+    seeds, parts)}, live hash). The key names the item (`impl Cost / fn meters`), the hash
+    its declaration (a function's signature; a `const fn`'s body too), the seeds the names a
+    change to it acts through, the parts what a change to a name it mentions carries further:
+    (names, the identifiers that part mentions)."""
+    t = tokens(text)
+    out = {}
+    dead = []  # the test-only items' spans
+    scan(t, 0, len(t), "", "", out, dead)
+    keep = [True] * len(t)
+    for a, b in dead:
+        keep[a:b] = [False] * (b - a)
+    live = " ".join(x for x, k in zip(t, keep) if k)
+    return out, hashlib.sha256(live.encode()).hexdigest()
+
+
+def scan(t, i, end, scope, owner, out, dead):
+    """The items of `t[i:end]` into `out`: a file, a module's, a trait's or an impl's body
+    (`owner`: the impl's type)."""
+    while i < end:
+        if t[i] == ";":
+            i += 1
+            continue
+        if t[i] == "#" and i + 1 < end and t[i + 1] == "!":  # an inner attribute
+            i = group_end(t, i + 2)
+            continue
+        start = i
+        i, test = skip_attrs(t, i, end)
+        i = skip_vis(t, i, end)
+        public = "pub" in t[start:i]
+        j = i
+        while j < end and (t[j] in FN_QUALIFIERS or t[j].startswith('"')):
+            j += 1
+        if j < end and t[j] == "fn" or (j > i and j < end and t[j] in ("impl", "trait")):
+            i = j
+        if i >= end:
+            break
+        kind, name = t[i], (t[i + 1] if i + 1 < end else "")
+
+        def item(key, decl, seeds, parts):
+            if test:
+                return
+            h = hashlib.sha256(" ".join(decl).encode()).hexdigest()[:16]
+            key = scope + key
+            while key in out:
+                key += f" #{h}"
+            out[key] = (h, sorted(seeds), [(set(e), m) for e, m in parts])
+
+        if kind == "fn":
+            sig = until(t, i, {"{", ";"}, end)
+            stop = group_end(t, sig) if sig < end and t[sig] == "{" else sig + 1
+            decl = t[start:stop] if "const" in t[start:i] else t[start:sig]
+            item(f"fn {name}", decl, {name}, [({name}, idents(decl))])
+        elif kind in ("const", "static"):
+            n = t[i + 2] if name == "mut" else name
+            stop = until(t, i, {";"}, end) + 1
+            decl = t[start:stop]
+            item(f"{kind} {n}", decl, {n}, [({n}, idents(decl))])
+        elif kind == "type":
+            stop = until(t, i, {";"}, end) + 1
+            decl = t[start:stop]
+            names = {name} | ({owner} if owner else set())  # `type Output`: `a + b` names neither
+            item(f"type {name}", decl, names, [(names, idents(decl))])
+        elif kind in ("struct", "union", "enum"):
+            j = i + 2
+            if j < end and t[j] == "<":
+                j = angle_end(t, j, end)
+            if j < end and t[j] == "(":  # a tuple struct
+                stop = until(t, group_end(t, j), {";"}, end) + 1
+                item(f"{kind} {name}", t[start:stop], {name}, [({name}, idents(t[start:stop]))])
+            else:
+                b = until(t, j, {"{", ";"}, end)
+                parts = [({name}, idents(t[start:b]))]
+                stop = b + 1
+                if b < end and t[b] == "{":
+                    stop = group_end(t, b)
+                    for a, z in split_commas(t, b + 1, stop - 1):
+                        k = skip_vis(t, skip_attrs(t, a, z)[0], z)
+                        if k < z:  # a field's or a variant's name, then what it holds
+                            parts.append(({t[k]}, idents(t[a:z])))
+                item(f"{kind} {name}", t[start:stop], {name}, parts)
+        elif kind == "trait":
+            b = until(t, i, {"{", ";"}, end)
+            stop = group_end(t, b) if b < end and t[b] == "{" else b + 1
+            item(f"trait {name}", t[start:b], {name}, [({name}, idents(t[start:b]))])
+            if stop > b + 1 and not test:
+                scan(t, b + 1, stop - 1, f"{scope}trait {name} / ", "", out, dead)
+        elif kind == "impl":
+            b = until(t, i, {"{"}, end)
+            stop = group_end(t, b)
+            h = t[i + 1:b]
+            k = angle_end(h, 0, len(h)) if h and h[0] == "<" else 0
+            w = h.index("where", k) if "where" in h[k:] else len(h)
+            rest, depth, f = h[k:w], 0, None
+            for n_, x in enumerate(rest):
+                if x == "<":
+                    depth += 1
+                elif x == ">" and (n_ == 0 or rest[n_ - 1] != "-"):
+                    depth -= 1
+                elif x == "for" and depth == 0:
+                    f = n_
+                    break
+            trait, ty = (head(rest[:f]), head(rest[f + 1:])) if f is not None else ("", head(rest))
+            label = f"impl {trait} for {ty}" if trait else f"impl {ty}"
+            item(label, t[start:b], ({ty, trait} - {""}) if ty else {ALL}, [])
+            if not test:
+                scan(t, b + 1, stop - 1, f"{scope}{label} / ", ty, out, dead)
+        elif kind == "mod":
+            if i + 2 < end and t[i + 2] == "{":
+                stop = group_end(t, i + 2)
+                if not test:
+                    scan(t, i + 3, stop - 1, f"{scope}mod {name} / ", "", out, dead)
+            else:
+                stop = i + 3
+            item(f"mod {name}", t[start:i + 2], {name}, [])
+        elif kind == "use":
+            stop = until(t, i, {";"}, end) + 1
+            u = t[i + 1:stop - 1]
+            aliases = {u[k + 1] for k in range(len(u) - 1) if u[k] == "as"}
+            leaves = {x for k, x in enumerate(u) if IDENT.match(x) and (k + 1 == len(u) or u[k + 1] in (",", "}"))}
+            # A private import changes only its own file's names; a public one re-exports them.
+            seeds = (({ALL} if "*" in u else (leaves | aliases) - {"self"}) if public else set())
+            item("use " + " ".join(u), t[start:stop], seeds, [(aliases, idents(u))] if aliases else [])
+        elif kind == "macro_rules" and name == "!":
+            stop = group_end(t, i + 3)
+            stop += 1 if stop < end and t[stop] == ";" else 0
+            mname = t[i + 2]
+            item(f"macro {mname}", t[start:stop], {mname}, [({mname}, idents(t[start:stop]))])
+        elif IDENT.match(kind) and name == "!" and i + 2 < end and t[i + 2] in OPEN:
+            # An item-level macro call (`thread_local! { static X: ... }`): the items it names.
+            stop = group_end(t, i + 2)
+            stop += 1 if stop < end and t[stop] == ";" else 0
+            body = t[start:stop]
+            named = {body[k + 1] for k in range(len(body) - 1)
+                     if body[k] in ("static", "const", "fn", "struct", "enum", "type") and IDENT.match(body[k + 1])}
+            item(f"{kind}! " + ",".join(sorted(named)), body, named or {ALL}, [(named, idents(body))])
+        else:  # not followed (`extern "C" { }`, `extern crate`, ...): every test
+            b = until(t, i, {";", "{"}, end)
+            stop = group_end(t, b) if b < end and t[b] == "{" else b + 1
+            item("? " + " ".join(t[start:min(stop, start + 6)]), t[start:stop], {ALL}, [])
+        if test:
+            dead.append((start, stop))
+        i = max(stop, i + 1)
+
+
+def code_hash(text):
+    """The hash `universe` gives a file's code (comments and layout aside)."""
+    return hashlib.sha256(" ".join(tokens(text)).encode()).hexdigest()
+
+
+def summary(text):
+    """What a version of a file needs to be compared with another: {"live": the hash of its
+    code without its tests, "items": {key: [hash, seeds]}} (`parse`)."""
+    items, live = parse(text)
+    return {"live": live, "items": {k: [h, s] for k, (h, s, _) in items.items()}}
+
+
+ITEMS_FILE = os.path.join(os.path.dirname(RECORDS), "items.json")
+_known: dict = {}  # code hash -> summary, as read from ITEMS_FILE and added since
+_loaded = [False]
+
+
+def item_cache():
+    if not _loaded[0]:
+        _loaded[0] = True
+        try:
+            with open(ITEMS_FILE, encoding="utf-8") as f:
+                _known.update(json.load(f))
+        except (OSError, json.JSONDecodeError):
+            pass
+    return _known
+
+
+def save_item_cache():
+    """The summaries known into ITEMS_FILE, merged with what another process wrote."""
+    cache = item_cache()
+    try:
+        with open(ITEMS_FILE, encoding="utf-8") as f:
+            for k, v in json.load(f).items():
+                cache.setdefault(k, v)
+    except (OSError, json.JSONDecodeError):
+        pass
+    os.makedirs(os.path.dirname(ITEMS_FILE), exist_ok=True)
+    tmp = ITEMS_FILE + f".{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cache, f, sort_keys=True)
+    for _ in range(40):
+        try:
+            os.replace(tmp, ITEMS_FILE)
+            return
+        except PermissionError:  # Windows: a reader holds it
+            time.sleep(0.05)
+
+
+def current_text(path):
+    try:
+        with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def git_versions(path):
+    """The texts of `path` in the last commits that changed it, on any branch, newest first."""
+    revs = subprocess.run(["git", "log", "--all", "--format=%H", "-n", "40", "--", path], cwd=ROOT,
+                          capture_output=True, text=True).stdout.split()
+    for rev in revs:
+        r = subprocess.run(["git", "show", f"{rev}:{path}"], cwd=ROOT, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace")
+        if r.returncode == 0:
+            yield r.stdout
+
+
+def known(path, h):
+    """The summary of the version of `path` whose code hashes to `h`: remembered (every
+    snapshot's files are), the working tree's, or one of git's; None if none is it."""
+    cache = item_cache()
+    if h in cache:
+        return cache[h]
+    text = current_text(path)
+    if text is not None and code_hash(text) == h:
+        cache[h] = summary(text)
+        return cache[h]
+    for text in git_versions(path):
+        if code_hash(text) == h:
+            cache[h] = summary(text)
+            return cache[h]
+    return None
+
+
+EMPTY: dict = {"live": None, "items": {}}
+
+
+def changes(old, now, parsed=None):
+    """What changed in the engine between two of its states (`universe`'s), `now` the working
+    tree's: {"decl": the files whose declarations changed, "bodies": those whose code alone
+    did, "reach": the files a declaration's change can act in (the changed files and every
+    file naming a changed item, directly or through a declaration naming it; None for all),
+    "names": those items' names}. A change only to a file's tests (`#[cfg(test)]`) is none.
+    `parsed`: the working tree's files as `parse_files` gives them (read when needed)."""
+    changed = {f for f in set(old) | set(now) if old.get(f) != now.get(f)}
+    decl = sorted(f for f in changed if (old.get(f) or [0, 0])[1] != (now.get(f) or [0, 0])[1])
+
+    def versions(f):
+        return (known(f, old[f][0]) if f in old else EMPTY), (known(f, now[f][0]) if f in now else EMPTY)
+
+    def live_changed(f):
+        a, b = versions(f)
+        return a is None or b is None or a["live"] != b["live"]
+
+    bodies = [f for f in sorted(changed - set(decl)) if live_changed(f)]
+    seeds, live = set(), []
+    for f in decl:
+        a, b = versions(f)
+        if a is None or b is None:
+            return {"decl": decl, "bodies": bodies, "reach": None, "names": []}
+        if a["live"] == b["live"]:
+            continue
+        live.append(f)
+        for k in set(a["items"]) | set(b["items"]):
+            x, y = a["items"].get(k), b["items"].get(k)
+            if (x or [None])[0] != (y or [None])[0]:
+                seeds.update((x or [None, []])[1], (y or [None, []])[1])
+    if ALL in seeds:
+        return {"decl": live, "bodies": bodies, "reach": None, "names": []}
+    names = set(seeds)
+    reach = set(live)
+    if names:
+        parsed = parse_files(now) if parsed is None else parsed
+        grew = True
+        while grew:
+            grew = False
+            for _, parts in parsed.values():
+                for emits, mentions in parts:
+                    if not emits <= names and not mentions.isdisjoint(names):
+                        names |= emits
+                        grew = True
+        reach |= {p for p, (ids, _) in parsed.items() if not ids.isdisjoint(names)}
+    return {"decl": live, "bodies": bodies, "reach": sorted(reach), "names": sorted(names)}
+
+
+def parse_files(now):
+    """The working tree's engine files (`now`'s paths), parsed: path -> (the identifiers it
+    names, its items' parts)."""
+    out = {}
+    for p in now:
+        text = current_text(p)
+        if text is None:
+            continue
+        items, _ = parse(text)
+        out[p] = (idents(tokens(text)), [part for _, _, parts in items.values() for part in parts])
+    return out
+
+
 def global_inputs():
     h = hashlib.sha256()
     for f in GLOBAL_FILES:
@@ -244,6 +649,10 @@ def load_records():
         if "cov_snapshot" not in r and r.get("files") is not None:
             r["cov_snapshot"] = r["snapshot"]
             r["seconds_cov"] = r.pop("seconds", None)
+        # Records from before coverage noted its level's file (2026-11-27): coverage taken
+        # with the verdict's engine was taken with its level too (a run takes both together).
+        if "cov_level" not in r and r.get("files") is not None and r.get("cov_snapshot") == r.get("snapshot"):
+            r["cov_level"] = r.get("level_file")
     return records
 
 
@@ -359,15 +768,17 @@ def select(records, program, names=None):
         return physics.get(level)
 
     out = []
-    diffs = {}  # per snapshot: (files whose declarations changed, files whose bodies did)
+    diffs: dict = {}  # per snapshot: `changes` from it to the working tree
+    parsed: list = []  # the working tree's files, parsed once when a declaration changed
+    cached = len(item_cache())
 
     def diff(snap_id):
         if snap_id not in diffs:
             old = records["snapshots"][snap_id]["universe"]
-            changed = {f for f in set(old) | set(now) if old.get(f) != now.get(f)}
-            # A new or removed file counts as declarations: it may add an impl anywhere.
-            decl = sorted(f for f in changed if (old.get(f) or [0, 0])[1] != (now.get(f) or [0, 0])[1])
-            diffs[snap_id] = (decl, sorted(changed - set(decl)))
+            if not parsed:
+                parsed.append(parse_files(now) if any(
+                    (old.get(f) or [0, 0])[1] != (now.get(f) or [0, 0])[1] for f in set(old) | set(now)) else {})
+            diffs[snap_id] = changes(old, now, parsed[0] or None)
         return diffs[snap_id]
 
     for name in names:
@@ -389,18 +800,25 @@ def select(records, program, names=None):
         if name.startswith("golden::") and golden.get(level) != r["golden"]:
             out.append((name, "its golden entry changed"))
             continue
-        decl, bodies = diff(r["snapshot"])
-        if decl:
-            out.append((name, "declarations changed: " + listed(decl)))
+        d = diff(r["snapshot"])
+        if d["reach"] is None:
+            out.append((name, "declarations changed (not followed): " + listed(d["decl"])))
             continue
         if r.get("files") is None or r.get("cov_snapshot") != r["snapshot"]:
             # Coverage older than the verdict: any change to the engine may concern it.
-            if bodies:
-                out.append((name, "coverage to refresh, and the engine changed: " + listed(bodies)))
+            if d["decl"] or d["bodies"]:
+                out.append((name, "coverage to refresh, and the engine changed: " + listed(d["decl"] + d["bodies"])))
             continue
-        hit = [f for f in bodies if f in r["files"]]
+        hit = [f for f in d["reach"] if f in r["files"]]
+        if hit:
+            out.append((name, f"declarations changed ({listed(d['names'])}), named in files it executed: "
+                        + listed(hit)))
+            continue
+        hit = [f for f in d["bodies"] if f in r["files"]]
         if hit:
             out.append((name, "executed code changed: " + listed(hit)))
+    if len(item_cache()) != cached:
+        save_item_cache()
     return out
 
 
@@ -460,7 +878,8 @@ def derive_coverage(records, snap_id, names):
         r, src = records["tests"].get(n), records["tests"].get(source_of(n))
         if r and src and r.get("snapshot") == snap_id and src.get("cov_snapshot") == snap_id \
                 and src.get("files") is not None:
-            r.update({"files": list(src["files"]), "cov_snapshot": snap_id, "derived_from": source_of(n)})
+            r.update({"files": list(src["files"]), "cov_snapshot": snap_id, "derived_from": source_of(n),
+                      "cov_level": src.get("cov_level")})
         else:
             rest.append(n)
     save_records(records)
@@ -491,6 +910,37 @@ def stale(records):
     """The tests whose coverage is older than their verdict (or missing)."""
     return sorted(n for n, r in records["tests"].items()
                   if r.get("files") is None or r.get("cov_snapshot") != r["snapshot"])
+
+
+def carry_coverage(records, snap_id, names):
+    """Moves to `snap_id` (the working tree's state) the coverage of each test of `names`
+    whose verdict was given there and whose older coverage still holds: the runs are
+    deterministic, so a test executes the same files as long as none of them changed (its
+    code, or a declaration named in it: `changes`), nor its level's file, nor the build's
+    inputs. No instrumented run. (Until 2026-11-27 every test run went on to an instrumented
+    run, hours for the metal levels, whatever had changed.) The names carried."""
+    now = records["snapshots"][snap_id]["universe"]
+    diffs: dict = {}
+    carried = []
+    for n in names:
+        r = records["tests"].get(n)
+        if not r or r.get("result") != "ok" or r.get("snapshot") != snap_id or r.get("files") is None:
+            continue
+        c = r.get("cov_snapshot")
+        if c == snap_id or c not in records["snapshots"]:
+            continue
+        if records["snapshots"][c]["global"] != records["snapshots"][snap_id]["global"]:
+            continue
+        if r.get("cov_level") is None or r.get("cov_level") != r.get("level_file"):
+            continue
+        if c not in diffs:
+            diffs[c] = changes(records["snapshots"][c]["universe"], now)
+        d = diffs[c]
+        if d["reach"] is None or not set(d["reach"] + d["bodies"]).isdisjoint(r["files"]):
+            continue
+        r.update({"cov_snapshot": snap_id, "cov_carried_from": c})
+        carried.append(n)
+    return carried
 
 
 # The instrumented program on one thread (as many tests at once as the machine has threads)
@@ -552,10 +1002,29 @@ def expected_seconds(name, r, tests=None):
     return kind * {"repeated": 2, "radiation": 0.2}.get(check, 1)
 
 
+def snapshot_id(state):
+    return hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()[:16]
+
+
 def snapshot_now(records, before):
-    snap_id = hashlib.sha256(json.dumps(before, sort_keys=True).encode()).hexdigest()[:16]
+    snap_id = snapshot_id(before)
     records["snapshots"].setdefault(snap_id, {"universe": before, "global": global_inputs()})
+    remember(before)
     return snap_id
+
+
+def remember(state):
+    """Every file of `state` (the working tree's) into the item cache: a later change is
+    compared with the version a record was taken at, committed or not."""
+    cache = item_cache()
+    n = len(cache)
+    for p, (h, _) in state.items():
+        if h not in cache:
+            text = current_text(p)
+            if text is not None and code_hash(text) == h:
+                cache[h] = summary(text)
+    if len(cache) != n:
+        save_item_cache()
 
 
 def run_tests(chosen, exe, records, snap_id, coverage, jobs, threads):
@@ -608,7 +1077,8 @@ def run_tests(chosen, exe, records, snap_id, coverage, jobs, threads):
                     "why": whys[name], "when": datetime.datetime.now().isoformat(timespec="seconds")})
         rec.setdefault("files", None)
         if coverage and ok:
-            rec.update({"files": files, "cov_snapshot": snap_id, "seconds_cov": round(seconds, 1)})
+            rec.update({"files": files, "cov_snapshot": snap_id, "seconds_cov": round(seconds, 1),
+                        "cov_level": sha(f"levels/{level}.json")})
         elif not coverage and "passed before" not in output:
             # A pass record taken ("passed before") is no measure of the computation's time.
             rec["seconds"] = round(seconds, 1)
@@ -709,6 +1179,11 @@ def run(args):
         cpus = os.cpu_count() or 4
         failed = run_tests(plain_ones, plain, records, snap_id, coverage=False, jobs=4,
                            threads=max(1, cpus // 4))
+    if universe() == before:
+        carried = carry_coverage(records, snap_id, [n for n, _ in chosen])
+        if carried:
+            save_records(records)
+            print(f"[affected] coverage of {len(carried)} carried over (nothing they executed changed)", flush=True)
     if not args.no_coverage:
         todo = [(n, why) for n, why in chosen if n not in failed]
         # Coverage is still needed where it is older than the verdict just given.
@@ -733,6 +1208,10 @@ def refresh(args):
         raise SystemExit("engine files changed during the build: run again")
     all_tests(records, inst)
     snap_id = snapshot_now(records, before)
+    carried = carry_coverage(records, snap_id, stale(records))
+    if carried:
+        save_records(records)
+        print(f"[affected] coverage of {len(carried)} carried over (nothing they executed changed)", flush=True)
     # Coverage taken now stands for the verdict's state only if nothing changed since.
     todo = [n for n in stale(records) if records["tests"][n]["snapshot"] == snap_id]
     skipped = len(stale(records)) - len(todo)
@@ -775,7 +1254,11 @@ def status(args):
     print("\n".join(summarize(selected)))
     left = stale(records)
     if left:
-        print(f"coverage to refresh: {len(left)} (python scripts/affected.py refresh)")
+        snap = snapshot_id(universe())
+        carry = carry_coverage(copy.deepcopy(records), snap, left) if snap in records["snapshots"] else []
+        print(f"coverage to refresh: {len(left)}"
+              + (f", {len(carry)} of them carried over without a run" if carry else "")
+              + " (python scripts/affected.py refresh)")
     return 0
 
 

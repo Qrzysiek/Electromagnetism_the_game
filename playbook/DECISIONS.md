@@ -120,8 +120,21 @@ Entries are numbered in order and never renumbered.
   inputs are bit for bit unchanged can only give its recorded result.
 - **Lessons learned the hard way:**
   - Constants are folded in at compile time, so "the files it executed" misses them. A
-    change outside function bodies (a declaration, a `const fn`) therefore selects every
-    test; a change inside a body selects only the tests that executed its file.
+    change outside function bodies (a declaration, a `const fn`) selected every test at
+    first; a change inside a body selects only the tests that executed its file. Selecting
+    every test for every declaration ran 1.5 h of verdicts and hours of coverage after two
+    constants were added to a file no test executed (2026-11-27). Follow declarations by
+    name instead: split each file into items, hash each, and select the tests that executed
+    a file naming a changed item, directly or through a declaration that names it (a
+    function returning the type, a field of it, an alias); fall back to every test only
+    where an item cannot be followed. A change to a file's unit tests alone selects nothing.
+  - Coverage outlives a rerun: a test rerun while none of the files it executed changed
+    executes the same files (deterministic runs), so its coverage carries over without an
+    instrumented run. Instrumented runs cost 4–32× a plain one: do not repeat them for
+    tests whose code did not change.
+  - Coverage by file stays coarse wherever a file is executed by every test: one call into
+    it makes a test depend on all of it. Measure which files every test executes; split them
+    or record coverage by function.
   - Coverage is per file, so a 4000-line file makes every test depend on it. The largest
     files were split by concern (P-11).
   - A verdict-only run leaves every record's coverage stale, and a stale record is selected

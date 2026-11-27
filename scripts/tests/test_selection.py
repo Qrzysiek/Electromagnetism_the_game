@@ -1,10 +1,22 @@
 """affected.py's selection rules on synthetic records (DEC-16): which tests each kind of
 change selects, with coverage up to date and with coverage older than the verdict."""
+import hashlib
+
 import pytest
 
 import affected
 
 SNAP = "s1"
+
+
+@pytest.fixture(autouse=True)
+def no_item_cache(monkeypatch):
+    """The item cache in memory and empty, git's history out of reach: a file version the
+    test does not give is unknown (its declarations' changes reach every test)."""
+    monkeypatch.setattr(affected, "_known", {})
+    monkeypatch.setattr(affected, "_loaded", [True])
+    monkeypatch.setattr(affected, "save_item_cache", lambda: None)
+    monkeypatch.setattr(affected, "git_versions", lambda p: [])
 FILES = {"a.rs": ["a-code", "a-decl"], "b.rs": ["b-code", "b-decl"], "c.rs": ["c-code", "c-decl"]}
 
 
@@ -120,3 +132,96 @@ def test_repeated_takes_goldens_coverage(monkeypatch):
     assert rest == ["repeated::two"]
     assert affected.source_of("golden::one") is None
     assert affected.source_of("repeated::one") == "golden::one"
+
+
+# The declarations item by item (2026-11-27): real Rust in each version of the files.
+
+@pytest.fixture
+def rust(monkeypatch):
+    """Sets the records' version of the files (`old`) and the working tree's (`new`), as
+    texts; returns the records' state (`universe`'s). The item cache stays in memory."""
+    monkeypatch.setattr(affected, "_known", {})
+    monkeypatch.setattr(affected, "_loaded", [True])
+    monkeypatch.setattr(affected, "save_item_cache", lambda: None)
+    monkeypatch.setattr(affected, "global_inputs", lambda: "G")
+    monkeypatch.setattr(affected, "golden_entries", lambda: {"one": "g", "two": "g"})
+    monkeypatch.setattr(affected, "sha", lambda p: "f")
+
+    def uni(texts):
+        return {p: [affected.code_hash(t), hashlib.sha256(affected.declarations(t).encode()).hexdigest()]
+                for p, t in texts.items()}
+
+    def set_versions(old, new):
+        monkeypatch.setattr(affected, "current_text", lambda p: new.get(p))
+        monkeypatch.setattr(affected, "git_versions", lambda p: [old[p]] if p in old else [])
+        monkeypatch.setattr(affected, "universe", lambda: uni(new))
+        return uni(old)
+    return set_versions
+
+
+def rust_records(state, one, two):
+    return {"snapshots": {SNAP: {"universe": state, "global": "G"}},
+            "tests": {"golden::one": one, "golden::two": two}}
+
+
+COST = "pub const GOOD: f64 = 1.0;\npub struct Cost { pub n: usize }\npub fn measure() -> Cost { Cost { n: 1 } }\n"
+USER = "pub fn budget() -> f64 { GOOD * 2.0 }\n"
+CALLER = "pub fn report() -> usize { measure().n }\n"
+OTHER = "pub fn other() -> f64 { 3.0 }\n"
+
+
+def test_a_constant_selects_the_tests_that_executed_a_file_naming_it(rust):
+    old = {"a.rs": COST, "b.rs": USER, "c.rs": OTHER}
+    state = rust(old, dict(old, **{"a.rs": COST.replace("1.0", "2.0")}))
+    # Test one executed b.rs (which names GOOD), test two only c.rs.
+    assert selected(rust_records(state, record(["b.rs"]), record(["c.rs"], physics="p2"))) == ["golden::one"]
+
+
+def test_a_type_reaches_through_a_function_returning_it(rust):
+    # Cost gains a field: report() names neither Cost nor the field, but measure(), whose
+    # signature names Cost.
+    old = {"a.rs": COST, "c.rs": CALLER, "d.rs": OTHER}
+    state = rust(old, dict(old, **{"a.rs": COST.replace("pub n: usize", "pub n: usize, pub tube: bool")}))
+    assert selected(rust_records(state, record(["c.rs"]), record(["d.rs"], physics="p2"))) == ["golden::one"]
+
+
+def test_a_new_constant_named_nowhere_else_selects_nothing(rust):
+    # T2's case: constants and a field added in a file no test executed.
+    old = {"a.rs": COST, "b.rs": OTHER}
+    state = rust(old, dict(old, **{"a.rs": COST + "pub const LIMIT: f64 = 60.0;\n"}))
+    assert selected(rust_records(state, record(["b.rs"]), record(["b.rs"], physics="p2"))) == []
+
+
+def test_a_change_to_a_files_own_tests_selects_nothing(rust):
+    tests = "#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() { assert_eq!(super::GOOD, 1.0); }\n}\n"
+    old = {"a.rs": COST}
+    state = rust(old, {"a.rs": COST + tests})
+    assert selected(rust_records(state, record(["a.rs"]), record(["a.rs"], physics="p2"))) == []
+
+
+def test_a_public_glob_re_export_selects_every_test(rust):
+    old = {"a.rs": COST, "b.rs": OTHER}
+    state = rust(old, dict(old, **{"a.rs": COST + "pub use crate::b::*;\n"}))
+    assert selected(rust_records(state, record(["b.rs"]), record(["b.rs"], physics="p2"))) == ["golden::one", "golden::two"]
+
+
+def test_coverage_carries_over_where_nothing_it_executed_changed(rust):
+    # Both tests' verdicts are at the working tree's state, their coverage at the records'
+    # older one; a.rs's constant changed and test one executed a file naming it.
+    old = {"a.rs": COST, "b.rs": USER, "c.rs": OTHER}
+    state = rust(old, dict(old, **{"a.rs": COST.replace("1.0", "2.0")}))
+    now = affected.universe()
+    recs = {"snapshots": {"s0": {"universe": state, "global": "G"}, "s1": {"universe": now, "global": "G"}},
+            "tests": {n: dict(record(files, cov_snapshot="s0"), snapshot="s1", cov_level="f")
+                      for n, files in (("golden::one", ["b.rs"]), ("golden::two", ["c.rs"]))}}
+    assert affected.carry_coverage(recs, "s1", ["golden::one", "golden::two"]) == ["golden::two"]
+    assert recs["tests"]["golden::two"]["cov_snapshot"] == "s1"
+    assert recs["tests"]["golden::one"]["cov_snapshot"] == "s0"
+
+
+def test_coverage_does_not_carry_over_a_changed_level(rust):
+    old = {"a.rs": COST}
+    state = rust(old, old)
+    recs = {"snapshots": {"s0": {"universe": state, "global": "G"}, "s1": {"universe": state, "global": "G"}},
+            "tests": {"golden::one": dict(record(["a.rs"], cov_snapshot="s0"), snapshot="s1", cov_level="f-before")}}
+    assert affected.carry_coverage(recs, "s1", ["golden::one"]) == []

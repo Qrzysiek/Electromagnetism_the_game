@@ -22,10 +22,12 @@ the owner's timing rule, 30 s and 3 min, high within the 100 % allowance; test
 `budgets_per_world`; DEC-49), with TUBES.md's question 4, CLAUDE.md's budgets line and the
 playbook's P-17. Checked: fmt, clippy, the fast tier (382 passed), and all 533 heavy tests
 (it adds a constant and a field; the owner chose to run them unattended, 2026-11-27): 533
-ok in 1 h 30 min. Their coverage was still refreshing when T2 was committed
-(`python scripts/refresh_coverage.py`, `/progress` job `coverage-refresh`, log
-`target/scratch/t2_heavy_run.log`): check that it ended (`affected.py status`: no coverage
-to refresh) before changing engine code.
+ok in 1 h 30 min. Their coverage was not rerun: the owner asked why the heavy tests ran for
+hours after changes that could not affect them, and `affected.py` now follows declarations
+by name and carries coverage over where nothing a test executed changed (DEC-16's history,
+`docs/TESTING.md`): T2's 404 instrumented runs (about 6 h) carried over in 2 s. Nothing is
+stale. Coverage by function, which would narrow the changes to the shared tube files, is
+proposed to the owner (below).
 
 **Waiting on the owner (2026-11-27), besides the items below:**
 

@@ -54,15 +54,21 @@ The records are the main checkout's (`target/affected/records.json`), shared by 
 worktree: a run in one is known to the others. `refresh_coverage.py` (or a double-click on
 `scripts/refresh_coverage.cmd`) starts `affected.py run` at once under `progress.py` and keeps
 Windows awake until it ends: for a night when the coverage of many tests is out of date (all
-of them after an engine change made with `--no-coverage`: about 1.5 h of verdicts and 10 h of
-coverage on this machine). Cut short, it continues where it stopped when started again.
+of them after an engine change made with `--no-coverage`: about 1.5 h of verdicts and 6–10 h
+of coverage on this machine, 88 % of the coverage's time the 15 metal levels'). Cut short,
+it continues where it stopped when started again.
 
 `run` gives the verdicts first, with the plain test program at full speed (four tests at a
 time on four threads each, as the program runs them itself), then takes the same tests'
-coverage with the instrumented one. A test whose coverage is older than its verdict (`run
---no-coverage`, or a coverage run cut short) counts as depending on every engine file until
-`refresh` brings it up to date: a change of code may have sent it into files it did not
-execute before.
+coverage with the instrumented one, except where the coverage carries over: a test none of
+whose executed files changed since its coverage was taken (their code, or a declaration
+named in them; see below), nor its level's file, nor the build's inputs, executes the same
+files again (the runs are deterministic), so its coverage moves to the new state without a
+run (since 2026-11-27; before, every verdict was followed by an instrumented run, hours for
+the metal levels). A test whose coverage is older than its verdict (`run --no-coverage`, or
+a coverage run cut short, or code it executed changed) counts as depending on every engine
+file until `refresh` brings it up to date: a change of code may have sent it into files it
+did not execute before.
 
 Each heavy test's record holds what its last run depended on:
 
@@ -81,7 +87,9 @@ A test is selected again when:
 | change | selects |
 |---|---|
 | a function's body | the tests that executed its file |
-| declarations: constants, statics, types, signatures, macros, attributes, `const fn` bodies; a new or removed engine file | every test (they can act without being executed, where coverage cannot see) |
+| a declaration (a constant, static, type, field, variant, signature, alias, macro, public import, `const fn` body; an item of a new or removed file) | the tests that executed a file naming it, directly or through a declaration naming it (a function returning the changed type, a field of it, an alias), and those that executed its own file |
+| a declaration the parser does not follow (an unknown item, a public glob re-export), or one whose previous version is not at hand | every test |
+| a file's unit tests alone (`#[cfg(test)]`) | nothing (the heavy tests' program does not compile them) |
 | a global input | every test |
 | a level's physics (not its texts) | that level's tests |
 | a golden entry | that level's `golden::` |
@@ -107,6 +115,29 @@ that acts without running (declarations, compile-time evaluation), the build, an
 it reads; the record covers each. What it relies on: the heavy checks read no file but their
 level's and the golden file (a check that starts reading another must add it to the record),
 and the engine reads no environment variable that changes a result.
+
+How a declaration is followed (`affected.py`: `parse`, `changes`): each file is split into
+its items (functions' signatures, constants, statics, types with their fields and variants,
+aliases, imports, impl blocks and their items, macros), each hashed; between the record's
+version of a file and the working tree's, the items that differ give their names. A
+declaration acts only where it is named, or where a value of it comes from something named
+(a function, field or alias whose declaration names it, followed to a fixed point), so the
+files naming any of those names are the ones it can act in. Matching is by identifier, not
+by type (a method `new` matches every `new`): it over-selects, never under-selects, except
+through identifiers built by a macro (none in the engine) or code depending on a type's
+memory layout (none: no `unsafe`). The previous version of a file comes from the item cache
+(`items.json` beside the records: every file of every snapshot `run` records) or from git's
+history; neither at hand, the change selects every test.
+
+What it does not narrow (measured 2026-11-27 by replaying the month's engine commits with
+the current coverage): coverage is by file, and a few files are executed by all 533 tests
+(`level/src/lib.rs`, `fields.rs`, `drives.rs`, `tube/mod.rs`, `run_cache.rs`, `physics/src/
+bem.rs`): `level/src/tube/mod.rs` names nearly every tube item, so a change to any tube
+declaration still selects every test, flight levels included. Of the month's 20 engine
+commits (since 2026-10-27), 18 selected all 533 under the old rule and 16 under the new; one
+went to 293, and T2 (`cost.rs`, executed by no test) to none (`prototypes/affected/replay.py`;
+the coverage of each test by function instead of by file would narrow the
+rest, at the price of one full instrumented run to record it).
 
 Costs: only the workspace's crates are instrumented (`scripts/coverage_rustc.py`, cargo's
 `RUSTC_WORKSPACE_WRAPPER`; the dependencies are `Cargo.lock`'s). The instrumented build runs

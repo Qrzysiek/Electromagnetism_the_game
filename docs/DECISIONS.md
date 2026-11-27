@@ -592,6 +592,24 @@ Entries are numbered in order and never renumbered.
     killed as hung, its `golden::` having taken 552 s; run by name it passed (5081 s beside
     the coverage run). A new metal level's verdicts now get hang limits of 2400 s
     (`golden::`, `reference::`) and 4800 s (`repeated::`).
+  - 2026-11-27: declarations followed item by item, and coverage carried over. The owner
+    asked why the heavy tests ran for hours after changes that could not affect them. T2
+    (two constants and a field in `level/src/cost.rs`, a file none of the 533 tests executes)
+    had selected all 533 by the declaration rule: 1 h 30 min of verdicts, then 404
+    instrumented runs (about 6 h more, 88 % of it the 15 metal levels'), though nothing a test
+    ran had changed. Now a changed declaration selects the tests that executed a file naming
+    it, directly or through a declaration naming it (`parse`, `changes`: items hashed one by
+    one, the names followed to a fixed point; by identifier, so it over-selects); a change to
+    a file's unit tests alone selects nothing; and a test whose verdict is rerun while nothing
+    it executed changed (nor its level's file, nor the build) keeps its coverage without an
+    instrumented run (`carry_coverage`). T2's 533 instrumented runs carried over in 2 s; the
+    records' coverage-time level hashes (`cov_level`, new) were set for that once by hand,
+    each level file checked unchanged since `e9e2d13`, before that coverage was taken.
+    Measured limit (`prototypes/affected/replay.py`, the month's 20 engine commits with the
+    current coverage): 18 selected all 533 under the old rule, 16 under the new (one 293, T2
+    none). Coverage is by file, and `level/src/tube/mod.rs`, executed by every test, names
+    nearly every tube item; coverage by function would narrow those, at the cost of one full
+    instrumented run (proposed to the owner, not built).
 
 ## DEC-17: A pinned toolchain and CI's hygiene checks
 

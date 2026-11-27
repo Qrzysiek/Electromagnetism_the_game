@@ -173,3 +173,57 @@ def test_a_repeated_estimate_without_a_record_is_twice_its_golden():
     assert affected.plain_seconds("repeated::117_x", None, tests) == 694.0
     assert affected.plain_seconds("repeated::117_x", {"seconds": 650.0}, tests) == 650.0
     assert affected.plain_seconds("repeated::118_y", None, tests) == 0.0
+
+
+# The declarations item by item (`parse`, 2026-11-27).
+
+SAMPLE = """
+use std::cell::RefCell;
+use physics::zinv::{Electrode as Prism, Section};
+pub const LIMIT: f64 = 2e5;
+type Check = Box<dyn Fn() -> bool>;
+thread_local! { static KEEP: RefCell<Option<Check>> = const { RefCell::new(None) }; }
+#[derive(Clone, Debug)]
+pub struct Cost<T: Into<f64>> { pub n: usize, #[serde(default)] pub(crate) part: Vec<(T, f64)> }
+pub struct Wrap(pub Cost<f64>);
+pub enum Kind { A, B(Cost<f64>), C { x: f64 } = 3 }
+impl<T: Into<f64>> Cost<T> {
+    pub const fn zero() -> usize { 0 }
+    pub fn meters(&self) -> Vec<f64> { vec![self.n as f64] }
+}
+impl std::ops::Add for Wrap { type Output = Kind; fn add(self, _o: Wrap) -> Kind { Kind::A } }
+pub trait Meter { fn load(&self) -> f64; }
+#[cfg(test)]
+mod tests { #[test] fn t() {} }
+"""
+
+
+def test_parse_names_every_item():
+    items, _ = affected.parse(SAMPLE)
+    for k in ("const LIMIT", "type Check", "thread_local! KEEP", "struct Cost", "struct Wrap", "enum Kind",
+              "impl Cost", "impl Cost / fn zero", "impl Cost / fn meters", "impl Add for Wrap",
+              "impl Add for Wrap / type Output", "impl Add for Wrap / fn add", "trait Meter",
+              "trait Meter / fn load"):
+        assert k in items, k
+    assert not any("tests" in k or "fn t" in k for k in items)  # #[cfg(test)] is not compiled
+    seeds = {k: s for k, (_, s, _) in items.items()}
+    assert seeds["impl Add for Wrap / type Output"] == ["Output", "Wrap"]  # `a + b` names neither
+    assert seeds["use std : : cell : : RefCell"] == []  # a private import acts in its own file only
+
+
+def test_parse_follows_fields_and_variants():
+    items, _ = affected.parse(SAMPLE)
+    parts = {frozenset(e): m for _, _, ps in items.values() for e, m in ps}
+    assert "Vec" in parts[frozenset({"part"})] and "usize" in parts[frozenset({"n"})]
+    assert "Cost" in parts[frozenset({"B"})]  # Kind::B holds a Cost: a change to Cost reaches B
+    assert "Electrode" in parts[frozenset({"Prism"})]  # an alias carries its original's changes
+
+
+def test_hashes_follow_declarations_not_bodies_or_tests():
+    items, live = affected.parse(SAMPLE)
+    body, _ = affected.parse(SAMPLE.replace("vec![self.n as f64]", "vec![2.0 * self.n as f64]"))
+    assert items["impl Cost / fn meters"][0] == body["impl Cost / fn meters"][0]
+    const_body, _ = affected.parse(SAMPLE.replace("{ 0 }", "{ 1 }"))  # a const fn's body is a declaration
+    assert items["impl Cost / fn zero"][0] != const_body["impl Cost / fn zero"][0]
+    _, live_tests = affected.parse(SAMPLE.replace("fn t() {}", "fn t() { assert!(true); }"))
+    assert live == live_tests
