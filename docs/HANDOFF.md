@@ -15,8 +15,8 @@ stay at `453f091`): `e9e2d13` Thermal noise (below), `2549521` the `affected.py`
 level's tests had a 600 s hang limit: DEC-16's history), then the audit archive and this
 handoff. Heavy tests: all 533 selected (a new type variant); 532 verdicts passed, and
 `repeated::129_thermal_noise`, killed at that limit, passed by name (5081 s). The coverage of
-the 404 others was refreshed overnight and the stale record rerun after it (`python
-scripts/affected.py status` should select nothing; if it selects anything, run it). The
+the 404 others was refreshed overnight (5 h 47 min, all passed), and the stale record rerun
+after it (06:17): `python scripts/affected.py status` selects nothing (533 recorded). The
 owner asked for the PC to sleep when the work was done.
 
 **Waiting on the owner (2026-11-27), besides the four items below:**
