@@ -2,6 +2,9 @@
 
 Approved 2026-09-25. Review checkpoints with the project owner: **M1, M2, M4**.
 
+*Status: built (Stage 1, SPEC.md §10); kept as the approved plan. What it built is in
+`PHYSICS.md`, the choices since in `docs/DECISIONS.md`.*
+
 ## Crates
 
 | Crate | Role |

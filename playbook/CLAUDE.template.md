@@ -117,9 +117,9 @@ it works and how it is validated, `README.md` how to run it.
   (P-13).
 - The authoritative path is deterministic (P-12): f64 on the CPU, no fused multiply-add, a
   fixed summation order, and elementary functions from a portable library, never the
-  platform's C library. The GPU is for visuals, and for a heavy solver only where that
-  brings a clear benefit without slowing the visuals much, its reproducibility settled
-  where it decides results. Caches of runs are keyed by every input, the program's
+  platform's C library. The GPU is for visuals, and for any simulation where it gains
+  performance without becoming a bottleneck for the visuals (a heavy solver, a first solve
+  the CPU refines), its reproducibility settled where it decides results. Caches of runs are keyed by every input, the program's
   executable included.
 - Extend the shared engine (its world, solvers and content format) for a new feature; a
   separate world or solver only where necessary or very inefficient, so that every element

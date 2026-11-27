@@ -240,10 +240,12 @@ Entries are numbered in order and never renumbered.
   - elementary functions (`sin`, `exp`, `atan2`, …) from a portable library (the `libm`
     crate), never the platform's C library. `clippy.toml` disallows the std methods.
 
-  The GPU is for visuals, and for a heavy solver (here the full-wave field) only where that
-  brings a clear benefit without slowing the visuals much (the owner, 2026-11-27, DEC-48);
-  where such a solver decides results, its reproducibility is settled with its design
-  (f32, the driver's own compiler and its fused multiply-adds differ between machines).
+  The GPU is for visuals, and for any simulation where it gains performance without
+  becoming a bottleneck for the visuals: a heavy solver (here the full-wave field), a first
+  solve that the CPU refines in an iterative algorithm (the owner, 2026-11-27, DEC-48).
+  Where such a run decides results, its reproducibility is settled with its design (f32, the
+  driver's own compiler and its fused multiply-adds differ between machines, and a CPU
+  refinement's last bits depend on the GPU's starting guess).
 - **Why:** the golden hashes differed between Windows and Linux CI until the elementary
   functions moved to `libm`: `atan2` in an acceptance margin. Determinism is what makes
   golden hashes, the hash-keyed run cache (keyed by every input including the executable)

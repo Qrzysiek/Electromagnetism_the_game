@@ -1,0 +1,107 @@
+# Tools: the game's capture mode, the generator, level texts
+
+The reference for the development tools. The rules that use them are in `CLAUDE.md`; the
+tests and their selection in `docs/TESTING.md`; long runs in `docs/PROGRESS.md`; the level
+documents' tools in `docs/levels/README.md`.
+
+## The game's capture mode (visual checks)
+
+Visual checks never touch the desktop (no clicks or keys sent to it): the game opens a level
+in its own window, saves a screenshot of it and exits.
+
+    EM_CAPTURE=out.png EM_LEVEL=<1-based> [EM_LEVEL_FILE=<level.json>] [EM_SANDBOX=1]
+      [EM_SHOT=<1-based>] [EM_DISTURBANCE=<1-based>]
+      [EM_MAP=potential|magnetic|waves|particle|total|electric|energy|current|heat|off]
+      [EM_QUANTITY=E|S] [EM_PART=total|own|exchange|external] [EM_TRACERS=1] [EM_AVERAGE=0]
+      [EM_RANGE=<decades>] [EM_GAIN=<decades>] [EM_ZOOM=<0.1-1>] [EM_FOCUS=<supply number>]
+      [EM_GRID=<1-4>] [EM_PLACE=reference|<json>] [EM_CURSOR=<x,y>] [EM_TIME=<t>]
+      [EM_RAD_ONLY=1] [EM_LINES=1] [EM_HARDCORE=1] [EM_TAU=<τ>] [EM_HOVER=<x,y>] [EM_PROBE=1]
+      [EM_MAP_AT=<frame:map,...>] [EM_LEVEL_AT=<frame:level,...>] [EM_MINIMIZE=1]
+      [EM_FRAME=<n>] [EM_WAIT=1] [EM_SPHERE_TEST=1] [EM_MODEL=1] [EM_REALITY=1] [EM_SCALES=1]
+      [EM_TIMING=1] target/.../game
+
+The screenshot is taken at frame `EM_FRAME` (default 120; the game runs at several hundred
+frames per second), or with `EM_WAIT=1` at the first frame from then on where the verdicts
+are in.
+
+| Variable | Effect |
+|---|---|
+| `EM_GAIN` | a tube map's gain |
+| `EM_ZOOM` | a tube level's zoom on the board's centre |
+| `EM_FOCUS` | holds a supply in focus (its electrodes outlined, as when its slider is hovered) |
+| `EM_CURSOR` | puts the editor's cursor on a node (`scripts/readme_shots.py`, which takes the README's screenshots, keeps it in a corner) |
+| `EM_SPHERE_TEST` | adds a metal sphere at frame 10 and removes it at frame 60 (regression check that stale computations are abandoned) |
+| `EM_MODEL=1`, `EM_REALITY=1`, `EM_SCALES=1` | open the "Physics model and its limits" section, the level's "How real" remarks, the "Scales" one |
+| `EM_TAU` | the maps' time average (a meter's time constant) |
+| `EM_HOVER` | the inspection tooltip of the board point x,y (with `EM_PROBE=1` the probe's, as the I key holds it: every registered source's values there, `probe.rs`) |
+| `EM_MAP_AT` | switches the map at the given frames (a regression check of the field maps' playback) |
+| `EM_LEVEL_AT` | selects the given 1-based levels at the given frames (a check that no view of one level stays over the next) |
+| `EM_MINIMIZE=1` | minimizes the capture's own window at frame 20 and restores it at frame 40 (a check that minimizing does not crash) |
+| `EM_TIMING=1` | prints the frame rate, the longest frame and the time shown each second on stderr (a check that the animation plays on while a tube level verifies, DEC-39) |
+
+`python scripts/pairs.py [--gui] [--only <element>] [--separations 1 2]` puts every element
+next to every other (far to overlapping, Newtonian and relativistic) and runs each case
+through the game's worker (`--gui`: also the game itself in capture mode, which catches
+render-thread panics and panel overflows). Run it after adding an element kind or level
+feature, and add the feature to its `ELEMENTS`.
+
+## The generator
+
+`cargo run --release -p generator -- <command>`:
+
+- `solve`, `check`, `normalize`, `analyze` (difficulty: `analyze levels/[0-9]*.json`, kept in
+  `docs/LEVELS.md`). `analyze` logs progress and slow evaluations to stderr: read it before
+  assuming a long run is just slow. `check` prints the cost meters (`crates/level/src/
+  cost.rs`); `check --json` and `window --json` print their results as JSON.
+- `trace <level> [--flight N] [--every N]` prints a reference flight (t, x, y, |p|).
+- `scan <level> [placements.json] [--samples]` prints, for each placement (default: the
+  reference), every flight's outcome, verification status and end state (t, x, p) as JSON
+  at full precision (tube and beam levels: their goals' values and error bars): the game's
+  numbers for the level documents.
+- `tube-scan <level> <placements.json> [--refine N]` (tube levels) prints, for each
+  placement in the file (a list of placements, each a list of elements), the preview's
+  current into every electrode over the goal's window, what left the board, the potential
+  goals' measures, where each projectile ended, and the macroparticles in flight with their
+  weights: the tool for designing tube levels (then `check` the chosen reference).
+  `--refine 2` runs at the verification's resolution, higher values check convergence;
+  `--particles F`, `--softening F` and `--emitter F` scale one resolution alone; `--trace E`
+  also prints electrode E's (1-based) potential every step (`trace t V`: a tank's
+  oscillation).
+- `tube-field <level> [--every T] [--end T]` (tube levels) runs the electromagnetic field of
+  the reference's preview (`level::tube_em`) and prints the power radiated out of the board
+  against an output's load R⟨I²⟩ (the magnetron's antenna was sized with it), and the
+  field's energy with its magnetic part, the field's own and the maps' (a closed box's
+  smoothed).
+- `window <level> [--steps N] [--element K] [--from V] [--to V] [--omega]` prints, for each
+  power supply and plate of the reference (or its Kth element alone: run the sliders in
+  parallel), the intervals of its potential that solve the level, each evaluation logged to
+  stderr. The default (240 steps over the whole slider) takes many hours on a metal's tube
+  level, where a run takes 20 s to minutes and a supply far off (its current or Hall voltage
+  reversed, the field at the slider's end) the longest: scan each slider alone over the half
+  that can solve, with steps landing on the slider rule's points (0, the ends, the halves'
+  middles) and the 5 % about them (e.g. `--element 3 --from -24 --to -2 --steps 11` on a
+  ±40 slider). `--omega` scans a supply's frequency in equal logarithmic steps.
+
+**The run cache.** The generator caches tube runs, hash-locked (`level::run_cache`): each
+record is stored under the hash of the level's physics (all of it but its texts:
+`Level::physics_json`), the placement, the resolution and the run's end, and the
+generator's own executable (a rebuild is another engine), in `target/run-cache` (or
+`EM_RUN_CACHE`). The runs are deterministic, so a record is bit for bit the run's.
+`--no-cache` (or `EM_NO_CACHE=1`) computes every run; `--verify-cache` reruns every hit and
+stops on any difference. A level's timing is measured with `check --no-cache`.
+
+## Level texts: formulas
+
+Level descriptions may contain LaTeX between `$...$` (in `scripts/designs/`' Python strings,
+double the backslashes). `python scripts/levels.py` renders every formula once with
+MathJax (`scripts/math/render.mjs`; needs Node.js and, once, `npm install` in
+`scripts/math`) to SVGs in `levels/math/`, which are committed. The game rasterizes each SVG
+with resvg at exactly the size it is shown, sized to the interface font's x-height
+(`math.rs`: 0.52 em; if the font changes, measure it again) and coloured like the text, so
+formulas stay sharp at any font size or UI scale. A formula that has not been rendered
+(e.g. typed into a sandbox level) shows its LaTeX source until the levels are rebuilt.
+
+A formula is never broken across lines (it wraps as a whole, like a word): write a long
+relation as several `$...$` pieces split at its relation signs. `levels.py` warns about
+formulas over 30 ex (about 60 % of the panel), and the game shrinks a formula wider than
+the panel to fit.

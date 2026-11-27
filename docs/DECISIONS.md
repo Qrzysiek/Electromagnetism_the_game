@@ -1846,7 +1846,8 @@ Entries are numbered in order and never renumbered.
 
 ## DEC-48: The GPU may run the full-wave solver
 
-- **Status:** in use as a rule (since 2026-11-27); no GPU solver built
+- **Status:** in use as a rule (since 2026-11-27), widened the same day to any simulation
+  (history); nothing built on the GPU yet
 - **Area:** numerics
 - **Choice:** the GPU, until now for visuals only, may also run a full-wave solver (the
   FDTD) where that brings a clear benefit without slowing the visuals much (the owner,
@@ -1869,6 +1870,15 @@ Entries are numbered in order and never renumbered.
     (fullscreen 1440p, three times the pixels, not measured). Estimated from the card's
     ~640 GB/s: ~5–10 billion f32 cell updates a second on large grids, against the CPU's
     0.29 billion (DEC-47).
+  - 2026-11-27: widened by the owner: not only a full-wave solver; the GPU may take part in
+    any simulation where that gains performance, for example a first solve that the CPU
+    then refines in an iterative algorithm, as long as it creates no bottleneck for the
+    visuals. The reproducibility condition stays, to be settled with each use: a CPU
+    refinement started from a GPU's guess stops (at its tolerance) on an iterate whose last
+    bits depend on the guess, and the guess differs between GPUs and drivers, so where such
+    a run decides a verdict or a golden hash its design has to rule that out (the GPU only
+    in previews and display runs, a CPU result independent of the guess, or a GPU scheme
+    shown deterministic).
 
 ## DEC-49: The preview's and verification's budgets per world
 

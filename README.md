@@ -2,10 +2,8 @@
 
 A puzzle game built on accurate classical electrodynamics. Place charges so that a test particle flies from the launch point into the detector.
 
-- `SPEC.md`: what the game is and the development stages.
-- `PHYSICS.md`: the implemented physics, numerics and measured validation results.
-- `docs/levels/`: the physics of each level derived from first principles, down to the game's
-  numbers (a PDF per level, opened from the level panel; `docs/levels/README.md`).
+What the game is: [`SPEC.md`](SPEC.md); its physics: [`PHYSICS.md`](PHYSICS.md); every other
+document: [Documentation](#documentation) below.
 
 <table>
 <tr>
@@ -43,18 +41,46 @@ cargo run --release -p generator -- check levels/01_first_bend.json
 cargo run --release -p generator -- solve levels/08_around_the_wall.json
 ```
 
-## Math in level texts
+## Documentation
 
-Level descriptions may contain LaTeX between `$...$`. `python scripts/levels.py` renders
-every formula once with MathJax (`scripts/math/render.mjs`; needs Node.js and, once,
-`npm install` in `scripts/math`) to SVGs in `levels/math/`, which are committed. The game
-rasterizes each SVG with resvg at exactly the size it is shown (sized to the text's
-x-height and coloured like it), so formulas stay sharp at any font size or UI scale. A
-formula that has not been rendered (e.g. typed into a sandbox level) shows its LaTeX
-source until the levels are rebuilt. A formula is never broken across lines (it wraps
-as a whole, like a word): write a long relation as several `$...$` pieces split at its
-relation signs. The build warns about formulas over 30 ex (about 60 % of the panel), and
-the game shrinks a formula wider than the panel to fit.
+The design and the physics:
+
+- [`SPEC.md`](SPEC.md): what the game is: its goal, the physics model's ladder, gameplay, the stages.
+- [`PHYSICS.md`](PHYSICS.md): the physics implemented, its numerics and the measured validation
+  (typeset into `PHYSICS.pdf` by `python scripts/physics_pdf.py`).
+- [`docs/DECISIONS.md`](docs/DECISIONS.md): every design decision, its purpose, the alternatives and
+  its history.
+- [`docs/OPEN_PROBLEMS.md`](docs/OPEN_PROBLEMS.md): questions the literature does not answer, and the
+  workarounds in use.
+
+The stages' plans (each with what is built and what is next):
+
+- [`docs/STAGE1_PLAN.md`](docs/STAGE1_PLAN.md): vacuum, a single particle (done).
+- [`docs/CIRCUITS.md`](docs/CIRCUITS.md): lumped circuits coupled to the fields.
+- [`docs/TUBES.md`](docs/TUBES.md): inside the components, step 1: vacuum tubes (the z-invariant world).
+- [`docs/DRUDE.md`](docs/DRUDE.md): step 2: metals and resistors, and the plan on to semiconductors.
+- [`docs/DARWIN.md`](docs/DARWIN.md): the carriers' own magnetic field.
+- [`docs/JACKSON.md`](docs/JACKSON.md), [`docs/BRAU.md`](docs/BRAU.md): textbook problems catalogued by
+  what the engine can show.
+
+The levels:
+
+- [`docs/CURRICULUM.md`](docs/CURRICULUM.md): the arcs, their modules and finales.
+- [`docs/LEVELS.md`](docs/LEVELS.md): every level, the curriculum rules, timing and difficulty.
+- [`docs/levels/README.md`](docs/levels/README.md): the level documents (each level's physics derived
+  down to the game's numbers); [`docs/levels/GROK.md`](docs/levels/GROK.md), the brief for their authors.
+
+Working on it:
+
+- [`CLAUDE.md`](CLAUDE.md): the project's rules.
+- [`docs/HANDOFF.md`](docs/HANDOFF.md): where the work stands and what comes next.
+- [`docs/TOOLS.md`](docs/TOOLS.md): the game's capture mode, the generator's commands, level texts.
+- [`docs/TESTING.md`](docs/TESTING.md): the test tiers and the selection of the heavy tests.
+- [`docs/PROGRESS.md`](docs/PROGRESS.md): long computations, tracked and resumable.
+- [`playbook/`](playbook/README.md): the rules and process decisions restated for another repository.
+- [`audits/`](audits/README.md): the audits and how each remark was resolved.
+- [`prototypes/`](prototypes/README.md): the design scripts and measurements behind levels and features.
+- [`SPEC_original_pl.md`](SPEC_original_pl.md): the original specification (Polish), kept as written.
 
 ## The physics of each level (PDFs)
 

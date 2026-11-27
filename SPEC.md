@@ -2,7 +2,7 @@
 
 Status: **in use** (draft v2, revised from `SPEC_original_pl.md`; the Stage 1 plan approved 2026-09-25, `docs/STAGE1_PLAN.md`). Each section's status lines say what is built; every design choice and its changes are in `docs/DECISIONS.md`, and the plan and order of the next work in `docs/HANDOFF.md`.
 
-Companion document: `PHYSICS.md` describes the physics that is implemented and how. It must be kept up to date with the code.
+Companion document: `PHYSICS.md` describes the physics that is implemented and how. It must be kept up to date with the code. The details of this specification's sections: the circuits `docs/CIRCUITS.md` and the inside of the components `docs/TUBES.md`, `docs/DRUDE.md`, `docs/DARWIN.md` (§8); the curriculum `docs/CURRICULUM.md` and `docs/LEVELS.md` (§3); the generator's commands `docs/TOOLS.md` (§7); every document: `README.md`, *Documentation*.
 
 ## 1. Goal
 
@@ -160,7 +160,7 @@ A single particle in the static field of fixed charges is treated **exactly**, i
 
 ## 8. Materials (future stages, accounted for in the architecture now)
 
-- Metals: equipotential. Relaxation takes about `ε₀/σ ≈ 1e-19 s`, which is instantaneous here. They carry induced charge. Their electrostatic (instantaneous) response is a stated approximation: waves are not reflected or scattered by metal, and there are no waveguide or cavity modes. A full-wave solver lifts it and unlocks Jackson Ch. 8 (waveguides, resonant cavities) and scattering (Ch. 10): `physics::fdtd2d` (FDTD on the z-invariant world's grid, its metal outlines perfect conductors) is built, one-way so far (the tube levels' field maps); acting on charges and goals it comes with the carriers' full electrodynamics (`docs/DRUDE.md` Phase 3 item 3) and the optics below. It may run on the GPU where that brings a clear benefit without slowing the visuals much (the owner, 2026-11-27; DEC-48). In vacuum the fields are already exact (retarded Green's-function solutions of Maxwell's equations: Liénard–Wiechert, antennas, plane waves).
+- Metals: equipotential. Relaxation takes about `ε₀/σ ≈ 1e-19 s`, which is instantaneous here. They carry induced charge. Their electrostatic (instantaneous) response is a stated approximation: waves are not reflected or scattered by metal, and there are no waveguide or cavity modes. A full-wave solver lifts it and unlocks Jackson Ch. 8 (waveguides, resonant cavities) and scattering (Ch. 10): `physics::fdtd2d` (FDTD on the z-invariant world's grid, its metal outlines perfect conductors) is built, one-way so far (the tube levels' field maps); acting on charges and goals it comes with the carriers' full electrodynamics (`docs/DRUDE.md` Phase 3 item 3) and the optics below. It, like any solver, may run on the GPU where that gains performance without slowing the visuals (§9). In vacuum the fields are already exact (retarded Green's-function solutions of Maxwell's equations: Liénard–Wiechert, antennas, plane waves).
 - Dielectrics: `∇·(ε∇φ) = −ρ`. Charged by stopped particles, discharged during pauses through leakage.
 - **Optics: wave optics (planned, owner 2026-10-05; after dielectrics).** Mirrors, prisms, lenses, apertures and gratings, shown as waves: classical electrodynamics at the scale of the wavelength, neither geometric nor quantum, so that what geometric optics drops is visible and playable: diffraction-limited foci, interference, evanescent waves at total internal reflection (frustrated TIR, the Goos–Hänchen shift), the Gouy phase, the Arago spot, Talbot self-imaging, Brewster's angle, phase and group velocity in dispersive media, chromatic aberration, waveguide modes.
   - *Elements.* Mirrors (metal: a perfect conductor, or Drude) and dielectric bodies (lenses, prisms, slabs) with a dispersive `ε(ω)` (Sellmeier or Lorentz, so that a prism separates colours), apertures and gratings. Shapes are free curves (splines), customisable by the player: a lens can be morphed continuously into a prism, and a mirror can take any profile (flat, spherical, parabolic, freeform).
@@ -186,6 +186,7 @@ A single particle in the static field of fixed charges is treated **exactly**, i
   - N-body (Stage 2): IAS15 (Rein & Spiegel 2015, REBOUND) and individual/block time steps are evaluated against the global-step DOP853 approach.
   - Parallelism: `rayon`. Serialisation: `serde`/`serde_json`. Vector math: `glam` (`DVec3`) or `nalgebra`. Float comparison in tests: `approx`.
 - The live preview runs off the main thread. Rendering never waits for physics.
+- The GPU draws the views, and may take part in any simulation where that gains performance without becoming a bottleneck for the visuals: the full-wave solver, a first solve that the CPU refines in an iterative algorithm (the owner, 2026-11-27; DEC-48). Where a run decides a verdict, its result stays bit for bit reproducible (CLAUDE.md).
 
 ## 10. Stages and acceptance criteria
 
@@ -200,17 +201,7 @@ A single particle in the static field of fixed charges is treated **exactly**, i
 
 ## 11. Physics tests (mandatory from Stage 1)
 
-Each test compares against an analytic result, with thresholds stated in `PHYSICS.md`.
-- Energy conservation in a static field: `γmc² + qφ` relative drift below a threshold.
-- Rutherford scattering: deflection angle versus the analytic formula (non-relativistic limit), and versus the exact relativistic Coulomb scattering angle.
-- Kepler orbit around an opposite charge: period, closure of the orbit, angular momentum conservation (non-relativistic limit).
-- Relativistic Coulomb orbit: perihelion precession versus the analytic (Sommerfeld) result.
-- Hyperbolic motion in a uniform field (test field solver): analytic `x(t)`, `v(t)`.
-- Speed limit: `|v| < c` for extreme energies and fields.
-- Symmetry: a particle starting in a plane of symmetry never leaves it.
-- Event location: a particle aimed to graze a sphere at a known distance is classified correctly, just inside and just outside, down to the error tolerance.
-- Convergence: the error scales with tolerance as expected for the method's order.
-- Determinism: the same level gives bit-identical results across runs and across Windows and Linux builds.
+Each test compares against an analytic or independent result, its threshold set from the target accuracy before measuring. Stage 1 required energy conservation in a static field, Rutherford scattering (non-relativistic and exact relativistic), the Kepler orbit, the relativistic orbit's precession, hyperbolic motion in a uniform field, the speed limit, planar symmetry, event location at a grazing sphere, convergence with the tolerance, and determinism across runs and across Windows and Linux. These and every later test are in `PHYSICS.md` §9 with their measured results; the symmetry and conservation tests every algorithm needs are a project rule (`CLAUDE.md`).
 
 ## 12. Open decisions
 
