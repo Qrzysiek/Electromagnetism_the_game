@@ -249,6 +249,9 @@ physics of diodes" (2017).
    (`PREVIEW_LIMIT`, 1 s, in `crates/level/src/cost.rs`); the display streams, so only
    the preview's numbers wait. Not profiled since the envelope and the finer softening.
    **(owner)** Make them faster, or give tubes a budget of their own?
+   *Answered: Decisions (2026-10-12), 4 (faster, no budget of their own then); superseded by
+   the owner's timing rule (2026-11-02: the preview within 30 s, the verification within a
+   few minutes), which the meters follow for tube levels since 2026-11-27 (DEC-49).*
 
 ## Decisions (owner, 2026-10-12)
 

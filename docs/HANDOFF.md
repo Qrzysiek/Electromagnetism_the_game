@@ -2,8 +2,7 @@
 
 Read this instead of the previous sessions' transcripts. Project rules: `CLAUDE.md`; the
 self-field plan and its log: `docs/DARWIN.md` §4–5; the metals' plan: `docs/DRUDE.md`
-"Implementation plan"; decisions: `docs/DECISIONS.md` (DEC-48 the latest committed; DEC-49
-in the working tree, below).
+"Implementation plan"; decisions: `docs/DECISIONS.md` (DEC-49 the latest).
 
 Levels are named here, not numbered: the numbers move when a level is added (the Corbino
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
@@ -13,23 +12,20 @@ quoted (#34, #61) are a past session's list, kept as labels only.
 
 **State.** Committed on `worktree-tubes-next`, **nothing pushed** (`main` and `origin/main`
 stay at `453f091`): `e9e2d13` Thermal noise (below), `2549521` the `affected.py` fix (DEC-16's
-history), `e1fddee` the audit archive, then the audit's resolution (one documentation
-commit: the owner's 27 decisions on its page, `audits/2026-11-27_design-docs/RESOLUTION.md`,
+history), `e1fddee` the audit archive, then `092337c` the audit's resolution (one
+documentation commit: the owner's 27 decisions on its page, `audits/2026-11-27_design-docs/RESOLUTION.md`,
 25 as proposed, S1 and S7 the owner's own; new DEC-46 to DEC-48, OP-2 and OP-3, playbook
-P-18) and this handoff.
+P-18), then T2 in the commit after it.
 
-**In the working tree, not committed: T2, the preview budget per world** (`crates/level/
-src/cost.rs`: a tube level's meters by the owner's timing rule, 30 s and 3 min, high within
-the 100 % allowance; test `budgets_per_world`), with its DEC-49 entry, TUBES.md's question 4,
-CLAUDE.md's budgets line, the playbook's P-17 and its RESOLUTION.md rows. Checked: fmt,
-clippy, the fast tier (382 passed). It adds a constant and a field, so `affected.py` selects
-all 533 heavy tests: the owner chose (2026-11-27) to run them unattended from the
-afternoon, `python scripts/refresh_coverage.py` (verdicts ~1.5 h, then coverage ~10 h;
-`/progress`, job `coverage-refresh`; log `target/scratch/t2_heavy_run.log`). **When it
-ends:** check that every verdict passed (`python scripts/affected.py status` selects
-nothing), commit T2 with `python scripts/affected.py note` in the message, and write both
-commits' hashes into `audits/README.md` and RESOLUTION.md. Do not change engine code before
-it ends (the records snapshot the files).
+**T2, the preview budget per world** (`crates/level/src/cost.rs`: a tube level's meters by
+the owner's timing rule, 30 s and 3 min, high within the 100 % allowance; test
+`budgets_per_world`; DEC-49), with TUBES.md's question 4, CLAUDE.md's budgets line and the
+playbook's P-17. Checked: fmt, clippy, the fast tier (382 passed), and all 533 heavy tests
+(it adds a constant and a field; the owner chose to run them unattended, 2026-11-27): 533
+ok in 1 h 30 min. Their coverage was still refreshing when T2 was committed
+(`python scripts/refresh_coverage.py`, `/progress` job `coverage-refresh`, log
+`target/scratch/t2_heavy_run.log`): check that it ended (`affected.py status`: no coverage
+to refresh) before changing engine code.
 
 **Waiting on the owner (2026-11-27), besides the items below:**
 

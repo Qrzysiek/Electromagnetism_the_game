@@ -1851,3 +1851,32 @@ Entries are numbered in order and never renumbered.
     (fullscreen 1440p, three times the pixels, not measured). Estimated from the card's
     ~640 GB/s: ~5–10 billion f32 cell updates a second on large grids, against the CPU's
     0.29 billion (DEC-47).
+
+## DEC-49: The preview's and verification's budgets per world
+
+- **Status:** in use (since 2026-11-27)
+- **Area:** tools, interface
+- **Choice:** the resource meters' Preview and Verification budgets are the level's world's
+  (`Cost::tube`, set from `Level::is_tube`). Flight levels (particles, beams) keep theirs:
+  fine to 0.2 s and high to 1 s for the preview, 3 s and 20 s for the verification. Tube
+  levels follow the owner's timing rule (CLAUDE.md, 2026-11-02): the preview run to the
+  goal's window end fine to 30 s and high to 60 s, the verification fine to 3 minutes ("a few
+  minutes") and high to 6, so that a level within the rule shows fine, one within the 100 %
+  allowance high (it needs the allowance's reason), and one beyond it over (the sandbox
+  warns, `generator check` prints Over). The meters' hover text states each world's rule.
+- **Purpose:** one budget for a level's timing. `cost.rs` held 1 s and 20 s for every level
+  while the owner's rule gives tube levels 30 s and minutes: most of the metals' levels
+  showed over (previews up to 33 s and verifications up to 134 s in the timing audit,
+  docs/LEVELS.md, though all keep the rule), and Thermal noise (42 s, 169 s) by design (the
+  design documents' audit, T2).
+- **Alternatives:** the tube budgets for every level (flight levels answer within a second,
+  the live preview SPEC.md §3 asks for: 30 s would hide a slow flight); separate meters for
+  the time to the first streamed frame (TUBES.md's decision 4 of 2026-10-12 named it, but the
+  rule bounds the preliminary answer, and the stream's rate is checked by `EM_TIMING`, DEC-39);
+  3 minutes read as 5 (a few minutes: the slowest verification, Thermal noise's 169 s, fits
+  either way; the stricter one keeps the allowance meaningful).
+- **Where:** `crates/level/src/cost.rs` (`TUBE_PREVIEW_GOOD` and the others, `Cost::meters`;
+  test `budgets_per_world`); CLAUDE.md (Resource budgets); docs/TUBES.md (question 4).
+- **History:**
+  - 2026-11-27: chosen (the owner's decision on the audit's finding T2). Thermal noise's
+    preview, 42 s, shows high and its verification, 169 s, fine.

@@ -4,7 +4,9 @@
 //! tested; the budgets keep levels interactive and accurate.
 //!
 //! Times are measured wall-clock times on the machine at hand; memory, steps and the
-//! boundary residual do not depend on the machine.
+//! boundary residual do not depend on the machine. The preview's and the verification's
+//! budgets are the level's world's (DEC-49): a flight level answers within a second, a
+//! tube level by the owner's timing rule (CLAUDE.md).
 
 use std::time::Instant;
 
@@ -17,6 +19,8 @@ use crate::{Element, Level};
 /// Measured cost of one setup (level and player elements).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cost {
+    /// A tube level: its preview and verification take the tube world's budgets.
+    pub tube: bool,
     /// Flights per placement (shots × disturbances).
     pub flights: usize,
     /// Linear systems of metal spheres and electrodes at display, preview and
@@ -40,6 +44,7 @@ pub struct Cost {
 impl Cost {
     pub fn new(level: &Level) -> Self {
         Self {
+            tube: level.is_tube(),
             // A tube level has one run per resolution (its current), not flights.
             flights: if level.is_tube() {
                 1
@@ -128,26 +133,56 @@ impl Cost {
                 seconds * self.flights as f64 / done as f64
             }
         };
+        let (preview, verify) = if self.tube {
+            (
+                Meter {
+                    label: "Preview",
+                    value: all(self.preview_seconds, self.previews),
+                    good: TUBE_PREVIEW_GOOD,
+                    limit: TUBE_PREVIEW_LIMIT,
+                    unit: Unit::Seconds,
+                    hint: "Wall time of the preview run to the goal's window end: the \
+                           preliminary answer after every change (the animation streams \
+                           meanwhile). Within 30 s; up to twice that only where it makes \
+                           the level a lot better.",
+                },
+                Meter {
+                    label: "Verification",
+                    value: all(self.verify_seconds, self.verifications),
+                    good: TUBE_VERIFY_GOOD,
+                    limit: TUBE_VERIFY_LIMIT,
+                    unit: Unit::Seconds,
+                    hint: "Wall time of the run at the verification's finer resolution \
+                           until the verdict appears. Within a few minutes (3 here); up to \
+                           twice that only where it makes the level a lot better.",
+                },
+            )
+        } else {
+            (
+                Meter {
+                    label: "Preview",
+                    value: all(self.preview_seconds, self.previews),
+                    good: PREVIEW_GOOD,
+                    limit: PREVIEW_LIMIT,
+                    unit: Unit::Seconds,
+                    hint: "Wall time of all preview flights: the delay after every change. \
+                           Grows with the number of shots and disturbances, the flight time \
+                           and the cost of the field (sources, metal, electrodes).",
+                },
+                Meter {
+                    label: "Verification",
+                    value: all(self.verify_seconds, self.verifications),
+                    good: VERIFY_GOOD,
+                    limit: VERIFY_LIMIT,
+                    unit: Unit::Seconds,
+                    hint: "Wall time of all verification flights (tighter tolerance, finer \
+                           metal and electrode model) until the verdict appears.",
+                },
+            )
+        };
         let mut m = vec![
-            Meter {
-                label: "Preview",
-                value: all(self.preview_seconds, self.previews),
-                good: PREVIEW_GOOD,
-                limit: PREVIEW_LIMIT,
-                unit: Unit::Seconds,
-                hint: "Wall time of all preview flights: the delay after every change. \
-                       Grows with the number of shots and disturbances, the flight time \
-                       and the cost of the field (sources, metal, electrodes).",
-            },
-            Meter {
-                label: "Verification",
-                value: all(self.verify_seconds, self.verifications),
-                good: VERIFY_GOOD,
-                limit: VERIFY_LIMIT,
-                unit: Unit::Seconds,
-                hint: "Wall time of all verification flights (tighter tolerance, finer \
-                       metal and electrode model) until the verdict appears.",
-            },
+            preview,
+            verify,
             Meter {
                 label: "Steps",
                 value: if self.previews == 0 {
@@ -211,15 +246,23 @@ impl Cost {
     }
 }
 
-// Budgets. Preview: the game should answer a change within a fraction of a second.
-// Verification: the verdict within seconds. Setup: moving metal must not freeze the
-// editor for long. Steps: the integrator's hard limit is 10⁶ (RunSettings), the budget
-// leaves room for other placements. Memory:
-// well within a typical machine. Metal error: the threshold of the level tests.
+// Budgets (DEC-49). Flight levels (particles, beams): the game answers a change within a
+// fraction of a second and gives the verdict within seconds. Tube levels, by the owner's
+// timing rule (CLAUDE.md, 2026-11-02): the preview to the goal's window end within 30 s, the
+// verification within a few minutes (taken as 3), either exceeded by at most 100 % where
+// that makes the level a lot better: fine within the rule, high within the allowance, over
+// beyond it. Setup: moving metal must not freeze the editor for long. Steps: the
+// integrator's hard limit is 10⁶ (RunSettings), the budget leaves room for other
+// placements. Memory: well within a typical machine. Metal error: the threshold of the
+// level tests.
 pub const PREVIEW_GOOD: f64 = 0.2;
 pub const PREVIEW_LIMIT: f64 = 1.0;
 pub const VERIFY_GOOD: f64 = 3.0;
 pub const VERIFY_LIMIT: f64 = 20.0;
+pub const TUBE_PREVIEW_GOOD: f64 = 30.0;
+pub const TUBE_PREVIEW_LIMIT: f64 = 2.0 * TUBE_PREVIEW_GOOD;
+pub const TUBE_VERIFY_GOOD: f64 = 180.0;
+pub const TUBE_VERIFY_LIMIT: f64 = 2.0 * TUBE_VERIFY_GOOD;
 pub const STEPS_GOOD: f64 = 1e4;
 pub const STEPS_LIMIT: f64 = 2e5;
 pub const SETUP_GOOD: f64 = 1.0;
@@ -446,5 +489,28 @@ mod tests {
         assert!(c.setup.unknowns > 0 && c.setup.bytes >= 8 * c.setup.unknowns);
         assert!(c.metal_residual < 1e-10, "{}", c.metal_residual);
         assert_eq!(c.meters().len(), 6);
+    }
+
+    /// Each world's preview and verification budgets (DEC-49): a tube level's the owner's
+    /// timing rule, 30 s and 3 minutes with the 100 % allowance; a flight level's a second
+    /// and seconds. Thermal noise's measured 42 s and 169 s are high and fine there.
+    #[test]
+    fn budgets_per_world() {
+        let budgets = |slug: &str| {
+            let m = Cost::new(&crate::shipped(slug)).meters();
+            assert_eq!((m[0].label, m[1].label), ("Preview", "Verification"));
+            ((m[0].good, m[0].limit), (m[1].good, m[1].limit))
+        };
+        assert_eq!(
+            budgets("first_bend"),
+            ((PREVIEW_GOOD, PREVIEW_LIMIT), (VERIFY_GOOD, VERIFY_LIMIT))
+        );
+        assert_eq!(budgets("thermal_noise"), ((30.0, 60.0), (180.0, 360.0)));
+        let mut c = Cost::new(&crate::shipped("thermal_noise"));
+        c.add_tube_run(42.0, 10, 100, false);
+        c.add_tube_run(169.0, 10, 200, true);
+        let m = c.meters();
+        assert_eq!((m[0].load(), m[1].load()), (Load::High, Load::Fine));
+        assert!(c.over_budget().is_empty());
     }
 }

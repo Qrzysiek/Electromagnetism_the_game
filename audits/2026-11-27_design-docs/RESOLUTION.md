@@ -5,8 +5,8 @@ the audit's page (https://claude.ai/artifact/JYXUYLPshzgfk7HpYanCyj, its `decisi
 2026-11-27 11:07–12:07 UTC): 25 as proposed, S1 and S7 with fixes of the owner's own
 (quoted below). The documentation went in one commit (*docs*: "Design documents' audit
 resolved"), T2's code in a second (*T2*), after its heavy tests (all 533 selected by a
-declaration change; the owner chose to run them unattended). The commits' hashes are in
-`audits/README.md`.
+declaration change; the owner chose to run them unattended). *docs* is `092337c`; *T2* the
+commit after it (`audits/README.md`).
 
 | Finding | Verdict | Fix | Fixed in |
 |---|---|---|---|

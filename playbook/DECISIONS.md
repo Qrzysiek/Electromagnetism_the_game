@@ -342,7 +342,10 @@ For an interactive simulation or educational game (this project's levels):
   - the verification within a few minutes;
   - each bound may be exceeded by at most 100 % where that makes an item a lot better.
 
-  What does not fit accurately becomes another format (here an "interlude").
+  What does not fit accurately becomes another format (here an "interlude"). The cost
+  meters take these bounds as their budgets, per kind of content: fine within the rule, high
+  within the allowance, over beyond it (DEC-49; this project's meters had kept a stricter
+  budget for every level, so every slower kind showed red).
 - **One source of truth for content:** a generator script builds the content files, which
   are never edited by hand. Every shipped item has a verified reference solution, checked
   in the heavy tier.
