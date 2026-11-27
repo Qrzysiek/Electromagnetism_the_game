@@ -10,8 +10,9 @@ quoted (#34, #61) are a past session's list, kept as labels only.
 
 ## Start here (the session of 2026-11-27: the design documents' audit resolved; testing rebuilt for the least total time; the documents consolidated)
 
-**State.** Committed on `worktree-tubes-next`, **nothing pushed** (`main` and `origin/main`
-stay at `453f091`): `e9e2d13` Thermal noise (below), `2549521` the `affected.py` fix (DEC-16's
+**State.** Pushed by the owner's leave (2026-11-27): `main`, `origin/main` and
+`worktree-tubes-next` at `b397171`, the main checkout's game and generator rebuilt,
+`cleanup.py run` done. The commits: `e9e2d13` Thermal noise (below), `2549521` the `affected.py` fix (DEC-16's
 history), `e1fddee` the audit archive, then `092337c` the audit's resolution (one
 documentation commit: the owner's 27 decisions on its page, `audits/2026-11-27_design-docs/RESOLUTION.md`,
 25 as proposed, S1 and S7 the owner's own; new DEC-46 to DEC-48, OP-2 and OP-3, playbook
@@ -19,7 +20,8 @@ P-18), `ff2c100` T2 (below), `b52ce4e` the heavy tests' selection (below), then 
 documents consolidated (the GPU rule widened by the owner, DEC-48's history; `docs/TOOLS.md`
 new, the tools' reference moved out of CLAUDE.md and README.md; README.md's *Documentation*
 map; SPEC.md §11 pointing to PHYSICS.md §9; this file's superseded sections moved to
-*History*), and the testing rebuilt by the owner's criterion (below, DEC-50).
+*History*), and the testing rebuilt by the owner's criterion (below, DEC-50: `f08966e`,
+`b397171`).
 
 **Testing by the least total time** (the owner, 2026-11-27: "What solution will save the most
 total time spent on the testing related tasks while still ensuring that the code works
@@ -30,9 +32,9 @@ level), no coverage; the heavy run once per batch (before a push, and before a l
 builds on a changed engine; the sample, one level per feature, `crates/level/tests/sample.txt`,
 a quick check where one helps); each commit's checks by what it changed (`affected.py note`). Measured:
 all 129 ok in 23.7 min (1.31 test-hours against 5.87), every golden hash unchanged. CI's golden job had lost two renumbered levels since 2026-11-05: now by slug,
-failing on a slug that names nothing. Once `main` has this, delete the main checkout's
-`target/affected/build`, `prof`, `items.json` and `records.json` (the coverage's leftovers;
-the new records are `verdicts.json` beside them).
+failing on a slug that names nothing. The coverage's leftovers (the main checkout's
+`target/affected/build`, `prof`, `items.json`, `records.json`; this worktree's own
+`target/affected`) are deleted; the records are `verdicts.json` in the main checkout.
 
 **T2, the preview budget per world** (`crates/level/src/cost.rs`: a tube level's meters by
 the owner's timing rule, 30 s and 3 min, high within the 100 % allowance; test
@@ -44,7 +46,10 @@ not affect them, which led to the testing above.
 
 **Waiting on the owner (2026-11-27), besides the items below:**
 
-1. **Push** the commits and fast-forward `main`?
+1. **Next, by the plan the owner confirmed (2026-11-27, "continue with the plan"):** Tuned
+   tank, Relaxation and Plasma resonance (quick AC introductions, no new physics), then the
+   uniform AC field and its levels, ending in Crystal radio (*The plan shown to the owner*,
+   below).
 2. **Optics: the method is decided** (DEC-47, the owner's principle: the shared FDTD, preview
    and verdict at two resolutions, the exact solutions as test references; SPEC.md §8
    rewritten). Step A, when the owner schedules it: a light source, an intensity goal, the

@@ -42,7 +42,7 @@ KNOWN = {
     "debug": "cargo's dev profile: the fast tier, clippy",
     "tmp": "cargo's CARGO_TARGET_TMPDIR (integration tests)",
     "doc": "cargo doc",
-    "affected": "scripts/affected.py: the shared records (main checkout), the instrumented build",
+    "affected": "scripts/affected.py: the heavy tests' shared records (main checkout)",
     "run-cache": "the generator's run cache (level::run_cache)",
     "test-passes": "the heavy tests' passes (level::run_cache)",
     "progress": "scripts/progress.py, runner.py: the jobs' logs and ledgers",
@@ -59,9 +59,9 @@ KNOWN = {
 }
 # A build's cap in GB: about twice its fresh size (measured 2026-11-02, DEC-37: the release
 # profile with the game, the generator and the heavy tests 2.4 GB, rebuilt in ~6.5 min; the
-# dev one with the fast tier and clippy 4.4 GB, ~5.5 min; affected/build, the instrumented
-# heavy tests, 0.2-0.4 GB).
-CAPS = {"release": 5.0, "debug": 9.0, os.path.join("affected", "build"): 1.0}
+# dev one with the fast tier and clippy 4.4 GB, ~5.5 min). The heavy tests' instrumented
+# build (affected/build) went with their coverage (2026-11-27, DEC-50).
+CAPS = {"release": 5.0, "debug": 9.0}
 
 
 @dataclass
