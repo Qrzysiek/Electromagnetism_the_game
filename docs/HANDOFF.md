@@ -50,10 +50,20 @@ envelope holds the field to 1e-9), U2 (`--ignored`: an isolated plate's dipole 0
 the Debye–Hückel continuum's, `prototypes/uniform_field/dh_plate.py`; its middle screened), a
 level's run (`level/tests/tubes.rs`); Y32, Y33; the editor's control, the probe's line, the
 model's note, `pairs.py`'s `tube_uniform` (268 cases, none failing). Existing levels bit for
-bit (the sample's 15 golden hashes). Next: step 2, the field's amplitude and frequency on a
-player's supply and Plasma resonance (an isolated plate's resonance, tested first against its
-static polarizability and Drude's damping); step 3, Polarization, Faraday cage, Receiving
-antenna; step 4, Crystal radio (the AM waveform).
+bit (the full heavy run after it: 115 of 115 ok, nothing selected). Next: step 2, the field's
+amplitude and frequency on a player's supply and Plasma resonance; step 3, Polarization,
+Faraday cage, Receiving antenna; step 4, Crystal radio (the AM waveform).
+
+**Step 2, explored first (`prototypes/uniform_field/driven_plate.rs`):** an isolated plate's
+driven response against the lumped Drude model `χ = α/(1 + iωα/(Aσ(ω)))`. The tests' metal
+(overdamped, ω_r τ ≈ 0.5) follows it within 2–13 %. A level needs a resonance it can tune to:
+a plate 16 × 16 of a dense metal with a long free path (density 8, thermal speed 2, ℓ 4) peaks
+at ω ≈ 6–6.5 (ω_p = 10 reduced by the square's shape), but only at a strong drive (E₀ 0.5: at
+0.05 the macroparticles' thermal dipole swamps it), and with Q ~ 3 where the bulk Drude model
+gives 6 (wall scattering at ℓ = L/4, the drive's strength). Open before the level: a
+validation of the AC response against a continuum model of the same metal (the hydrodynamic
+Drude model, the AC generalization of `dh_plate.py`), then the supply's plumbing (a terminal
+for the field, as the solenoid's) and the level's design on the measured curve.
 
 **Testing by the least total time** (the owner, 2026-11-27: "What solution will save the most
 total time spent on the testing related tasks while still ensuring that the code works
