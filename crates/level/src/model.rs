@@ -515,6 +515,12 @@ fn tube_notes(spec: &crate::tube::TubeSpec) -> Vec<ModelNote> {
              error bar covers.",
         ));
     }
+    if spec.uniform_field.is_some() {
+        out.push(note(
+            false,
+            "A uniform electric field over the board (DEC-52): a long wave seen              quasi-statically, its wavelength far longer than the board, so it is uniform and              its magnetic part and its retardation are left out. Its potential is 0 at the              board's centre; the electrodes answer it with the charge it induces (held ones              draw it through their circuits, floating ones keep their net charge), and a              metal's carriers move with it. An isolated metal screens it within a Debye length              of its faces: its polarization within 3 % of the screened continuum's (U2).",
+        ));
+    }
     if let Some(c) = spec.speed_of_light {
         out.push(note(
             false,

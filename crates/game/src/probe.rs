@@ -90,6 +90,12 @@ fn tube_fields(game: &Game, at: DVec3) -> Option<Section> {
             vector(w.induced(frame.t, at))
         ));
     }
+    if let Some(w) = &view.run.e_wave {
+        lines.push(format!(
+            "of which the uniform field: {}",
+            vector(w.field(frame.t))
+        ));
+    }
     if view.run.has_field() {
         lines.push(format!(
             "B = {} along z (the solenoid's, uniform)",

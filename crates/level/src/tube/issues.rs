@@ -291,6 +291,11 @@ impl Level {
                 }
             }
         }
+        if let Some(u) = &spec.uniform_field
+            && (!u.source.is_valid() || !u.angle_deg.is_finite())
+        {
+            out.push("Tube: the uniform field needs a valid source and a direction.".into());
+        }
         for g in &spec.goals {
             // A carrier's own emitter takes back only those that return: not a goal.
             let emitter = match g.carriers {

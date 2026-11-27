@@ -61,6 +61,7 @@ pub fn diode(v: f64) -> Level {
         b_z: 0.0,
         solenoid: None,
         solenoid_drive: None,
+        uniform_field: None,
         particle_rate: level::tube::TL_RATE,
         particles: 1.0,
         emitter_mesh: 1.0,
@@ -1863,4 +1864,90 @@ fn metal_heat_is_the_supplies_power() {
     assert!(ohm_off.abs() < 4.0, "{ohm} {ohm_iv}");
     assert!(rest_share.abs() < 1.0, "{rest} {ohm_iv}");
     assert!(corbino_off.abs() < 5.0, "{corbino} {corbino_iv}");
+}
+
+/// A level's uniform field (`TubeSpec::uniform_field`, DEC-52) runs end to end: Self-inductance's
+/// board with its metal made a solid plate 8 × 8 of the levels' metal (density 2) at the centre,
+/// without the self-field and the solenoid (its cold floating electrode kept: an isolated metal
+/// needs every electrode floating, OP-1), in a steady field of ±1 along x and then along y,
+/// over t = 2. The envelope holds the field's potential, so the field reaches the board: the
+/// response of the field 6 from the plate at the first frame (its carriers have not moved yet),
+/// half the difference of the two signs' (what does not follow the field, the carriers'
+/// graininess, ~0.3 there, cancels), required within 5 % of E. The plate's response, half the difference of a sign's two runs'
+/// dipole moments `Σ q (x − centre)` (from the same carriers: their thermal dipole cancels), points
+/// along the field (its carriers are negative): required positive and over three times the
+/// part across it, in both directions. (A ring screens its hole only once charge has moved
+/// round it, tens of time units for Self-inductance's own: the exact physics is in
+/// `physics/tests/uniform_field.rs`.)
+#[test]
+fn a_uniform_field_reaches_the_board_and_polarizes_a_plate() {
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../levels/126_self_inductance.json"),
+    )
+    .unwrap();
+    let base = Level::from_json(&text).unwrap();
+    let centre = physics::DVec3::new(12.0, 12.0, 0.0);
+    let run = |angle: f64, e: f64| {
+        let mut level = base.clone();
+        let t = level.tube.as_mut().unwrap();
+        t.speed_of_light = None;
+        t.solenoid = None;
+        t.solenoid_drive = None;
+        // The levels' metal (density 2: ω_p dt 0.18 at the step 0.035), a goal any run meets.
+        t.step = 0.035;
+        for m in &mut t.metals {
+            m.density = 2.0;
+            m.carriers_per_area = 50.0;
+            m.corners = [[8, 8, 0], [16, 16, 0]];
+            m.hole = None;
+        }
+        for g in &mut t.heat_goals {
+            (g.min, g.max, g.start, g.end) = (-1e9, 1e9, 0.5, 2.0);
+        }
+        t.uniform_field = Some(level::tube::UniformField {
+            source: level::Source::Dc { value: e },
+            angle_deg: angle,
+        });
+        level.limits.supply_omegas.clear();
+        level.reference_solution.clear();
+        assert!(
+            level.setup_issues(&[]).is_empty(),
+            "{:?}",
+            level.setup_issues(&[])
+        );
+        level.tube_run(&[], 1, 2.0)
+    };
+    let moment = |r: &level::tube::TubeRun| {
+        let last = r.frames.last().unwrap();
+        let (mut px, mut py) = (0.0, 0.0);
+        for (x, q) in last.x.iter().zip(&last.q) {
+            px += f64::from(*q) * (f64::from(x[0]) - centre.x);
+            py += f64::from(*q) * (f64::from(x[1]) - centre.y);
+        }
+        (px, py)
+    };
+    for angle in [0.0, 90.0] {
+        let (up, down) = (run(angle, 1.0), run(angle, -1.0));
+        let along = if angle == 0.0 {
+            physics::DVec3::new(1.0, 0.0, 0.0)
+        } else {
+            physics::DVec3::new(0.0, 1.0, 0.0)
+        };
+        let away = centre + physics::DVec3::new(0.0, 10.0, 0.0);
+        let (e_up, e_down) = (
+            up.field_at(&up.frames[0], away).1,
+            down.field_at(&down.frames[0], away).1,
+        );
+        let e = 0.5 * (e_up - e_down);
+        let (a, b) = (moment(&up), moment(&down));
+        let r = (0.5 * (a.0 - b.0), 0.5 * (a.1 - b.1));
+        let (on, across) = if angle == 0.0 { (r.0, r.1) } else { (r.1, r.0) };
+        println!("at {angle}°: the field away {e:?}; the plate's response {r:?}");
+        assert!(
+            (e - along).length() < 0.05,
+            "the field away from the plate {e:?}"
+        );
+        assert!(on > 0.0 && on > 3.0 * across.abs(), "the response {r:?}");
+    }
 }

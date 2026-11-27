@@ -466,11 +466,18 @@ impl Electrodes {
     /// The surface charge that cancels the potential `phi_at(midpoint)` of other sources
     /// on the electrodes (all held at 0): the induced charge, e.g. of the particles.
     pub fn induced_by(&self, phi_at: impl Fn(DVec3) -> f64 + Sync) -> Vec<f64> {
+        self.induced_by_segments(|_, y| phi_at(y))
+    }
+
+    /// As `induced_by`, the potential to cancel given per segment (its index and midpoint):
+    /// 0 on a segment leaves its electrode's surface at the outside sources' potential.
+    pub fn induced_by_segments(&self, phi_at: impl Fn(usize, DVec3) -> f64 + Sync) -> Vec<f64> {
         let b: Vec<f64> = self
             .segments
             .par_iter()
+            .enumerate()
             .with_min_len(PAR_CHUNK)
-            .map(|(a, c)| -phi_at((*a + *c) * 0.5))
+            .map(|(j, (a, c))| -phi_at(j, (*a + *c) * 0.5))
             .collect();
         let n = b.len();
         (0..n)

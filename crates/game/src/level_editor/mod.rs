@@ -11,7 +11,7 @@ use level::beam::{BeamSpec, Distribution};
 use level::tube::{
     Carriers, CurrentGoal, DEFAULT_STEP, HeatGoal, IonSource, Measure, MetalSpec, PotentialGoal,
     ProjectileSpec, SELF_FIELD_CELL, SELF_FIELD_CELL_RANGE, SELF_FIELD_MAX_STEP,
-    SPEED_OF_LIGHT_RANGE, TL_RATE, TubeCircuit, TubeOutput, TubeSpec,
+    SPEED_OF_LIGHT_RANGE, TL_RATE, TubeCircuit, TubeOutput, TubeSpec, UniformField,
 };
 use level::{
     Cloud, Coil, Conductor, ConductorBias, Detector, DetectorAcceptance, Dielectric,

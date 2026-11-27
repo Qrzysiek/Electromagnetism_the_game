@@ -213,6 +213,17 @@ def make_tube_tuned(lv, pl, p, o, w):
     pl.append({"node": [30, 20, 0], "kind": "supply", "value": 0.5, "omega": 0.3})
 
 
+def make_tube_uniform(lv, pl, p, o, w):
+    """A tube level (`make_tube`) in a uniform electric field (DEC-52): a sine at 45 degrees
+    over the board, which the electrodes answer and the particles feel. Its amplitude, 0.02
+    (about 0.6 across the board), is of the tube's own volt: at 0.5 (15 across) it pulled the
+    cathode's electrons out a thousandfold, and a case beside a tunable electrode took 22 s
+    alone, past the time limit when the cases share the machine."""
+    make_tube(lv, pl, p, o, w)
+    lv["tube"]["uniform_field"] = {"source": {"kind": "sine", "amplitude": 0.02, "omega": 0.7},
+                                   "angle_deg": 45.0}
+
+
 def make_tube_frequency_only(lv, pl, p, o, w):
     """A tube level (`make_tube`) whose player's solenoid swings at its own amplitude, its
     supply setting only the frequency (`Level::frequency_only`: the level lists frequencies
@@ -468,6 +479,7 @@ ELEMENTS = {
     "tube_solenoid": make_tube_solenoid,
     "tube_circuit": make_tube_circuit,
     "tube_tuned": make_tube_tuned,
+    "tube_uniform": make_tube_uniform,
     "tube_frequency_only": make_tube_frequency_only,
     "tube_tank": make_tube_tank,
     "tube_coax": make_tube_coax,

@@ -26,6 +26,7 @@ pub(super) fn edit_tube(
             b_z: 0.0,
             solenoid: None,
             solenoid_drive: None,
+            uniform_field: None,
             particle_rate: TL_RATE,
             particles: 1.0,
             emitter_mesh: 1.0,
@@ -57,6 +58,7 @@ pub(super) fn edit_tube(
         b_z,
         solenoid,
         solenoid_drive,
+        uniform_field,
         particle_rate,
         particles,
         emitter_mesh,
@@ -319,6 +321,33 @@ pub(super) fn edit_tube(
         focus |= edit_source(ui, ("solenoid_drive", 0), s);
     } else {
         *solenoid_drive = None;
+    }
+    // A uniform electric field (DEC-52).
+    let mut uniform = uniform_field.is_some();
+    ui.checkbox(&mut uniform, "Uniform electric field")
+        .on_hover_text(
+            "A uniform field over the board along a direction, following this source: a long              wave, its potential 0 at the board's centre. The electrodes answer it; an isolated              metal polarizes. An isolated metal needs every electrode floating.",
+        );
+    if uniform {
+        let UniformField { source, angle_deg } = uniform_field.get_or_insert(UniformField {
+            source: Source::Sine {
+                offset: 0.0,
+                amplitude: 1.0,
+                omega: 1.0,
+                phase: 0.0,
+            },
+            angle_deg: 0.0,
+        });
+        focus |= edit_source(ui, ("uniform_field", 0), source);
+        ui.horizontal(|ui| {
+            ui.label("  direction");
+            focus |= ui
+                .add(egui::DragValue::new(angle_deg).speed(1.0).suffix("°"))
+                .on_hover_text("From +x, counterclockwise")
+                .has_focus();
+        });
+    } else {
+        *uniform_field = None;
     }
     // Metals (the Drude model): resistors, Hall probes.
     let mut remove_metal = None;

@@ -2035,3 +2035,50 @@ Entries are numbered in order and never renumbered.
     verification 77.4 s, the field maps 14 time units a second. The levels after it moved up
     one number (Field-tuned damping to 128, Lock-in Hall to 129, Thermal noise to 130), their
     files and golden hashes unchanged.
+
+## DEC-52: A uniform electric field over the board, its source the envelope
+
+- **Status:** in use (since 2026-11-27)
+- **Area:** physics, level format
+- **Choice:** `TubeSpec::uniform_field` (a source and a direction): a uniform field `E(t) ê`
+  over the board, a long wave seen quasi-statically (no magnetic part, no retardation), its
+  potential `−E(t) ê·(x − x₀)` zero at the board's centre (`physics::tube::UniformWave`).
+  Its source is the level's envelope, whose walls hold the field's potential (as a field
+  cell's plates and guards do); without an envelope it comes from infinity. Every other
+  electrode answers it as it answers the particles: its surface charge with the electrodes
+  grounded in the field's potential (the envelope at it), per unit field, solved once per run
+  (`TubeState::field_density`, `zinv::Electrodes::induced_by_segments`) and added each step,
+  at the field's value, to the particles' induced charge that the circuits, the floating
+  electrodes, emission and the push use. The carriers feel it in the push
+  (`Tube::drive_field`, with the solenoid's induced field), and its work is booked with the
+  drive's (an isolated metal's heat, DEC-34). The editor's tube section has its control
+  (source and direction); `level::model` names the approximation.
+- **Purpose:** DRUDE.md Phase 2 item 4, the owner's choice of 2026-11-27 after the plan's
+  quick AC levels did not fit the engine: a metal's response to a general field (an isolated
+  plate polarizes and resonates at its plasma resonance, a ring shields its hole: a Faraday
+  cage), and the receiving antenna and crystal radio after it.
+- **Alternatives:** the electrodes all grounded in the field, the envelope too (the first
+  version: a grounded closed envelope shields the board, and the field inside it was
+  cancelled, measured on Self-inductance's board: 0.04 of it in the ring's hole at the first
+  frame); the field applied to the particles alone (the electrodes would not answer it: a
+  floating electrode's induced dipole, a held one's current, missing); a pair of large driven
+  plates in the level (an explicit capacitor: the board's own electrodes would have to make
+  room, and its field is uniform only between them); the field's image charge at the
+  potentials' time `t + dt` (the circuits' update) instead of the step's `t` (the particles'
+  images are at `t`: the push would mix two times); an AM waveform now (it waits for the
+  crystal radio, which needs it).
+- **Where:** `crates/physics/src/tube/{mod.rs, fields.rs}` (`UniformWave`, `Tube::e_wave`,
+  `with_field_density`, `drive_field`), `crates/physics/src/zinv.rs`
+  (`induced_by_segments`), `crates/level/src/tube/{mod.rs, build.rs, run.rs, issues.rs}`
+  (`UniformField`, `TubeRun::e_wave`), `crates/level/src/model.rs`,
+  `crates/game/src/level_editor/{tube.rs, check.rs}`, `crates/game/src/probe.rs`; tests
+  `crates/physics/tests/uniform_field.rs` (U1–U3), `level/tests/tubes.rs`
+  (`a_uniform_field_reaches_the_board_and_polarizes_a_plate`); `scripts/pairs.py`
+  (`tube_uniform`); PHYSICS.md §2.11 (*A uniform field*), §9 (Y32, Y33).
+- **History:**
+  - 2026-11-27: chosen. U1: a floating rod's dipole within 0.052 % of `E₀a²/2`, reversed and
+    doubled bit for bit; U3: an empty envelope holds `E₀ x̂` to 1e-9, a rod inside within
+    0.96 % of the free dipole; U2: an isolated plate's dipole 0.976 ± 0.02 of the Debye–Hückel
+    continuum's, its middle screened (−0.03 ± 4 % of E₀). Existing levels unchanged bit for
+    bit (no field: the same arithmetic). No player control yet: the field's amplitude and
+    frequency on a supply come with the first level that needs them (Plasma resonance).

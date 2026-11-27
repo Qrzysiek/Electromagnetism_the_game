@@ -72,6 +72,11 @@ pub struct TubeSpec {
     /// pulse's high: a ramp or a triangle). None: a steady field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub solenoid_drive: Option<crate::Source>,
+    /// A uniform electric field in the plane over time (`physics::tube::UniformWave`, DEC-52):
+    /// a long wave, its potential 0 at the board's centre. The electrodes answer it; an
+    /// isolated metal polarizes. None: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uniform_field: Option<UniformField>,
     /// A temperature-limited cathode's macroparticles per unit time at its saturation, in
     /// the preview (the verification's twice as many; `TL_RATE` by default): a beam
     /// modulated at a high frequency needs many per period.
@@ -134,6 +139,29 @@ pub struct TubeSpec {
     /// Conductors' interiors (the Drude metal): resistors, Hall probes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub metals: Vec<MetalSpec>,
+}
+
+/// A uniform electric field over the board (`TubeSpec::uniform_field`, DEC-52).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UniformField {
+    /// Its strength over time: a DC level, a sine, a pulse.
+    pub source: crate::Source,
+    /// Its direction in the plane, degrees from +x.
+    #[serde(default, skip_serializing_if = "crate::is_zero")]
+    pub angle_deg: f64,
+}
+
+impl UniformField {
+    /// The field over the board `width × height` (its potential 0 at the centre).
+    #[must_use]
+    pub fn wave(&self, width: f64, height: f64) -> physics::tube::UniformWave {
+        let a = self.angle_deg * (std::f64::consts::PI / 180.0);
+        physics::tube::UniformWave {
+            waveform: self.source.waveform(),
+            direction: DVec3::new(libm::cos(a), libm::sin(a), 0.0),
+            origin: DVec3::new(0.5 * width, 0.5 * height, 0.0),
+        }
+    }
 }
 
 /// The densest medium of cores a metal may have: `a² n_ion = a/(2ℓ)`. Beyond, the fixed
@@ -931,6 +959,8 @@ pub struct TubeRun {
     pub b_z: f64,
     /// A field that changes in time (`TubeSpec::solenoid_drive`), in place of `b_z`.
     pub b_wave: Option<physics::tube::SolenoidWave>,
+    /// A uniform electric field over time (`TubeSpec::uniform_field`).
+    pub e_wave: Option<physics::tube::UniformWave>,
     /// The level's wiring for the run's placement (`Level::tube_leads`): its electrodes'
     /// leads and its floating circuits' straps.
     pub leads: crate::leads::LeadPlan,

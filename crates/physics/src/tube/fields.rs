@@ -26,13 +26,25 @@ impl Tube {
     }
 
     /// The total surface density: the electrodes' at their present potentials plus the
-    /// particles' induced one (as of the state's last step).
+    /// particles' induced one (as of the state's last step) and a uniform field's.
     pub fn surface_density(&self, s: &TubeState) -> Vec<f64> {
+        let induced = self.with_field_density(&s.induced, s, s.t);
         self.static_density(&s.potentials)
             .iter()
-            .zip(&s.induced)
+            .zip(induced.iter())
             .map(|(a, b)| a + b)
             .collect()
+    }
+
+    /// The field of what drives the tube from outside at `x` at `t`: a changing magnetic
+    /// field's induced part and a uniform field. None without either (their work is booked
+    /// apart, `with_external`).
+    pub(super) fn drive_field(&self, t: f64, x: DVec3) -> Option<DVec3> {
+        let induced = self.b_wave.map(|w| w.induced(t, x));
+        match (induced, self.e_wave.map(|w| w.field(t))) {
+            (Some(a), Some(b)) => Some(a + b),
+            (a, b) => a.or(b),
+        }
     }
 
     /// Adds to `induced` the surface density induced by the particles from index `from` on
@@ -130,7 +142,7 @@ impl Tube {
                     .map(|l| l.background_at(x).1)
                     .sum::<DVec3>()
         };
-        let induced = self.b_wave.map(|w| w.induced(t, x));
+        let induced = self.drive_field(t, x);
         let e = match induced {
             Some(i) => e + i,
             None => e,

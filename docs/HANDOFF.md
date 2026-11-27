@@ -37,8 +37,23 @@ hashes unchanged.
 (DRUDE.md Phase 2 item 2 has the measurements). A kicked floating contact relaxes near the
 critical damping and does not ring (ringing needs a longer mean free path; the creeping is
 Thermal noise's relaxation goal again); an isolated plate driven by a held electrode is
-refused (OP-1), so the plasma resonance waits on the uniform AC field (item 4). Waiting on
-the owner's choice (below).
+refused (OP-1), so the plasma resonance waits on the uniform AC field (item 4). The owner
+chose the uniform AC field next (2026-11-27).
+
+**The uniform AC field, step 1 of 4: the field itself** (DEC-52; PHYSICS.md §2.11, *A uniform
+field*): `TubeSpec::uniform_field` (a source and a direction), its source the level's
+envelope, whose walls hold the field's potential (a grounded envelope shielded the board: the
+first version found the field cancelled inside, a Faraday cage); the electrodes answer it as
+they answer the particles; the carriers feel it and its work counts as the drive's. Tests U1
+(a floating rod's dipole within 0.052 % of `E₀a²/2`, its linearity bit for bit), U3 (an empty
+envelope holds the field to 1e-9), U2 (`--ignored`: an isolated plate's dipole 0.976 ± 0.02 of
+the Debye–Hückel continuum's, `prototypes/uniform_field/dh_plate.py`; its middle screened), a
+level's run (`level/tests/tubes.rs`); Y32, Y33; the editor's control, the probe's line, the
+model's note, `pairs.py`'s `tube_uniform` (268 cases, none failing). Existing levels bit for
+bit (the sample's 15 golden hashes). Next: step 2, the field's amplitude and frequency on a
+player's supply and Plasma resonance (an isolated plate's resonance, tested first against its
+static polarizability and Drude's damping); step 3, Polarization, Faraday cage, Receiving
+antenna; step 4, Crystal radio (the AM waveform).
 
 **Testing by the least total time** (the owner, 2026-11-27: "What solution will save the most
 total time spent on the testing related tasks while still ensuring that the code works
@@ -63,13 +78,10 @@ not affect them, which led to the testing above.
 
 **Waiting on the owner (2026-11-27), besides the items below:**
 
-1. **Next (the plan's quick levels after Tuned tank turned out not quick, above):** (a) the
-   uniform AC field (DRUDE.md Phase 2 item 4, 3–4 days, new physics with its tests), which
-   brings Plasma resonance back (an isolated plate in the field) with Polarization, Faraday
-   cage and Receiving antenna, then Crystal radio, the AC arc's finale; (b) Calibrated field
-   first (a Hall probe reads the solenoid that turns a beam onto a collector: existing
-   features, a prototype first); (c) a Relaxation whose metal has a longer mean free path,
-   the player's capacitor taking the contact from ringing to creeping.
+1. **In progress: the uniform AC field** (the owner's choice, 2026-11-27; step 1 done, above):
+   steps 2–4 as listed there. Set aside: Calibrated field (an easy win, a prototype first)
+   and a Relaxation with a longer mean free path (the player's capacitor taking the contact
+   from ringing to creeping).
 2. **Optics: the method is decided** (DEC-47, the owner's principle: the shared FDTD, preview
    and verdict at two resolutions, the exact solutions as test references; SPEC.md §8
    rewritten). Step A, when the owner schedules it: a light source, an intensity goal, the

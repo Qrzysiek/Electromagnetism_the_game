@@ -287,6 +287,51 @@ impl SolenoidWave {
     }
 }
 
+/// A uniform electric field in the plane that changes in time: a long wave, quasi-static (its
+/// wavelength far longer than the board, its magnetic part left out; PHYSICS.md §2.11, *A
+/// uniform field*). `E(t) = f(t) ê` with `f` the waveform, its potential `−f(t) ê·(x − origin)`.
+/// Its source: an envelope (a `Section::Frame`, a level's shield round the board) holds the
+/// field's potential on its walls, as a field cell's plates and guards do, so the empty board
+/// inside is in the uniform field (a grounded envelope would shield it); without one it comes
+/// from infinity. The other electrodes answer it as they answer the particles: their surface
+/// charge with all of them grounded, per unit field (`TubeState::field_density`, solved once),
+/// scaled to `f(t)` and added to the particles' each step, so that circuits and floating
+/// electrodes take it alike. An isolated metal answers with its carriers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UniformWave {
+    pub waveform: Waveform,
+    /// The field's direction (a unit vector in the plane).
+    pub direction: DVec3,
+    /// Where its potential is 0 (a level's: the board's centre).
+    pub origin: DVec3,
+}
+
+impl UniformWave {
+    /// The field at `t`.
+    #[must_use]
+    pub fn field(&self, t: f64) -> DVec3 {
+        self.direction * self.waveform.value(t)
+    }
+
+    /// Its potential at `x` at `t`.
+    #[must_use]
+    pub fn potential(&self, t: f64, x: DVec3) -> f64 {
+        -self.waveform.value(t) * self.direction.dot(x - self.origin)
+    }
+
+    /// The largest |E| it reaches.
+    #[must_use]
+    pub fn peak(&self) -> f64 {
+        match self.waveform {
+            Waveform::Dc(v) => v.abs(),
+            Waveform::Sine {
+                offset, amplitude, ..
+            } => offset.abs() + amplitude.abs(),
+            Waveform::Pulse { low, high, .. } => low.abs().max(high.abs()),
+        }
+    }
+}
+
 /// The tube's setup.
 #[derive(Debug)]
 pub struct Tube {
@@ -308,6 +353,8 @@ pub struct Tube {
     pub b_z: f64,
     /// A field that changes in time, with its induced electric field, in place of `b_z`.
     pub b_wave: Option<SolenoidWave>,
+    /// A uniform electric field that changes in time (a long wave). None: none.
+    pub e_wave: Option<UniformWave>,
     /// External circuits of electrodes.
     pub circuits: Vec<Circuit>,
     /// Conductors' interiors (`lattice.rs`): their carriers fill them at the start (tagged
@@ -573,6 +620,9 @@ pub struct TubeState {
     /// The particles' induced surface density now (all electrodes grounded), kept from
     /// the end of the last step: the next step's emission and the display reuse it.
     induced: Vec<f64>,
+    /// With a uniform field (`Tube::e_wave`): the surface density it induces per unit field,
+    /// all electrodes grounded (solved once, `Tube::state`). Empty without one.
+    field_density: Vec<f64>,
     /// With the carriers' own magnetic field (`Tube::darwin`): each particle's canonical
     /// velocity `u = v + (q/m) A_T(x)` (its canonical momentum per mass), the field's solver
     /// with its last solution, and that solution's `A_T` on the grid's edges. Empty and None
@@ -760,6 +810,7 @@ impl Tube {
             arena: None,
             b_z: 0.0,
             b_wave: None,
+            e_wave: None,
             circuits: Vec::new(),
             lattices: Vec::new(),
             darwin: None,
@@ -852,9 +903,49 @@ impl Tube {
         } else {
             s.background = vec![0.0; self.electrodes.segments.len()];
         }
+        // A uniform field's response, per unit field: the electrodes grounded in its
+        // potential `−ê·(x − origin)`, an envelope at that potential (its source).
+        if let Some(w) = &self.e_wave {
+            let walls: Vec<bool> = self
+                .electrodes
+                .electrodes
+                .iter()
+                .map(|e| matches!(e.section, Section::Frame { .. }))
+                .collect();
+            s.field_density = self.electrodes.induced_by_segments(|j, y| {
+                if walls[self.electrodes.owner_of(j)] {
+                    0.0
+                } else {
+                    -w.direction.dot(y - w.origin)
+                }
+            });
+        }
         // The leads' inductances, the metals' carriers in place.
         s.leads = self.lead_field(&s);
         s
+    }
+
+    /// The particles' induced density `induced` with a uniform field's at `t` added (as is
+    /// without one).
+    pub(super) fn with_field_density<'a>(
+        &self,
+        induced: &'a [f64],
+        s: &TubeState,
+        t: f64,
+    ) -> std::borrow::Cow<'a, [f64]> {
+        match &self.e_wave {
+            Some(w) if !s.field_density.is_empty() => {
+                let f = w.waveform.value(t);
+                std::borrow::Cow::Owned(
+                    induced
+                        .iter()
+                        .zip(&s.field_density)
+                        .map(|(a, b)| a + f * b)
+                        .collect(),
+                )
+            }
+            _ => std::borrow::Cow::Borrowed(induced),
+        }
     }
 
     /// One step: launches, emission, push (Boris: with B = 0 the kick-drift
@@ -873,7 +964,11 @@ impl Tube {
         }
         self.add_induced(&mut induced, s, before);
         let launched = s.x.len();
-        let emitted = self.emit(s, &induced);
+        // A uniform field's response joins the particles' (at the step's time, as theirs).
+        let emitted = {
+            let total = self.with_field_density(&induced, s, s.t).into_owned();
+            self.emit(s, &total)
+        };
         self.add_induced(&mut induced, s, launched);
         let nodes = self.nodes();
         // The emitted charge left its electrode.
@@ -884,12 +979,13 @@ impl Tube {
         }
         crate::cancel::checkpoint();
         // The potentials at the end of the step (sources, circuit nodes), then the field.
-        let q_ind = self.electrodes.charges_of(&induced);
+        let total = self.with_field_density(&induced, s, s.t).into_owned();
+        let q_ind = self.electrodes.charges_of(&total);
         self.update_potentials(s, s.t + self.dt, &q_ind);
         let sigma: Vec<f64> = self
             .static_density(&s.potentials)
             .iter()
-            .zip(&induced)
+            .zip(&total)
             .map(|(a, b)| a + b)
             .collect();
         // In parallel, each particle's field whole by one thread (bit-identical).
@@ -917,9 +1013,14 @@ impl Tube {
                             .sum::<f64>()
                     })
                     .collect();
-                let induced: Option<Vec<DVec3>> = self
-                    .b_wave
-                    .map(|w| cells.centres.iter().map(|y| w.induced(s.t, *y)).collect());
+                let induced: Option<Vec<DVec3>> = (self.b_wave.is_some() || self.e_wave.is_some())
+                    .then(|| {
+                        cells
+                            .centres
+                            .iter()
+                            .map(|y| self.drive_field(s.t, *y).unwrap_or(DVec3::ZERO))
+                            .collect()
+                    });
                 *heat += cells.book_heat(&phi, induced.as_deref());
             }
             from += n;
@@ -1126,7 +1227,10 @@ impl Tube {
                     s.contact_energy[e] +=
                         0.5 * (s.charge[k] / s.qm[k]).abs() * s.v[k].length_squared();
                     if s.book_potential_steps && !self.lattices.is_empty() {
-                        let phi = self.potential(s, &sigma, s.x[k], Some(k));
+                        // A uniform field's potential too: an electrode's potential is the
+                        // whole one on its surface.
+                        let phi = self.potential(s, &sigma, s.x[k], Some(k))
+                            + self.e_wave.map_or(0.0, |w| w.potential(s.t, s.x[k]));
                         s.potential_steps[e] += s.charge[k] * (phi - s.potentials[e]);
                     }
                 }

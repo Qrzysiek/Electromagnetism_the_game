@@ -43,6 +43,7 @@ pub fn check_editable(level: &Level) -> Result<(), String> {
             b_z,
             solenoid,
             solenoid_drive,
+            uniform_field,
             particle_rate,
             particles,
             emitter_mesh,
@@ -60,7 +61,11 @@ pub fn check_editable(level: &Level) -> Result<(), String> {
         let any = |v: f64| (-MAX_POSITIVE..=MAX_POSITIVE).contains(&v);
         let nonneg = |v: f64| (0.0..=MAX_POSITIVE).contains(&v);
         let angle = |a: &Option<f64>| a.is_none_or(|a| (-360.0..=360.0).contains(&a));
-        let drive_ok = solenoid_drive.is_none_or(|s| s.is_valid());
+        let drive_ok = solenoid_drive.is_none_or(|s| s.is_valid())
+            && uniform_field.is_none_or(|u| {
+                let UniformField { source, angle_deg } = u;
+                source.is_valid() && (-360.0..=360.0).contains(&angle_deg)
+            });
         let ratio_ok = (MIN_POSITIVE..=MAX_POSITIVE).contains(&charge_per_mass.abs())
             && (1.0..=MAX_POSITIVE).contains(particle_rate)
             && (0.1..=100.0).contains(particles)

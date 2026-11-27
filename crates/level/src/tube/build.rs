@@ -261,6 +261,7 @@ impl Level {
                 // The solenoid around the board: its axis at the board's centre.
                 axis: DVec3::new(0.5 * max.x, 0.5 * max.y, 0.0),
             }),
+            e_wave: spec.uniform_field.map(|u| u.wave(max.x, max.y)),
             circuits: self.tube_circuits(player),
             // The macroscopic Joule heat (DEC-41) in the metals with contacts alone (one
             // lattice per metal, `lattice_metal`): an isolated one's heat is the induced
@@ -375,6 +376,7 @@ impl Level {
                 .collect(),
             b_z: tube.b_z,
             b_wave: tube.b_wave,
+            e_wave: tube.e_wave,
             leads: self.tube_leads(player),
             ..TubeRun::default()
         };

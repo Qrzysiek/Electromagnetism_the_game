@@ -414,9 +414,12 @@ impl TubeRun {
         for m in &self.metals {
             e += m.background_at(x).1;
         }
-        // A changing field's induced part (no potential: it circulates).
+        // A changing field's induced part (no potential: it circulates), a uniform field.
         if let Some(w) = &self.b_wave {
             e += w.induced(frame.t, x);
+        }
+        if let Some(w) = &self.e_wave {
+            e += w.field(frame.t);
         }
         e
     }
@@ -571,6 +574,10 @@ impl TubeRun {
         }
         if let Some(w) = &self.b_wave {
             e += w.induced(frame.t, x);
+        }
+        if let Some(w) = &self.e_wave {
+            phi += w.potential(frame.t, x);
+            e += w.field(frame.t);
         }
         (phi, e)
     }
