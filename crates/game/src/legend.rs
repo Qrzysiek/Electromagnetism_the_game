@@ -37,6 +37,8 @@ enum Swatch {
     Paths([egui::Color32; 3]),
     /// A thin line (a field line).
     Line(egui::Color32),
+    /// A capacitor's two plates across a lead (the player's capacitor, DEC-44).
+    Capacitor(egui::Color32),
 }
 
 fn rgb(r: f32, g: f32, b: f32) -> egui::Color32 {
@@ -187,6 +189,14 @@ fn paint(ui: &mut egui::Ui, swatch: Swatch) {
                 }
             }
         }
+        Swatch::Capacitor(c) => {
+            let x = rect.center().x;
+            for dx in [-2.5_f32, 2.5] {
+                p.line_segment([egui::pos2(x + dx, t), egui::pos2(x + dx, b)], stroke(c));
+            }
+            p.line_segment([egui::pos2(l, cy), egui::pos2(x - 2.5, cy)], stroke(c));
+            p.line_segment([egui::pos2(x + 2.5, cy), egui::pos2(r, cy)], stroke(c));
+        }
         Swatch::Line(c) => {
             p.add(egui::Shape::line(
                 vec![egui::pos2(l, b), egui::pos2(l + 10.0, cy), egui::pos2(r, t)],
@@ -305,6 +315,24 @@ fn tube_rows(ui: &mut egui::Ui, game: &Game) {
         "An electrode's rim shows its potential: red above 0, blue below, grey at 0 \
          (grounded). Hover an electrode for its potential and circuit.",
     );
+    if !level.capacitor_targets().is_empty() {
+        let connected = level
+            .capacitor_targets()
+            .iter()
+            .any(|&(_, i)| level.capacitor_on(i, &game.editor.placement).is_some());
+        row(
+            ui,
+            Swatch::Capacitor(from_bevy(crate::draw::CAPACITOR_COLOUR)),
+            if connected {
+                "capacitor: yours, to ground"
+            } else {
+                "capacitor: none connected (faint)"
+            },
+            "A contact that takes your capacitor carries its symbol: faint while none is \
+             connected, bright once you switch it on in the panel's Capacitors. It joins the \
+             contact to ground in parallel with the contact's own capacitance.",
+        );
+    }
     if spec
         .circuits
         .iter()

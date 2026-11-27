@@ -18,7 +18,7 @@ mod plots;
 mod results;
 mod tooltips;
 mod views;
-use controls::{cut_palette, free_palette, hardcore_controls, plate_palette, supplies};
+use controls::{capacitors, cut_palette, free_palette, hardcore_controls, plate_palette, supplies};
 pub(crate) use format::fmt_num;
 use format::{angle_decimals, boundary_text, energy_text, outcome_text, percent, truncate};
 pub use format::{disturbance_text, fmt_potential, fmt_si, parse_si};
@@ -540,6 +540,7 @@ fn contents(ui: &mut egui::Ui, game: &mut Game, radiation: &crate::radiation::Ra
         ElementKind::Supply => "power supplies",
         ElementKind::Free => "free charges",
         ElementKind::Cut => "cuts",
+        ElementKind::Capacitor => "capacitors",
     };
     let allowed: Vec<ElementKind> = crate::editor::KINDS
         .into_iter()
@@ -587,7 +588,11 @@ fn contents(ui: &mut egui::Ui, game: &mut Game, radiation: &crate::radiation::Ra
                 (ElementKind::Antenna, true) => "phase 0°",
                 (ElementKind::Antenna, false) => "phase 180°",
                 (
-                    ElementKind::Plate | ElementKind::Supply | ElementKind::Free | ElementKind::Cut,
+                    ElementKind::Plate
+                    | ElementKind::Supply
+                    | ElementKind::Free
+                    | ElementKind::Cut
+                    | ElementKind::Capacitor,
                     _,
                 ) => "",
             };
@@ -597,17 +602,21 @@ fn contents(ui: &mut egui::Ui, game: &mut Game, radiation: &crate::radiation::Ra
                     "Flip orientation (S): moment out of the plane (+z) or into it (−z)"
                 }
                 ElementKind::Antenna => "Flip phase (S): opposite phase of the RF generator",
-                ElementKind::Plate | ElementKind::Supply | ElementKind::Free | ElementKind::Cut => {
-                    ""
-                }
+                ElementKind::Plate
+                | ElementKind::Supply
+                | ElementKind::Free
+                | ElementKind::Cut
+                | ElementKind::Capacitor => "",
             };
             ui.label(match kind {
                 ElementKind::Charge => "New charge:",
                 ElementKind::Magnet => "New magnet μ:",
                 ElementKind::Antenna => "New antenna p₀:",
-                ElementKind::Plate | ElementKind::Supply | ElementKind::Free | ElementKind::Cut => {
-                    ""
-                }
+                ElementKind::Plate
+                | ElementKind::Supply
+                | ElementKind::Free
+                | ElementKind::Cut
+                | ElementKind::Capacitor => "",
             });
             if both_signs {
                 if ui.button(sign).on_hover_text(hover).clicked() {
@@ -624,6 +633,7 @@ fn contents(ui: &mut egui::Ui, game: &mut Game, radiation: &crate::radiation::Ra
         });
     }
     supplies(ui, game, &level);
+    capacitors(ui, game, &level);
     if game.editor.continuous() {
         hardcore_controls(ui, game, &level);
     } else if game.editor.kind == ElementKind::Antenna {

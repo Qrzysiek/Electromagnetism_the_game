@@ -171,6 +171,7 @@ pub fn empty_level() -> Level {
             coil_rates: vec![],
             solenoid_fields: vec![],
             supply_omegas: vec![],
+            capacitances: vec![],
             max_free: 0,
             max_cuts: 0,
             free_charges: vec![],
@@ -208,6 +209,7 @@ fn sync_texts(game: &mut Game) {
     game.sandbox.texts.coil_rates = list_to_text(&limits.coil_rates);
     game.sandbox.texts.solenoid_fields = list_to_text(&limits.solenoid_fields);
     game.sandbox.texts.supply_omegas = list_to_text(&limits.supply_omegas);
+    game.sandbox.texts.capacitances = list_to_text(&limits.capacitances);
     game.sandbox.texts.free_charges = list_to_text(&limits.free_charges);
     game.sandbox.texts.free_speeds = list_to_text(&limits.free_speeds);
 }
@@ -347,7 +349,11 @@ fn pointer(
                     game.sandbox.antenna_omega,
                 ),
                 // Level electrodes are edited in the "Electrodes" section.
-                ElementKind::Plate | ElementKind::Supply | ElementKind::Free | ElementKind::Cut => {
+                ElementKind::Plate
+                | ElementKind::Supply
+                | ElementKind::Free
+                | ElementKind::Cut
+                | ElementKind::Capacitor => {
                     return true;
                 }
             };
@@ -671,7 +677,8 @@ fn tool_help(ui: &mut egui::Ui, game: &mut Game) {
                     | ElementKind::Plate
                     | ElementKind::Supply
                     | ElementKind::Free
-                    | ElementKind::Cut => &mut game.sandbox.antenna_value,
+                    | ElementKind::Cut
+                    | ElementKind::Capacitor => &mut game.sandbox.antenna_value,
                 };
                 let r = ui.add(
                     egui::DragValue::new(value)

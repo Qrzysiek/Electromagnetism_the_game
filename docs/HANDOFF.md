@@ -2,34 +2,76 @@
 
 Read this instead of the previous sessions' transcripts. Project rules: `CLAUDE.md`; the
 self-field plan and its log: `docs/DARWIN.md` §4–5; the metals' plan: `docs/DRUDE.md`
-"Implementation plan"; decisions: `docs/DECISIONS.md` (DEC-43 the latest).
+"Implementation plan"; decisions: `docs/DECISIONS.md` (DEC-45 the latest).
 
 Levels are named here, not numbered: the numbers move when a level is added (the Corbino
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
 quoted (#34, #61) are a past session's list, kept as labels only.
 
-## Start here (the session of 2026-11-26)
+## Start here (the session of 2026-11-26, evening): Thermal noise built
+
+**The owner's choices (2026-11-26):** start the new levels with Thermal noise; its size control
+a capacitor on the floating contact, a logarithmic slider (of the options in
+`prototypes/noise/LEVEL_CHECKS.md`). Built, as level 129, the introduction of a new arc
+*Heat and noise* (the design log with every measurement: `prototypes/noise/DESIGN.md`):
+
+- **The capacitor control (DEC-44):** `ElementKind::Capacitor`, `TubeCircuit::
+  tunable_capacitance`, `Limits::capacitances` (log slider, the slider rule as a frequency's);
+  placement and setup rules, the solver, `analyze`, `generator window` (log steps), the panel's
+  Capacitors row, a capacitor symbol on the contact (legend row), hover text, the sandbox's
+  controls and `check_editable`, `pairs.py` `tube_capacitor`; tests
+  `crates/level/tests/capacitor.rs` (bit for bit the circuit's own capacitance; the rules).
+- **Folded goals (DEC-42's history):** `PotentialGoal::period`, `tube::sim::Fold`: a decay or a
+  spread ratio folded at a periodic kick's period, the kicker a square wave through the whole
+  window. One kick's decay scattered 16 % between seeds, folded 1 %; test
+  `folded_decay_and_residual`; PHYSICS.md §2.11 *Thermal noise*.
+- **The level (DEC-45):** strips A (reference) and B (short and wide), thermal-wall contacts,
+  density 4; the capacitor on B; **the resistance through the player's solenoid (geometric
+  magnetoresistance) instead of the planned cut**: in this model a cut is a capacitor at these
+  frequencies (its faces a screening length apart, ~0.6 across a slit 4 long) and a partial
+  cut's neck a resistance that changes with each realization (decays 2.57, 1.92, 1.61, 1.71
+  over four seeds at one setting). The field does no work: the noise's size stays (Bohr–van
+  Leeuwen; D13 now has a case in a field), its pace slows 4.6-fold over the slider.
+- **Found and fixed:** `scripts/designs/build.py` `with_text` changed the previous file's own
+  nested labels, so a label-only change was never written by `levels.py --text` (no other
+  level had a stale label). Edits through a Bash heredoc lose `\\` again (Rust string
+  continuations became runs of spaces; fixed with `chr(92)` or the Edit tool).
+
+**Waiting on the owner:**
+
+1. **Its preview takes 42 s** (40 % over the 30 s rule, within the 100 % allowance; the
+   verification 169 s): the ratio's statistical error is about `√(τ_B/T)` of itself, so the
+   window cannot be shorter. Say if a shorter, noisier level is preferred.
+2. **The resistance is the field's, not a cut's** (the design of 2026-11-05 named the cut; the
+   evidence above and in DEC-45).
+3. **The ratio goal is wide (0.4–0.8)**: each run's ratio scatters by ~8 % and the verdict's
+   bar is 1.5 times the preview–verification difference, so near the solving region's edges
+   a setting can verify or not by chance (at 0.45–0.72 the middle of B's interval was
+   uncertain by 0.002).
+4. **Which level next** (the plan below, items 2–4; Thermal noise was item 1).
+
+**Checks (2026-11-26/27):** the level's `golden::`, `repeated::`, `reference::` and
+`radiation::` pass (hash `47fe29698c3d5125`); `generator window`: the capacitor solves on
+0.547–1.136 (15.9 % of its log length, the decay goal bounds it), the solenoid's supply on
+9.5–13.5 (12.5 % of its range; an isolated point at 14.5 does not verify), both middles
+verified; D13's new case in a field 0.998 ± 0.02 of `kT/C`; `pairs.py --only tube_capacitor`
+264 cases, none crashes or hangs (234 refused by the setup checks); fmt, clippy, the fast tier,
+mypy and pytest (52) clean. The session lost its connection during those checks
+(2026-11-27 00:09); the next resumed with the heavy tests: the change adds a type variant and
+fields, so `affected.py run` selects all of them (about 1.5 h of verdicts, then about 10 h of
+coverage, through `scripts/refresh_coverage.py`; interrupted, start it again).
 
 **The owner (2026-11-26): postpone the level documents; make new levels next.** The
 documents stop at Charging a plate (49), committed and pushed (`1308eea`); the next in order,
-when they resume, is Chopper (50) (*Next*, item 6, has the method notes). Nothing is in
-progress and the tree is clean: `main` = `worktree-tubes-next` = `origin/main` at this
-handoff's commit.
+when they resume, is Chopper (50) (*Next*, item 6, has the method notes).
 
-**The plan shown to the owner, waiting for the owner to choose where to start** (the
-sources: *Next* below, `docs/DRUDE.md` Phases 2–4, `docs/CURRICULUM.md` arcs 13–15, SPEC.md
-§8 and §14):
+**The plan shown to the owner** (the sources: *Next* below, `docs/DRUDE.md` Phases 2–4,
+`docs/CURRICULUM.md` arcs 13–15, SPEC.md §8 and §14):
 
-1. *Almost ready, one decision:* **Thermal noise** (opens a *Heat and noise* arc). Its
-   engine is committed (`1d483cc`: the measures `Measure::SpreadRatio` and `Measure::Decay`,
-   DEC-42; the thermal-wall contacts `MetalSpec::thermal_contacts`, DEC-43; tests D13, D14,
-   Y31; PHYSICS.md §2.11 *Thermal noise*; `pairs.py` `tube_noise`). The level is not
-   designed: the planned capacitance control (a grounded plate beside the floating contact)
-   moves `C` by at most 15 %, and the goals' error bars (ratio ±19 %, decay ±14 %) need a
-   factor of two. **Recommended, waiting on the owner:** a capacitor as a new player control
-   (a lumped capacitance on the contact, a list or a log slider over a decade; the engine has
-   `circuits[].capacitance`). Measured: RC about 2, preview 24.4 s, verification 112.5 s.
-   The prototypes and checks: `prototypes/noise/` (`LEVEL_CHECKS.md`, `proto2.py --thermal`).
+1. *Done (2026-11-26, above):* **Thermal noise**, the capacitor control and the *Heat and
+   noise* arc's introduction (the engine from `1d483cc`: `Measure::SpreadRatio`,
+   `Measure::Decay`, DEC-42; `MetalSpec::thermal_contacts`, DEC-43; the prototypes
+   `prototypes/noise/`, `LEVEL_CHECKS.md` and `DESIGN.md`).
 2. *Levels the engine builds as it is:* **Tuned tank** and **Plasma resonance** (the
    frequency slider, DEC-30), **Relaxation** (a kicked floating contact rings at ω_p),
    **Calibrated field** (a Hall probe reads the solenoid that turns a beam onto a collector;
@@ -48,13 +90,16 @@ sources: *Next* below, `docs/DRUDE.md` Phases 2–4, `docs/CURRICULUM.md` arcs 1
    wave optics (SPEC.md §8; what exists and what is missing: *Done: Self-inductance*,
    *Optics*, below), the Jackson catalogue's particle-world features (`docs/JACKSON.md`, *New
    features*), the interludes' format (SPEC.md §14).
+5. *Backlog, a potential direction (the owner, 2026-11-27):* trapped-light plasma bubbles,
+   "ball lightning" (a THz soliton measured in 2026, a microwave theory of the natural one):
+   `docs/DRUDE.md` Phase 4, with a table of its pieces and the planned features that bring
+   each; take it up when most are in.
 
-**Recommended order (given to the owner, not yet confirmed):** Thermal noise with the
-capacitor control (the engine is done, it opens an arc); then Tuned tank, Relaxation and
-Plasma resonance (quick AC introductions, no new physics); then the uniform AC field and its
-levels, ending in Crystal radio, which completes the AC arc. Calibrated field fits in as an
-easy win wherever its prototype works. Ask the owner which to start with, and whether to add
-the capacitor control kind, before designing.
+**Recommended order (given to the owner; the first step chosen and done):** Thermal noise
+with the capacitor control; then Tuned tank, Relaxation and Plasma resonance (quick AC
+introductions, no new physics); then the uniform AC field and its levels, ending in Crystal
+radio, which completes the AC arc. Calibrated field fits in as an easy win wherever its
+prototype works. Ask the owner which comes next before designing it.
 
 Every new level follows CLAUDE.md's checklist: a design in `scripts/designs/` and
 `curriculum.py`, `scripts/reality.py`, its scales, slider windows clear of 0, the ends and

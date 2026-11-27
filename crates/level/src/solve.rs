@@ -130,6 +130,15 @@ pub fn single_element_options(level: &Level) -> Vec<Element> {
             }
         }
     }
+    // Capacitors on the contacts that take one, at each listed capacitance (DEC-44).
+    for (centre, _) in level.capacitor_targets() {
+        for &c in &level.limits.capacitances {
+            let e = Element::capacitor(centre, c);
+            if level.check_placement(&[e]).is_ok() {
+                out.push(e);
+            }
+        }
+    }
     // Cuts through the metals (any length and angle are allowed; the search tries these):
     // from edge to edge along every interior row and column, and from each edge to the
     // middle along them; across a ring's walls, from its edge to its hole's (opening the
@@ -445,6 +454,7 @@ fn anneal_once(
     let supply_values = values(ElementKind::Supply);
     let free_values = values(ElementKind::Free);
     let cut_values = values(ElementKind::Cut);
+    let capacitor_values = values(ElementKind::Capacitor);
     for it in 0..iterations {
         if score == 0.0 && is_verified_solution(level, &current) {
             return Some(current);
@@ -469,6 +479,7 @@ fn anneal_once(
                     ElementKind::Supply => &supply_values,
                     ElementKind::Free => &free_values,
                     ElementKind::Cut => &cut_values,
+                    ElementKind::Capacitor => &capacitor_values,
                 };
                 (
                     trial[i].value,

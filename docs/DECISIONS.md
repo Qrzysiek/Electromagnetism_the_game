@@ -1562,7 +1562,7 @@ Entries are numbered in order and never renumbered.
 
 ## DEC-42: Thermal noise's goals: its size as a ratio, its pace beside a kick's decay
 
-- **Status:** in use (the measures since 2026-11-15; their level, Thermal noise, in design)
+- **Status:** in use (the measures since 2026-11-15; their level, Thermal noise, since 2026-11-26: DEC-45)
 - **Area:** level goals, measures, interface
 - **Choice:** two measures of a potential goal (`level::tube::Measure`): `spread_ratio`, the
   standard deviation of the electrode's potential about its mean over the window, over the
@@ -1597,6 +1597,21 @@ Entries are numbered in order and never renumbered.
   - 2026-11-15: committed with the thermal-wall contacts (DEC-43): measuring equipartition
     first found D7's refill contacts' floating noise 18–43 % above `kT/C`, depending on the
     feeding strip (the size then depends on the resistance, against the level's idea).
+  - 2026-11-26: a fold added (`PotentialGoal::period`; `tube::sim::Fold`): a `decay` or a
+    `spread_ratio` may fold its window at a periodic kick's period, into phase bins a step
+    wide, each centred on its phase. `decay` then takes the mean response's 1/e time from
+    the fold's largest departure from its mean; `spread_ratio` and the pace beside it the
+    potentials less that mean response (their noise alone, the kicks running throughout the
+    window). Why: one kick's decay scattered by 16 % between seeds (2.30–3.38 at one setting,
+    `prototypes/noise/runs3.out`, a kick of 16 noise widths) and a smaller kick's worse
+    (1.59–3.56), while a kick large enough to read leaves the linear regime that
+    fluctuation–dissipation needs; the pace is as noisy (12–17 %). Folded over ~25 kicks the
+    decay scatters by 1 % (2.66–2.73 over five runs at ±10 and ±20 on the kicker: linear),
+    and agrees with the unkicked noise's pace over a window five times as long (2.60) to 3 %.
+    The residual's spread ratio agrees with the unkicked one within its statistics. Test
+    `folded_decay_and_residual`. Not chosen: separate windows for the noise and for kicks
+    (each half as long); a kicker running only after the noise's window (the same, and a
+    longer run).
 
 ## DEC-43: Thermal-wall contacts, in equilibrium with their electrodes
 
@@ -1642,3 +1657,91 @@ Entries are numbered in order and never renumbered.
 - **History:**
   - 2026-11-15: found, measured and chosen (the owner: research the cause first, then a
     contact kind for the noise level).
+
+## DEC-44: A capacitor on a contact, the player's control (a logarithmic slider)
+
+- **Status:** in use (since 2026-11-26; Thermal noise its first level)
+- **Area:** level format, interface, tools
+- **Choice:** a tube circuit may take the player's capacitor (`TubeCircuit::
+  tunable_capacitance`); the level lists capacitances (`Limits::capacitances`, positive, per
+  unit length along z like the circuit's own). The player's `ElementKind::Capacitor` sits on
+  the circuit electrode's centre, at most one per contact, its `value` on a logarithmic
+  slider over the list's range (ends included), in parallel with the circuit's own
+  capacitance (`Level::tube_circuits`: `capacitance + value`; none placed: the circuit's
+  own, bit for bit). Off, no capacitor; switched on it starts at the slider's lower end, and
+  the slider rule (as a frequency's, DEC-30) keeps every reference capacitance 5 % of the
+  slider's logarithmic length from its ends and its middle (`slider_ranges_hide_the_answer`,
+  `common.py` `capacitor_slider`/`guessable_capacitance`). Refused: a capacitor on an ideal
+  source (it would hold nothing), capacitances without a circuit that takes one or a taker
+  without them, non-positive capacitances, capacitances in a level without a tube. The game:
+  a Capacitors row per contact under the power supplies (on, the slider; hovering it
+  outlines the contact), a capacitor-to-ground symbol on each contact that takes one (faint
+  until connected; a legend row), the contact's hover text; the sandbox edits the circuit's
+  checkbox and the list (`check_editable`). The solver and `analyze` try the listed values;
+  `generator window` scans a capacitor in equal logarithmic steps.
+- **Purpose:** the thermal-noise level's size control (DRUDE.md Phase 2 item 1; the owner,
+  2026-11-26, of the options in `prototypes/noise/LEVEL_CHECKS.md`). Its two goals need `C`
+  moved by a factor of two or more against their error bars, and a grounded plate beside the
+  contact moved it by 15 % at most: in the z-invariant world a conductor's capacitance goes as
+  one over the logarithm of its distances. A capacitor spans a decade or two at once, and
+  `kT/C` is literally a capacitor's reset noise (every camera pixel's).
+- **Alternatives:** a grounded plate beside the contact, its gap the control (above); a
+  geometry where a plate dominates (a factor of two unlikely); longer windows (four times
+  the preview for half the bars); a fixed list of capacitors (the owner chose the slider); a
+  linear slider (the physics goes by ratios, `√(C₁/C₂)` and `RC`, which a linear slider
+  crowds into its first tenth); the capacitance on the power supply's element (a supply
+  sets a source; a capacitor is a component, with its own symbol).
+- **Where:** `crates/level/src/{lib.rs, placement.rs, solve.rs, analysis.rs, issues.rs}`,
+  `crates/level/src/tube/{mod.rs, build.rs, issues.rs}`, `crates/game/src/{editor.rs,
+  draw.rs, inspect.rs, legend.rs}`, `crates/game/src/ui/{controls.rs, mod.rs}`,
+  `crates/game/src/level_editor/{tube.rs, limits.rs, check.rs}`, `crates/generator/src/
+  main.rs` (`window`); tests `crates/level/tests/capacitor.rs`,
+  `slider_ranges_hide_the_answer`; `scripts/designs/common.py` (`capacitor`,
+  `capacitor_slider`, `tube_circuit(tunable_capacitance=...)`); `scripts/pairs.py`
+  `tube_capacitor`.
+- **History:**
+  - 2026-11-26: chosen by the owner (a capacitor, on a logarithmic slider) and built.
+
+## DEC-45: Thermal noise, the Heat and noise arc's introduction
+
+- **Status:** in use (since 2026-11-26)
+- **Area:** level design
+- **Choice:** two strips with thermal-wall contacts (DEC-43), each grounded at its left end, a
+  floating contact at its right end: A (4 × 4) the reference, B (4 × 8, short along the
+  current and wide: a geometric magnetoresistor) with the player's capacitor on its contact
+  (a log slider 0.03–3, DEC-44) and a kicker 2 above it swinging ±40 as a square wave of
+  period 16; the whole board in the player's solenoid (±16). The metal at density 4 (step
+  0.028, `ω_p dt` 0.2), thermal speed 2, ℓ 1, 12.5 macroparticles per area. Goals folded at
+  the kicker's period over t = 60–420 (DEC-42's fold): B's spread over A's, the kicks' mean
+  response removed (`√(C_A/C_B)`: the capacitor), and the mean response's 1/e time (`R(B) C`:
+  the field, once the capacitor is set): the ratio 0.4–0.8 (wide: each run's spread ratio
+  scatters by about `√(τ_B/T)`, 8 %, and the verdict's bar is 1.5 times the two runs'
+  difference), the decay 2.55–4 (precise: 1–2 % between seeds; 2.5–7 % between the
+  resolutions in the field). The reference: capacitor 0.75, B = 11.
+- **Purpose:** DRUDE.md Phase 2 item 1 as the owner designed it (2026-11-05): the noise's
+  size is `kT/C` whatever feeds the contact, the resistance sets only its pace; the two goals
+  pin C and R separately. Here the resistance is the field's: classically a magnetic field
+  does no work and leaves thermal equilibrium as it was (Bohr–van Leeuwen), so the field
+  slows the noise without changing its size, which the level shows (at capacitor 1 the ratio
+  0.545, 0.509, 0.572, 0.476, 0.535 and the decay 1.09–5.02 at B = 0–16).
+- **Alternatives:**
+  - The player's cuts as the resistance (the plan): a slit is a capacitor at these
+    frequencies (its faces a screening length apart, about 0.6 across a slit 4 long, as much
+    as the contact's own capacitance), so a full cut through one of three parallel branches
+    raised the decay 1.2-fold where 1.5 was expected; and a partial cut's neck has a
+    resistance that changes with each realization (cut 6 of 8: decays 2.57, 1.92, 1.61, 1.71
+    over four seeds; preview against verification −24 % to +23 %), where the uncut strip
+    agrees across seeds to 1 % (`prototypes/noise/DESIGN.md`).
+  - The levels' metal (density 2): R0 C0 ≈ 1.4 puts the answer's pace near 5 and the ratio's
+    statistical error (about `√(τ_B/T)`) near 12 %.
+  - A grounded plate as the capacitance (`LEVEL_CHECKS.md`: 15 % at most); one kick's decay
+    (16 % between seeds); the noise's pace as the goal (12–17 %).
+  - The reference strip in the field too is a choice of necessity (the solenoid fills the
+    board): its own pace slows, its size does not.
+- **Where:** `scripts/designs/components.py` (`thermal_noise`), `scripts/designs/curriculum.py`
+  (the arc *Heat and noise*), `scripts/reality.py`, `crates/game/src/scales.rs` (the noise's
+  lines), `levels/129_thermal_noise.json`; `prototypes/noise/` (`proto3.py`, `proto4.py`,
+  `scan3.py`, `runs3.out`, `DESIGN.md`).
+- **History:**
+  - 2026-11-26: designed (the owner chose the level and the capacitor; the field instead of
+    the cut chosen here, the cuts measured first).

@@ -68,10 +68,11 @@ and tier):
 | 13 Inside the components: metals (docs/DRUDE.md) | Ohm's law, Long and thin, Potentiometer | Hall probe, Positive carriers, Few carriers or many, Magnetoresistance, Corbino disc, Wheatstone bridge, Eddy currents, Eddy currents in silicon, Laminations | **Strength and sign**: a magnetic-field sensor of two parts in series, a Hall bar for the field's sign and a magnetoresistor for its strength |
 | 14 Inside the components: transistors | Gate, Inverter | Amplifier | none yet (Flip-flop deferred, docs/DECISIONS.md DEC-4) |
 | 15 AC and induction | Ringing tank, Self-inductance | Field-tuned damping, Lock-in Hall | none yet (planned: Crystal radio, docs/DRUDE.md Phase 4) |
+| 16 Heat and noise | Thermal noise (the player's capacitor, DEC-44: the noise's size set by C, its pace by RC) | none yet (planned: Hot carriers, then Seebeck, Peltier, Thermocouple, Self-heating; docs/DRUDE.md Phase 2 item 5) | none yet |
 
-Arcs 12–15 are the tube world's (a z-invariant slice with space charge, then conductors
+Arcs 12–16 are the tube world's (a z-invariant slice with space charge, then conductors
 with their carriers): their plans are docs/TUBES.md and docs/DRUDE.md, their levels'
-designs and measurements docs/LEVELS.md. Arcs 14 and 15 are still growing and have no
+designs and measurements docs/LEVELS.md. Arcs 14 to 16 are still growing and have no
 master level yet (principle 4).
 
 Changes to existing levels: The wall and Injection were joined into Around the wall (the

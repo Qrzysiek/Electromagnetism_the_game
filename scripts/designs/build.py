@@ -1,5 +1,6 @@
 """The machinery: probing and placing automatic detectors, solving and checking references, writing the level files and their texts (`--text`), rendering the formulas."""
 
+import copy
 import json
 import math
 import os
@@ -152,8 +153,10 @@ def text_of(lvl):
 
 
 def with_text(lvl, text):
-    """`lvl` with the texts `text` (`text_of`) and nothing else changed."""
-    out = with_reality_dict(lvl, text["reality"])
+    """`lvl` with the texts `text` (`text_of`) and nothing else changed (a deep copy: the
+    labels sit in nested dicts, and changing `lvl`'s own made a label-only change invisible
+    to `text_only`'s comparison, so it was never written)."""
+    out = with_reality_dict(copy.deepcopy(lvl), text["reality"])
     out["name"], out["description"] = text["name"], text["description"]
     for e, label in zip(out.get("electrodes", []), text["electrodes"]):
         e["label"] = label

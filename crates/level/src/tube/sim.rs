@@ -101,6 +101,91 @@ pub(super) fn decay_time(samples: &[(f64, f64)]) -> f64 {
     samples.last().map_or(0.0, |s| s.0) - t_peak
 }
 
+/// A goal's fold (`PotentialGoal::period`, DEC-42): `bins` equal phase bins of the period
+/// from the window's start, the number of steps a period holds (at least 2), bin `i`
+/// centred on the phase `i P/bins` (so that steps on the bins' grid fall on their centres,
+/// not on their edges, where rounding would split them).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Fold {
+    pub start: f64,
+    pub period: f64,
+    pub bins: usize,
+}
+
+impl Fold {
+    /// For a goal folded at `period` from `start`, with samples `dt` apart.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss
+    )]
+    pub fn new(start: f64, period: f64, dt: f64) -> Self {
+        let bins = ((period / dt).round() as usize).max(2);
+        Self {
+            start,
+            period,
+            bins,
+        }
+    }
+
+    /// The phase bin of the time `t`: the nearest bin centre's.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss
+    )]
+    pub fn bin(&self, t: f64) -> usize {
+        let phase = (t - self.start).rem_euclid(self.period) / self.period;
+        ((phase * self.bins as f64).round() as usize) % self.bins
+    }
+
+    /// The mean of the samples' values in each phase bin (0 in a bin without one), in the
+    /// samples' order.
+    #[allow(clippy::cast_precision_loss)]
+    pub fn means(&self, samples: &[(f64, f64)]) -> Vec<f64> {
+        let mut sum = vec![0.0; self.bins];
+        let mut count = vec![0_u32; self.bins];
+        for &(t, v) in samples {
+            let b = self.bin(t);
+            sum[b] += v;
+            count[b] += 1;
+        }
+        sum.iter()
+            .zip(&count)
+            .map(|(s, &c)| if c > 0 { s / f64::from(c) } else { 0.0 })
+            .collect()
+    }
+
+    /// The samples less their phase bin's mean: the noise without the periodic response.
+    pub fn residual(&self, samples: &[(f64, f64)]) -> Vec<(f64, f64)> {
+        let m = self.means(samples);
+        samples
+            .iter()
+            .map(|&(t, v)| (t, v - m[self.bin(t)]))
+            .collect()
+    }
+
+    /// `Measure::Decay` of the mean response: the fold's departure from its mean, unrolled
+    /// over one period from its largest (the first, if several), to 1/e of it
+    /// (`decay_time`), the bins' centres a bin apart.
+    #[allow(clippy::cast_precision_loss)]
+    pub fn decay(&self, samples: &[(f64, f64)]) -> f64 {
+        let m = self.means(samples);
+        let mean = m.iter().sum::<f64>() / self.bins as f64;
+        let mut p = 0;
+        for (i, v) in m.iter().enumerate() {
+            if (v - mean).abs() > (m[p] - mean).abs() {
+                p = i;
+            }
+        }
+        let width = self.period / self.bins as f64;
+        let unrolled: Vec<(f64, f64)> = (0..self.bins)
+            .map(|k| (k as f64 * width, m[(p + k) % self.bins] - mean))
+            .collect();
+        decay_time(&unrolled)
+    }
+}
+
 /// The correlation time of `xs`, samples `dt` apart: the lag at which their autocorrelation
 /// about their mean first falls below 1/e, linearly interpolated between lags (an
 /// exponential's time constant). None if it does not within a quarter of the samples.
@@ -426,6 +511,10 @@ impl TubeSim {
                 if g.measure == Measure::SpreadRatio {
                     let r = g.reference.map_or(0.0, |r| s.potentials[r]);
                     self.spread[k].push((s.potentials[g.electrode], r));
+                    // Folded: the samples' times too, with the electrode's own potential.
+                    if g.period > 0.0 {
+                        self.series[k].push((s.t, s.potentials[g.electrode]));
+                    }
                 }
                 if s.t >= g.end - 0.5 * self.tube.dt {
                     let m = match g.measure {
@@ -433,7 +522,10 @@ impl TubeSim {
                         Measure::Swing => 0.5 * (w.3 - w.2),
                         Measure::Amplitude => fourier_at(&self.series[k], g.omega).0,
                         Measure::Phase => fourier_at(&self.series[k], g.omega).1,
-                        Measure::SpreadRatio => spread_ratio(&self.spread[k]),
+                        Measure::SpreadRatio => spread_ratio(&self.spread_pairs(k)),
+                        Measure::Decay if g.period > 0.0 => {
+                            Fold::new(g.start, g.period, self.tube.dt).decay(&self.series[k])
+                        }
                         Measure::Decay => decay_time(&self.series[k]),
                     };
                     if g.measure == Measure::SpreadRatio {
@@ -533,10 +625,32 @@ impl TubeSim {
             .collect()
     }
 
-    /// Spread goal `k`'s electrode's noise's correlation time over its window so far.
+    /// Spread goal `k`'s electrode's noise's correlation time over its window so far (folded:
+    /// of its potential less the kicks' mean response).
     fn pace_of(&self, k: usize) -> Option<f64> {
-        let own: Vec<f64> = self.spread[k].iter().map(|p| p.0).collect();
+        let own: Vec<f64> = self.spread_pairs(k).iter().map(|p| p.0).collect();
         correlation_time(&own, self.tube.dt)
+    }
+
+    /// Spread goal `k`'s pairs of potentials (its electrode's, its reference's) over its
+    /// window so far; folded (`PotentialGoal::period`), each less its mean response.
+    fn spread_pairs(&self, k: usize) -> Vec<(f64, f64)> {
+        let g = &self.spec.potential_goals[k];
+        if g.period <= 0.0 {
+            return self.spread[k].clone();
+        }
+        let fold = Fold::new(g.start, g.period, self.tube.dt);
+        let own = fold.residual(&self.series[k]);
+        let reference: Vec<(f64, f64)> = self.series[k]
+            .iter()
+            .zip(&self.spread[k])
+            .map(|(&(t, _), &(_, r))| (t, r))
+            .collect();
+        let reference = fold.residual(&reference);
+        own.iter()
+            .zip(&reference)
+            .map(|(a, b)| (a.1, b.1))
+            .collect()
     }
 
     pub fn results(&self) -> TubeResults {

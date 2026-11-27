@@ -139,6 +139,7 @@ from designs.components import (
     self_inductance,
     sideways,
     strength_and_sign,
+    thermal_noise,
     through_the_cloud,
     triode,
     vacuum_diode,
@@ -402,6 +403,13 @@ ARCS.append(("AC and induction", [
     ("Intermediate", [
         ("field_tuned_damping", field_tuned_damping),
         ("lock_in_hall", lock_in_hall),
+    ]),
+]))
+
+
+ARCS.append(("Heat and noise", [
+    ("Introduction", [
+        ("thermal_noise", thermal_noise),
     ]),
 ]))
 

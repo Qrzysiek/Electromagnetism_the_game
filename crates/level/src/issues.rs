@@ -340,7 +340,10 @@ impl Level {
                 ElementKind::Magnet => self.physics.magnet_radius,
                 ElementKind::Antenna => self.physics.antenna_radius,
                 ElementKind::Free => self.limits.free_radius,
-                ElementKind::Plate | ElementKind::Supply | ElementKind::Cut => return None,
+                ElementKind::Plate
+                | ElementKind::Supply
+                | ElementKind::Cut
+                | ElementKind::Capacitor => return None,
             };
             Some((self.grid.position(e.node), r))
         });
@@ -461,6 +464,11 @@ impl Level {
         }
         if tunable(true) && self.limits.supply_voltages.is_empty() {
             out.push("tunable driven coils need at least one supply voltage".into());
+        }
+        // The player's capacitors connect to tube circuits only (DEC-44; the tube's checks
+        // cover the rest).
+        if self.tube.is_none() && !self.limits.capacitances.is_empty() {
+            out.push("the player's capacitances need a tube level's circuit".into());
         }
         // A frequency slider (logarithmic): positive frequencies, and a supply that drives a
         // sine to set them on.

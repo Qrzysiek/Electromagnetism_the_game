@@ -616,6 +616,7 @@ pub(super) fn edit_tube(
             linked,
             inductance,
             return_to,
+            tunable_capacitance,
         } = c;
         ui.push_id(("tube_circuit", k), |ui| {
             ui.horizontal(|ui| {
@@ -687,6 +688,12 @@ pub(super) fn edit_tube(
                 *inductance = 0.0;
                 *return_to = None;
             }
+            ui.checkbox(tunable_capacitance, "player capacitor")
+                .on_hover_text(
+                    "The player may connect a capacitor from this electrode to ground, in \
+                     parallel with its own C, on a logarithmic slider over the level's \
+                     Capacitances (Limits)",
+                );
             if matches!(source, Source::Sine { .. }) {
                 ui.checkbox(supply_offset, "the supply sets the offset (a bias)");
             } else {
@@ -731,6 +738,7 @@ pub(super) fn edit_tube(
             linked: Vec::new(),
             inductance: 0.0,
             return_to: None,
+            tunable_capacitance: false,
         });
     }
     // Potential goals.
@@ -804,6 +812,24 @@ pub(super) fn edit_tube(
             ui.label("to");
             focus |= positive(ui, &mut g.end, 0.1, MAX_POSITIVE);
         });
+        // A noise measure may fold its window at a periodic kick's period (DEC-42).
+        if matches!(g.measure, Measure::SpreadRatio | Measure::Decay) {
+            ui.horizontal(|ui| {
+                ui.label("  folded at period").on_hover_text(
+                    "0: not folded. A kicker's period: the decay of the mean response to the \
+                     window's kicks, the spread of the potentials less that mean response",
+                );
+                focus |= ui
+                    .add(
+                        egui::DragValue::new(&mut g.period)
+                            .speed(0.1)
+                            .range(0.0..=MAX_POSITIVE),
+                    )
+                    .has_focus();
+            });
+        } else {
+            g.period = 0.0;
+        }
     }
     if let Some(k) = remove {
         potential_goals.remove(k);
@@ -818,6 +844,7 @@ pub(super) fn edit_tube(
             max: 1.0,
             start: 20.0,
             end: 40.0,
+            period: 0.0,
         });
     }
     // Heat goals: a metal's mean power over a window.

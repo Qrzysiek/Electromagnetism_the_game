@@ -381,6 +381,27 @@ fn neighbour(level: &Level, p: &[Element], options: &[Element], rng: &mut Rng) -
                         }
                         continue;
                     }
+                    // A capacitor: step to a neighbouring listed capacitance (DEC-44).
+                    ElementKind::Capacitor => {
+                        let mut list = level.limits.capacitances.clone();
+                        list.sort_by(f64::total_cmp);
+                        let k = list
+                            .iter()
+                            .position(|c| c.to_bits() == t[i].value.to_bits())
+                            .unwrap_or(0);
+                        let k2 = if rng.below(2) == 0 {
+                            k.saturating_sub(1)
+                        } else {
+                            (k + 1).min(list.len().saturating_sub(1))
+                        };
+                        if let Some(&c) = list.get(k2) {
+                            t[i].value = c;
+                        }
+                        if t != p && level.check_placement(&t).is_ok() {
+                            return t;
+                        }
+                        continue;
+                    }
                     // A cut: turn it (along x or along y).
                     ElementKind::Cut => {
                         t[i].angle_deg = if t[i].angle_deg == 0.0 { 90.0 } else { 0.0 };

@@ -1,0 +1,40 @@
+g0		r1#0	0.7496	2.2471	1.8570	-	25.0s
+g_cpa12	--cpa 12.5	r1#0	0.8634	2.4214	1.9765	-	18.5s
+w8_c0	--width 8 --cpa 12.5	r1#0	0.7379	1.3699	1.0694	-	35.7s
+w8_c1	--width 8 --cpa 12.5 --cap-b 1	r1#0	0.6487	3.2769	2.3882	-	35.3s
+w8_c3	--width 8 --cpa 12.5 --cap-b 3	r1#0	0.3776	5.9489	4.0811	-	35.3s
+s1_k40	--width 8 --cpa 12.5 --cap-b 1 --seed 11	r1#0	0.4835	3.3833	2.3330	-	35.4s
+s2_k40	--width 8 --cpa 12.5 --cap-b 1 --seed 21	r1#0	0.6365	2.7586	3.1389	-	35.8s
+s3_k40	--width 8 --cpa 12.5 --cap-b 1 --seed 31	r1#0	0.5561	2.3035	2.6630	-	36.3s
+s4_k40	--width 8 --cpa 12.5 --cap-b 1 --seed 41	r1#0	0.5246	2.5427	2.5154	-	34.5s
+s1_k15	--width 8 --cpa 12.5 --cap-b 1 --seed 11 --kick 15	r1#0	0.4835	3.5557	2.3329	-	34.6s
+s2_k15	--width 8 --cpa 12.5 --cap-b 1 --seed 21 --kick 15	r1#0	0.6365	1.5911	3.1397	-	35.1s
+s3_k15	--width 8 --cpa 12.5 --cap-b 1 --seed 31 --kick 15	r1#0	0.5561	3.4099	2.6627	-	58.2s
+s4_k15	--width 8 --cpa 12.5 --cap-b 1 --seed 41 --kick 15	r1#0	0.5246	3.2483	2.5159	-	63.5s
+q20_s1	--width 8 --cpa 12.5 --cap-b 1 --start 100 --end 420 --square 16 --kick 20 --seed 11	r1#0	0.5680	2.6813	2.6649	-	35.4s
+q20_s2	--width 8 --cpa 12.5 --cap-b 1 --start 100 --end 420 --square 16 --kick 20 --seed 21	r1#0	0.5955	2.7320	2.2631	-	35.6s
+q20_s3	--width 8 --cpa 12.5 --cap-b 1 --start 100 --end 420 --square 16 --kick 20 --seed 31	r1#0	0.5842	2.6633	2.2135	-	35.2s
+q10_s1	--width 8 --cpa 12.5 --cap-b 1 --start 100 --end 420 --square 16 --kick 10 --seed 11	r1#0	0.4952	2.6572	1.7567	-	35.1s
+q10_s2	--width 8 --cpa 12.5 --cap-b 1 --start 100 --end 420 --square 16 --kick 10 --seed 21	r1#0	0.5808	2.6637	2.5056	-	37.3s
+cut_w8	--width 8 --cpa 12.5 --cap-b 1 --start 60 --end 420 --square 16 --kick 20 --seed 11	r1:cuts_w8.json#0	0.5887	2.7265	2.5628	-	184.4s
+cut_w8	--width 8 --cpa 12.5 --cap-b 1 --start 60 --end 420 --square 16 --kick 20 --seed 11	r1:cuts_w8.json#1	0.5778	3.1777	2.6638	-	184.4s
+cut_w8	--width 8 --cpa 12.5 --cap-b 1 --start 60 --end 420 --square 16 --kick 20 --seed 11	r1:cuts_w8.json#2	0.5630	4.5118	4.1647	-	184.4s
+cut_w8	--width 8 --cpa 12.5 --cap-b 1 --start 60 --end 420 --square 16 --kick 20 --seed 11	r1:cuts_w8.json#3	0.5211	7.3447	6.0234	-	184.4s
+cut_w8	--width 8 --cpa 12.5 --cap-b 1 --start 60 --end 420 --square 16 --kick 20 --seed 11	r1:cuts_w8.json#4	0.4670	7.8614	5.3991	-	184.4s
+far_n2	--width 8 --cpa 12.5 --cap-b 1 --start 60 --end 420 --square 16 --seed 11 --kick 40 --kick-gap 2.5	r1#0	0.6547	2.1000	2.1707	-	37.0s
+far_n4	--width 8 --cpa 12.5 --cap-b 1 --start 60 --end 420 --square 16 --seed 11 --kick 40 --kick-gap 2.5 --density 4 --step 0.028	r1#0	0.6851	1.1056	1.1535	-	46.3s
+near_n4	--width 8 --cpa 12.5 --cap-b 1 --start 60 --end 420 --square 16 --seed 11 --kick 20 --density 4 --step 0.028	r1#0	0.5589	1.3292	1.2730	-	45.5s
+far_n4_c0	--width 8 --cpa 12.5 --start 60 --end 420 --square 16 --seed 11 --kick 40 --kick-gap 2.5 --density 4 --step 0.028	r1#0	1.0382	0.4407	0.4725	-	44.6s
+far_n4_c3	--width 8 --cpa 12.5 --cap-b 3 --start 60 --end 420 --square 16 --seed 11 --kick 40 --kick-gap 2.5 --density 4 --step 0.028	r1#0	0.4122	3.1675	2.6295	-	45.4s
+x7_n4_c1	--width 8 --cpa 12.5 --cap-b 1 --start 60 --end 420 --square 16 --seed 11 --kick 40 --kick-gap 2.5 --density 4 --step 0.028	r1:cuts_x7.json#0	0.6851	1.1056	1.1535	-	143.0s
+x7_n4_c1	--width 8 --cpa 12.5 --cap-b 1 --start 60 --end 420 --square 16 --seed 11 --kick 40 --kick-gap 2.5 --density 4 --step 0.028	r1:cuts_x7.json#1	0.6477	1.2720	1.6930	-	143.0s
+x7_n4_c1	--width 8 --cpa 12.5 --cap-b 1 --start 60 --end 420 --square 16 --seed 11 --kick 40 --kick-gap 2.5 --density 4 --step 0.028	r1:cuts_x7.json#2	0.6178	2.6351	1.9883	-	143.0s
+x7_n4_c1	--width 8 --cpa 12.5 --cap-b 1 --start 60 --end 420 --square 16 --seed 11 --kick 40 --kick-gap 2.5 --density 4 --step 0.028	r1:cuts_x7.json#3	0.6154	3.1582	4.6220	-	143.0s
+c6_s21	--width 8 --width-a 4 --cpa 12.5 --start 60 --end 420 --square 16 --kick 40 --kick-gap 2.5 --density 4 --step 0.028 --socket 0.1 10 --seed 21	r1:cut6.json#0	0.4764	1.9168	1.8697	-	41.5s
+c6_s31	--width 8 --width-a 4 --cpa 12.5 --start 60 --end 420 --square 16 --kick 40 --kick-gap 2.5 --density 4 --step 0.028 --socket 0.1 10 --seed 31	r1:cut6.json#0	0.5543	1.6066	1.7856	-	41.6s
+c6_s41	--width 8 --width-a 4 --cpa 12.5 --start 60 --end 420 --square 16 --kick 40 --kick-gap 2.5 --density 4 --step 0.028 --socket 0.1 10 --seed 41	r1:cut6.json#0	0.5573	1.7120	4.7606	-	49.5s
+mr_b0	--width 8 --width-a 4 --cpa 12.5 --start 60 --end 420 --square 16 --kick 40 --kick-gap 2.5 --density 4 --step 0.028 --cap-b 1 --seed 11	r1#0	0.5445	1.0924	1.1535	-	41.4s
+mr_b4	--width 8 --width-a 4 --cpa 12.5 --start 60 --end 420 --square 16 --kick 40 --kick-gap 2.5 --density 4 --step 0.028 --cap-b 1 --seed 11 --bz 4	r1#0	0.5088	1.5287	1.2674	-	42.3s
+mr_b8	--width 8 --width-a 4 --cpa 12.5 --start 60 --end 420 --square 16 --kick 40 --kick-gap 2.5 --density 4 --step 0.028 --cap-b 1 --seed 11 --bz 8	r1#0	0.5724	2.6211	2.8049	-	42.0s
+mr_b12	--width 8 --width-a 4 --cpa 12.5 --start 60 --end 420 --square 16 --kick 40 --kick-gap 2.5 --density 4 --step 0.028 --cap-b 1 --seed 11 --bz 12	r1#0	0.4762	3.8775	3.1540	-	42.1s
+mr_b16	--width 8 --width-a 4 --cpa 12.5 --start 60 --end 420 --square 16 --kick 40 --kick-gap 2.5 --density 4 --step 0.028 --cap-b 1 --seed 11 --bz 16	r1#0	0.5354	5.0241	4.7079	-	41.9s

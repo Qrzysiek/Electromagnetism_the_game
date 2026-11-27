@@ -696,6 +696,12 @@ pub enum ElementKind {
     /// from one node to another, `tube::Level::cut_between`), which its carriers cannot
     /// cross (laminations: the eddy currents' loops must close round it).
     Cut,
+    /// A capacitor the player connects from a tube level's contact to ground (DEC-44): on
+    /// the centre of an electrode whose circuit takes one (`tube::TubeCircuit::
+    /// tunable_capacitance`), its capacitance `value` (per unit length along z, like the
+    /// circuit's own) in parallel with the circuit's, set on a logarithmic slider over
+    /// `limits.capacitances`.
+    Capacitor,
 }
 
 /// An element on a grid node.
@@ -769,6 +775,18 @@ impl Element {
             kind: ElementKind::Antenna,
             value: p0,
             angle_deg,
+            omega: None,
+            speed: None,
+        }
+    }
+
+    /// A capacitor of capacitance `c` from the contact centred on `node` to ground.
+    pub fn capacitor(node: Node, c: f64) -> Self {
+        Self {
+            node,
+            kind: ElementKind::Capacitor,
+            value: c,
+            angle_deg: 0.0,
             omega: None,
             speed: None,
         }
@@ -1126,6 +1144,12 @@ pub struct Limits {
     /// their own ω.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub supply_omegas: Vec<f64>,
+    /// Capacitances the player's capacitor on a tube contact may have (positive, per unit
+    /// length along z; DEC-44): a logarithmic slider over the range of the list, on every
+    /// circuit that takes one (`tube::TubeCircuit::tunable_capacitance`); the listed values
+    /// are what the solver tries.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capacitances: Vec<f64>,
     /// Maximum number of free charges the player may place (dynamic particles).
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub max_free: u32,
@@ -1336,6 +1360,8 @@ pub enum PlacementError {
     SpeedNotAllowed(Option<f64>),
     /// A power supply that is not on the centre of a tunable electrode.
     NoTunableElectrode(Node),
+    /// A capacitor that is not on the centre of an electrode whose circuit takes one.
+    NoCapacitorContact(Node),
     OutsideGrid(Node),
     OutsideRegion(Node),
     NotInPlane(Node),

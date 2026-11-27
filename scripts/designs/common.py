@@ -228,6 +228,22 @@ def guessable_omega(w, lo, hi):
 
 
 
+def capacitor_slider(lo, hi, *candidates):
+    """The capacitances of the player's capacitor (`limits.capacitances`, DEC-44): a
+    logarithmic slider over [lo, hi], whose ends and middle do not give the answer away
+    (`guessable_capacitance`, also checked by the level tests; switched on, it starts at
+    `lo`). The candidates are the capacitances the solver and the difficulty analysis try."""
+    return sorted({lo, hi, *candidates})
+
+
+
+def guessable_capacitance(c, lo, hi):
+    """Whether a capacitance is near a point of its logarithmic slider that a player would
+    try first: either end or the middle (within 5 % of the slider's length)."""
+    return guessable_omega(c, lo, hi)
+
+
+
 def supply_sine_omega(lvl, node):
     """The frequency of the sine the supply on `node` drives (`Level::supply_source`): a
     tube circuit's on a tunable electrode, an electrode's or a driven coil's drive, a
@@ -397,19 +413,23 @@ def tube(cathode, electrode, lo, hi, start, end, emit_toward_deg=None, q_over_m=
 
 
 def metal(lo, hi, contacts, density, thermal_speed, mean_free_path, core_radius,
-          carriers_per_area, seed=0, q_over_m=-1.0, hole=None):
+          carriers_per_area, seed=0, q_over_m=-1.0, hole=None, thermal_contacts=False):
     """A metal in a tube level (PHYSICS.md 2.11, the Drude metal): the rectangle from the
     grid corner `lo` to `hi`, its `contacts` (electrodes: boxes along its sides), its
     carriers' charge density (magnitude), q/m and thermal speed, its mean free path and
     its ion cores' radius (their number per area follows: a/(2l) at most 0.005), its
     macroparticles per area in the preview. `hole` = (lo, hi): a rectangular hole through
-    it, which makes it a ring (a one-turn coil along z; walls at least a cell wide)."""
+    it, which makes it a ring (a one-turn coil along z; walls at least a cell wide).
+    `thermal_contacts`: its contacts give off carriers as thermal walls, in equilibrium with
+    a floating contact (DEC-43; the noise levels')."""
     m = {"corners": [[lo[0], lo[1], 0], [hi[0], hi[1], 0]], "contacts": list(contacts),
          "density": density, "charge_per_mass": q_over_m, "thermal_speed": thermal_speed,
          "mean_free_path": mean_free_path, "core_radius": core_radius,
          "carriers_per_area": carriers_per_area, "seed": seed}
     if hole is not None:
         m["hole"] = [[hole[0][0], hole[0][1], 0], [hole[1][0], hole[1][1], 0]]
+    if thermal_contacts:
+        m["thermal_contacts"] = True
     return m
 
 
@@ -435,14 +455,15 @@ METAL_STEP = 0.035
 
 
 def tube_circuit(electrode, source, resistance=None, capacitance=0.0, supply_offset=False,
-                 linked=(), inductance=0.0, return_to=None):
+                 linked=(), inductance=0.0, return_to=None, tunable_capacitance=False):
     """An electrode's circuit in a tube level (per unit length): `source` (see `dc`,
     `sine`) through `resistance` (0: an ideal source; None: floating) and `inductance` (a
     tank's coil) in series, and `capacitance` to ground; the branch ends on ground, or on
     electrode `return_to`; a tunable electrode's supply sets the source's level, or with
     `supply_offset` a sine's offset; `linked`: further electrodes wired to it (on an ideal
     source a grid's wires; on a tank or a resistance one node with it: a magnetron's
-    strapped vanes)."""
+    strapped vanes); `tunable_capacitance`: the player may connect a capacitor from the
+    electrode to ground (`capacitor`, over `level(capacitances=...)`; DEC-44)."""
     c = {"electrode": electrode, "source": source}
     if inductance:
         c["inductance"] = inductance
@@ -456,6 +477,8 @@ def tube_circuit(electrode, source, resistance=None, capacitance=0.0, supply_off
         c["capacitance"] = capacitance
     if supply_offset:
         c["supply_offset"] = True
+    if tunable_capacitance:
+        c["tunable_capacitance"] = True
     return c
 
 
@@ -471,17 +494,21 @@ def sine(amplitude, omega, offset=0.0, phase=0.0):
 
 
 
-def potential_goal(electrode, measure, lo, hi, start, end, omega=None, reference=None):
+def potential_goal(electrode, measure, lo, hi, start, end, omega=None, reference=None,
+                   period=None):
     """A tube level's goal on an electrode's potential over t = start..end: its "mean", its
     "swing" (half the peak-to-peak) or its oscillation's "amplitude" at `omega` (a drift
     removed) between lo and hi; against electrode `reference`'s potential if given (a
-    voltmeter across the two)."""
+    voltmeter across the two). A "spread_ratio" or a "decay" may fold its window at a
+    periodic kick's `period` (DEC-42): the mean response's decay, the noise's spread."""
     g = {"electrode": electrode, "measure": measure, "min": lo, "max": hi,
          "start": start, "end": end}
     if omega is not None:
         g["omega"] = omega
     if reference is not None:
         g["reference"] = reference
+    if period is not None:
+        g["period"] = period
     return g
 
 
@@ -519,6 +546,12 @@ def supply(x, y, v, omega=None):
 
 
 
+def capacitor(x, y, c):
+    """The player's capacitor (DEC-44) on the contact centred at (x, y), of capacitance c."""
+    return {"node": [x, y, 0], "kind": "capacitor", "value": c}
+
+
+
 def antenna(x, y, p0, angle_deg=0.0):
     e = {"node": [x, y, 0], "kind": "antenna", "value": p0}
     if angle_deg:
@@ -552,7 +585,7 @@ def level(name, desc, grid=(30, 20), shots=(), elements=(), coils=(), max_charge
           beam_interaction=False, gates=(), clouds=(), free_particles=(), max_free=0,
           free_charges=(), free_speeds=(), free_mass=1.0, free_radius=0.3, dielectrics=(),
           coil_rates=(), ferrites=(), tube=None, solenoid_fields=(), max_cuts=0,
-          supply_omegas=()):
+          supply_omegas=(), capacitances=()):
     limits = {"max_charges": max_charges, "magnitudes": list(magnitudes),
               "allow_positive": signs[0], "allow_negative": signs[1],
               "max_magnets": max_magnets, "magnet_strengths": list(strengths)}
@@ -576,6 +609,8 @@ def level(name, desc, grid=(30, 20), shots=(), elements=(), coils=(), max_charge
         limits["solenoid_fields"] = list(solenoid_fields)
     if supply_omegas:
         limits["supply_omegas"] = list(supply_omegas)
+    if capacitances:
+        limits["capacitances"] = list(capacitances)
     if max_free:
         limits["max_free"] = max_free
         limits["free_charges"] = list(free_charges)

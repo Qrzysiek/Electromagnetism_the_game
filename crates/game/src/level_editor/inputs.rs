@@ -119,6 +119,7 @@ pub(super) fn kind_combo(ui: &mut egui::Ui, id: usize, kind: &mut ElementKind) {
         ElementKind::Supply => "supply V",
         ElementKind::Free => "free q",
         ElementKind::Cut => "cut",
+        ElementKind::Capacitor => "capacitor C",
     };
     egui::ComboBox::from_id_salt(("element_kind", id))
         .selected_text(text(*kind))

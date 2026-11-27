@@ -1024,6 +1024,48 @@ fn metals(
                      its whole width.",
         });
     }
+    // Thermal noise (DEC-42, DEC-44): a floating contact's kT/C, and its pace RC against the
+    // carriers' collision time.
+    if spec
+        .potential_goals
+        .iter()
+        .any(|g| g.measure == level::tube::Measure::SpreadRatio)
+    {
+        let yours = placement
+            .iter()
+            .find(|e| e.kind == ElementKind::Capacitor)
+            .map(|e| e.value);
+        lines.push(Scale {
+            quantity: "√(kT/C), a floating contact's thermal noise",
+            here: yours.map_or_else(
+                || "no capacitor of yours: the contacts' own capacitances alone".into(),
+                |c| format!("your capacitor C = {} beside the contact's own", num(c)),
+            ),
+            real: "1 pF at room temperature: 64 µV; a camera pixel's few fF: about 1 mV, some \
+                   30 electrons' worth (its reset noise)",
+            detail: "Equipartition gives a capacitor's voltage a mean square kT/C, whatever \
+                     charges it: the resistor's noise, filtered by the capacitor, always adds \
+                     up to this. Here kT is a macroparticle's (the noise of lines of charge), so \
+                     each spread halves with the verification's finer macroparticles and the \
+                     goal compares two contacts: √(C_A/C_B) at any resolution.",
+        });
+        if let [(_, s), ..] = kinds.as_slice() {
+            lines.push(Scale {
+                quantity: "RC, the noise's pace, against the collision time",
+                here: format!(
+                    "the carriers' collision time ℓ/v = {}: the pace beside the goal in it",
+                    num(s.tau)
+                ),
+                real: "1 kΩ × 1 pF = 1 ns, some 10⁵ collision times of copper's electrons \
+                       (~10⁻¹⁴ s)",
+                detail: "A contact behaves as a capacitor charged through a resistor when its \
+                         relaxation takes many collision times: then the drift follows the \
+                         field (Ohm's law) and a kick decays as e^(−t/RC). Near one collision \
+                         time the carriers' inertia shows (a kinetic inductance) and the decay \
+                         rings.",
+            });
+        }
+    }
     if let Some(c) = spec.speed_of_light {
         lines.extend(self_field_lines(level, spec, c, omega));
     }

@@ -260,6 +260,7 @@ fn coils_in_tube_circuits() {
         linked: Vec::new(),
         inductance: 2.0,
         return_to: None,
+        tunable_capacitance: false,
     };
     let refused = |level: &Level, c: level::tube::TubeCircuit| {
         let mut l = level.clone();

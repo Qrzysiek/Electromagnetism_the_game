@@ -106,6 +106,7 @@ pub(super) fn edit_limits(
         coil_rates,
         solenoid_fields,
         supply_omegas,
+        capacitances,
         max_free,
         max_cuts,
         free_charges,
@@ -220,6 +221,20 @@ pub(super) fn edit_limits(
         r.on_hover_text(
             "Frequencies a supply may give the sine it drives: a logarithmic slider over \
              their range. Empty: every sine keeps its own ω",
+        )
+        .has_focus()
+    });
+    focus |= row(ui, "Capacitances C", |ui| {
+        let r =
+            ui.add(egui::TextEdit::singleline(&mut texts.capacitances).desired_width(LIST_WIDTH));
+        if r.lost_focus() {
+            *capacitances = parse_list(&texts.capacitances);
+            texts.capacitances = list_to_text(capacitances);
+        }
+        r.on_hover_text(
+            "Capacitances (per unit length) the player's capacitor may have, on every tube \
+             circuit that takes one (its Player capacitor box): a logarithmic slider over \
+             their range",
         )
         .has_focus()
     });

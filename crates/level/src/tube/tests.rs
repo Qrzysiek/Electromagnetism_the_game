@@ -1,4 +1,4 @@
-use super::sim::{correlation_time, decay_time, fourier_at, spread_ratio};
+use super::sim::{Fold, correlation_time, decay_time, fourier_at, spread_ratio};
 use super::*;
 
 /// The picture between two frames: a particle in both moves linearly, one absorbed
@@ -187,6 +187,7 @@ fn amplitude_and_phase() {
         max: 210.0,
         start: 0.0,
         end: 1.0,
+        period: 0.0,
     };
     assert!((goal.compared(-170.0) - 190.0).abs() < 1e-12);
     assert!((goal.compared(170.0) - 170.0).abs() < 1e-12);
@@ -250,6 +251,89 @@ fn decay_and_spread_measures() {
         spread_ratio(&pairs)
     );
     assert!(spread_ratio(&[(1.0, 4.0), (3.0, 4.0)]).abs() < 1e-12);
+}
+
+/// A folded goal (`PotentialGoal::period`, DEC-42). A square wave's steady response through
+/// a single pole, `±x₀ e^(−s/τ)` after each edge with `x₀ = J/(1 + e^(−P/2τ))` (its periodic
+/// state), sampled on steps that the period's bins hold exactly: the folded decay is τ to the
+/// linear interpolation's error (~1e-5 here). With a noise of a twentieth of the jump on
+/// every sample (white, from a fixed linear congruential sequence) over 50 kicks, τ to the
+/// bins' averaged noise, `e σ/(x₀ √N)` ≈ 2 % of it: within 6 %. The residual removes the
+/// periodic part: two potentials each a different periodic response plus a multiple of the
+/// same noise give the multiple's ratio to rounding (the bins' means absorb the same share of
+/// either noise).
+#[test]
+fn folded_decay_and_residual() {
+    let (period, tau, dt, jump) = (16.0, 2.5, 0.04, 10.0);
+    let x0 = jump / (1.0 + libm::exp(-period / (2.0 * tau)));
+    let response = |t: f64| {
+        let s = t.rem_euclid(period);
+        if s < period / 2.0 {
+            x0 * libm::exp(-s / tau)
+        } else {
+            -x0 * libm::exp(-(s - period / 2.0) / tau)
+        }
+    };
+    let mut seed: u64 = 12345;
+    let mut noise = move || {
+        // A uniform noise of unit variance from a 64-bit linear congruential sequence.
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        #[allow(clippy::cast_precision_loss)]
+        let u = (seed >> 11) as f64 / (1_u64 << 53) as f64;
+        (u - 0.5) * libm::sqrt(12.0)
+    };
+    let steps = 50 * 400;
+    let start = 32.0;
+    let fold = Fold::new(start, period, dt);
+    assert_eq!(fold.bins, 400);
+    let clean: Vec<(f64, f64)> = (0..steps)
+        .map(|k| {
+            let t = start + f64::from(k) * dt;
+            (t, response(t))
+        })
+        .collect();
+    let d = fold.decay(&clean);
+    assert!(
+        (d - tau).abs() < 1e-4,
+        "clean folded decay {d} against {tau}"
+    );
+    let noisy: Vec<(f64, f64)> = clean
+        .iter()
+        .map(|&(t, v)| (t, v + 0.05 * jump * noise()))
+        .collect();
+    let d = fold.decay(&noisy);
+    assert!(
+        (d / tau - 1.0).abs() < 0.06,
+        "noisy folded decay {d} against {tau}"
+    );
+    let shared: Vec<f64> = (0..steps).map(|_| noise()).collect();
+    let own: Vec<(f64, f64)> = clean
+        .iter()
+        .zip(&shared)
+        .map(|(&(t, v), n)| (t, v + 2.0 * n))
+        .collect();
+    let reference: Vec<(f64, f64)> = clean
+        .iter()
+        .zip(&shared)
+        .map(|(&(t, v), n)| (t, 0.3 * v - 1.0 + n))
+        .collect();
+    let pairs: Vec<(f64, f64)> = fold
+        .residual(&own)
+        .iter()
+        .zip(&fold.residual(&reference))
+        .map(|(a, b)| (a.1, b.1))
+        .collect();
+    let r = spread_ratio(&pairs);
+    assert!((r - 2.0).abs() < 1e-9, "residual spread ratio {r}");
+    // Unfolded, the periodic response swamps the noise's ratio.
+    let raw: Vec<(f64, f64)> = own
+        .iter()
+        .zip(&reference)
+        .map(|(a, b)| (a.1, b.1))
+        .collect();
+    assert!((spread_ratio(&raw) - 2.0).abs() > 0.1);
 }
 
 /// A noise's correlation time (`correlation_time`, DEC-42): an AR(1) sequence, `x_(k+1) =

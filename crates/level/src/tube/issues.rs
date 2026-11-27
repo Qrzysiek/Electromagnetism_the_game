@@ -420,10 +420,50 @@ impl Level {
                 ));
             }
         }
+        // The player's capacitors (DEC-44): a contact that a capacitor can charge (on an ideal
+        // source it would hold nothing: the source sets the potential), and positive
+        // capacitances for the slider, which is logarithmic.
+        for (k, c) in spec.circuits.iter().enumerate() {
+            let ideal = c.resistance == Some(0.0) && c.inductance == 0.0 && c.return_to.is_none();
+            if c.tunable_capacitance && ideal {
+                out.push(format!(
+                    "Tube: circuit {} takes the player's capacitor but is an ideal source, which \
+                     holds its electrode's potential whatever is connected to it: give it a \
+                     resistance, or leave it floating.",
+                    k + 1
+                ));
+            }
+        }
+        let caps = &self.limits.capacitances;
+        let takes = spec.circuits.iter().any(|c| c.tunable_capacitance);
+        if caps.iter().any(|c| !(c.is_finite() && *c > 0.0)) {
+            out.push("Tube: the player's capacitances must be positive.".into());
+        } else if takes && caps.is_empty() {
+            out.push(
+                "Tube: a circuit takes the player's capacitor: the level needs capacitances for \
+                 its slider."
+                    .into(),
+            );
+        } else if !takes && !caps.is_empty() {
+            out.push(
+                "Tube: the player's capacitances need a circuit that takes a capacitor.".into(),
+            );
+        }
         for (k, g) in spec.potential_goals.iter().enumerate() {
             if !(g.electrode < n && g.min < g.max && 0.0 <= g.start && g.start < g.end) {
                 out.push(format!(
                     "Tube: potential goal {} needs an electrode, min < max and 0 ≤ start < end.",
+                    k + 1
+                ));
+            }
+            // A fold (DEC-42): a noise measure's, over at least two periods of its window.
+            let folds = matches!(g.measure, Measure::SpreadRatio | Measure::Decay);
+            if !(g.period.is_finite() && g.period >= 0.0)
+                || (g.period > 0.0 && (!folds || g.end - g.start < 2.0 * g.period))
+            {
+                out.push(format!(
+                    "Tube: potential goal {} folds its window at a period: only a spread ratio \
+                     or a decay can, at a positive period its window holds at least twice.",
                     k + 1
                 ));
             }
@@ -499,9 +539,10 @@ impl Level {
                             | ElementKind::Supply
                             | ElementKind::Free
                             | ElementKind::Cut
+                            | ElementKind::Capacitor
                     )
                 }),
-                "placed elements other than plates, supplies, free charges and cuts",
+                "placed elements other than plates, supplies, free charges, cuts and capacitors",
             ),
         ];
         // Newtonian: every carrier (falling through the largest potential difference)

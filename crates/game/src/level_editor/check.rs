@@ -126,6 +126,8 @@ pub fn check_editable(level: &Level) -> Result<(), String> {
                     linked,
                     inductance,
                     return_to,
+                    // A checkbox (DEC-44).
+                    tunable_capacitance: _,
                 } = c;
                 *electrode < n
                     && linked.iter().all(|e| *e < n)
@@ -146,10 +148,12 @@ pub fn check_editable(level: &Level) -> Result<(), String> {
                     max,
                     start,
                     end,
+                    period,
                 } = g;
                 *electrode < n
                     && reference.is_none_or(|r| r < n)
                     && nonneg(*omega)
+                    && nonneg(*period)
                     && any(*min)
                     && any(*max)
                     && nonneg(*start)
@@ -369,10 +373,21 @@ pub fn check_editable(level: &Level) -> Result<(), String> {
             ElementKind::Charge | ElementKind::Magnet | ElementKind::Antenna => {}
             // Player-only kinds (the level's own electrodes are `electrodes`, its dynamic
             // particles `free_particles`).
-            ElementKind::Plate | ElementKind::Supply | ElementKind::Free | ElementKind::Cut
+            ElementKind::Plate
+            | ElementKind::Supply
+            | ElementKind::Free
+            | ElementKind::Cut
+            | ElementKind::Capacitor
                 if reference => {}
-            ElementKind::Plate | ElementKind::Supply | ElementKind::Free | ElementKind::Cut => {
-                return fail("plates, power supplies, free charges and cuts are player elements");
+            ElementKind::Plate
+            | ElementKind::Supply
+            | ElementKind::Free
+            | ElementKind::Cut
+            | ElementKind::Capacitor => {
+                return fail(
+                    "plates, power supplies, free charges, cuts and capacitors are player \
+                     elements",
+                );
             }
         }
         if !on_grid(node)
@@ -636,6 +651,7 @@ pub fn check_editable(level: &Level) -> Result<(), String> {
         coil_rates,
         solenoid_fields,
         supply_omegas,
+        capacitances,
         max_free,
         max_cuts,
         free_charges,
@@ -677,6 +693,7 @@ pub fn check_editable(level: &Level) -> Result<(), String> {
             .chain(antenna_amplitudes)
             .chain(antenna_omegas)
             .chain(supply_omegas)
+            .chain(capacitances)
             .all(|v| *v > 0.0 && v.is_finite())
     {
         return fail("limits outside the editor's range");

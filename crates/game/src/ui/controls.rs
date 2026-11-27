@@ -314,6 +314,64 @@ pub(super) fn supplies(ui: &mut egui::Ui, game: &mut Game, level: &level::Level)
     }
 }
 
+/// The player's capacitors (DEC-44): on each contact whose circuit takes one, none or one of
+/// a capacitance on a logarithmic slider over the level's range. Switched on, it starts at
+/// the slider's lower end (no level solves there: the slider rule).
+pub(super) fn capacitors(ui: &mut egui::Ui, game: &mut Game, level: &level::Level) {
+    let targets = level.capacitor_targets();
+    let Some((lo, hi)) = level.capacitor_range() else {
+        return;
+    };
+    if targets.is_empty() {
+        return;
+    }
+    ui.label(egui::RichText::new("Capacitors").strong())
+        .on_hover_text(
+            "A capacitor from a contact to ground, in parallel with the contact's own \
+         capacitance (the green symbol on it). More capacitance holds more charge for the \
+         same potential: the contact's thermal noise shrinks as √(kT/C) and slows, its \
+         relaxation time growing as R C.",
+        );
+    for (centre, i) in targets {
+        let current = game.editor.capacitor(centre);
+        let row = ui.horizontal_wrapped(|ui| {
+            // The electrode's function on hover: in the row it would overflow the panel.
+            let named = ui.label(format!("Electrode {} C:", i + 1));
+            if !level.electrodes[i].label.is_empty() {
+                named.on_hover_text(level.electrode_name(i));
+            }
+            let mut on = current.is_some();
+            ui.checkbox(&mut on, "on").on_hover_text(
+                "Off: no capacitor, the contact's own capacitance alone. On: a capacitor to \
+                 ground beside it",
+            );
+            let mut c = current.unwrap_or(lo).clamp(lo, hi);
+            let r = ui
+                .add_enabled(
+                    on,
+                    egui::Slider::new(&mut c, lo..=hi)
+                        .logarithmic(true)
+                        .custom_formatter(|v, _| fmt_si(v))
+                        .custom_parser(parse_si),
+                )
+                .on_hover_text(format!(
+                    "Its capacitance C (per unit length along z, as the contact's own), {} to \
+                     {} on a logarithmic scale; switch it on to set it",
+                    fmt_si(lo),
+                    fmt_si(hi)
+                ));
+            game.text_focus |= r.has_focus();
+            game.editor.set_capacitor(centre, on.then_some(c));
+        });
+        if ui.rect_contains_pointer(row.response.rect) {
+            let [r, g, b] = crate::draw::CAPACITOR_COLOUR
+                .to_srgba()
+                .to_u8_array_no_alpha();
+            game.focus_electrode(i, [r, g, b], 0.15);
+        }
+    }
+}
+
 /// Hardcore sliders: the element under the cursor if there is one (edited live), else
 /// the values of new elements.
 pub(super) fn hardcore_controls(ui: &mut egui::Ui, game: &mut Game, level: &level::Level) {
@@ -348,8 +406,9 @@ pub(super) fn hardcore_controls(ui: &mut egui::Ui, game: &mut Game, level: &leve
         ElementKind::Antenna => "|p₀|",
         ElementKind::Plate | ElementKind::Supply => "V",
         ElementKind::Free => "q",
-        // A cut has no value (its orientation is the palette's).
-        ElementKind::Cut => return,
+        // A cut has no value (its orientation is the palette's); a capacitor is set on its
+        // own slider (`capacitors`).
+        ElementKind::Cut | ElementKind::Capacitor => return,
     };
     let signed = crate::editor::is_signed(e.kind);
     if signed {

@@ -76,6 +76,7 @@ pub struct EditTexts {
     pub coil_rates: String,
     pub solenoid_fields: String,
     pub supply_omegas: String,
+    pub capacitances: String,
     pub free_charges: String,
     pub free_speeds: String,
 }

@@ -1879,3 +1879,32 @@ REALITY["self_inductance"] = R(
     METAL_SCATTERING, METAL_Z,
     electrodes=[IDLE_ELECTRODE],
     metals=["ring (a shorted turn)"])
+
+REALITY["thermal_noise"] = R(
+    "Thermal noise on a capacitor: kT/C, a camera pixel's reset noise",
+    kept("⟨V²⟩ = kT/C, whatever the resistance",
+         "The carriers' thermal motion moves charge on and off a floating contact at random; "
+         "equipartition gives its potential a variance kT/C. A larger capacitor holds it "
+         "stiller; a larger resistance only slows its wandering. The kT/C of a 1 pF "
+         "capacitor at room temperature is 64 µV, the reset noise of a camera's pixel."),
+    kept("Fluctuation and dissipation are one",
+         "The same thermal motion that makes the noise is the friction that makes a kick "
+         "relax: the noise forgets itself at the pace RC at which a kicked contact decays."),
+    simpler("The noise of lines of charge",
+            "In this z-invariant world each carrier is a line of charge moving as one and kT "
+            "is a macroparticle's, so the noise is far larger than a real conductor's and "
+            "halves with the verification's finer macroparticles; the ratio of two contacts' "
+            "spreads, √(C_A/C_B), and the pace RC are the same at any resolution, which is "
+            "why the goals measure those."),
+    simpler("Thermal-wall contacts",
+            "The contacts give off carriers as a thermal wall in equilibrium with their "
+            "electrode, which brings Sharvin's contact resistance kT/(q j₀ w) with it (the "
+            "other metal levels' contacts avoid it and are slightly out of equilibrium)."),
+    simpler("A test signal through a coupling capacitance",
+            "The kicker above contact B swings as a square wave; B's decay is read from its "
+            "mean response over the kicks, and its spread from what is left: the noise."),
+    METAL_CLASSICAL,
+    electrodes=["strip A's grounded end", "contact A (floating: the reference)",
+                "strip B's grounded end", "contact B (floating: takes your capacitor)",
+                "kicker (a square wave through its coupling capacitance)"],
+    metals=["strip A (the reference)", "strip B (short and wide: a magnetoresistor)"])

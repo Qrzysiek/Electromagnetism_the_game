@@ -4,6 +4,8 @@ import math
 from designs.common import (
     METAL,
     METAL_STEP,
+    capacitor,
+    capacitor_slider,
     contact,
     current_goal,
     cut,
@@ -1473,3 +1475,58 @@ def laminations():
                   metals=[metal((2, 4), (22, 16), [], seed=122,
                                 **dict(METAL, carriers_per_area=30.0))]),
         reference=[cut(2, 8, 22, 8), cut(2, 12, 22, 12), cut(12, 4, 12, 16)])
+
+
+
+def thermal_noise():
+    # Designed 2026-11-26 (prototypes/noise/DESIGN.md: the measurements; DEC-44, DEC-42's
+    # fold). Two strips with thermal-wall contacts (DEC-43), each grounded at its left end, a
+    # floating contact at its right end: A (4 x 4) the reference, B (4 x 8, short along the
+    # current and wide: a geometric magnetoresistor) with the player's capacitor on its
+    # contact and a kicker 2 above it swinging +-40 as a square wave of period 16. Both
+    # goals are folded at the kicker's period over t = 60-420 (the first ~60-100 are a
+    # warm-up): B's spread over A's with the kicks' mean response removed, and the decay of
+    # that mean response (1 % between seeds, where one kick's scattered 16 %). The metal at
+    # density 4 (step 0.028, omega_p dt 0.2) halves R against the levels' metal: the ratio's
+    # statistical error is about sqrt(tau_B/T) of itself, so B's pace must stay short.
+    # Measured (preview, capacitor 1): the ratio 0.545, 0.509, 0.572, 0.476, 0.535 and the
+    # decay 1.09, 1.53, 2.62, 3.88, 5.02 at B = 0, 4, 8, 12, 16: the field does no work and
+    # leaves the size as it was (Bohr-van Leeuwen), and slows the pace 4.6-fold. Decay
+    # 0.44, 1.09, 3.17 at capacitors 0, 1, 3 (B = 0). The player's cuts were the first
+    # resistance control and failed: a slit is a capacitor at these frequencies (its faces a
+    # screening length apart), a partial cut's neck a resistance that changes with each
+    # realization (seeds: 2.57, 1.92, 1.61, 1.71 at one setting).
+    noise = dict(METAL, density=4.0, carriers_per_area=12.5)
+    kicker = {"kind": "pulse", "low": -40.0, "high": 40.0, "delay": 0.0, "rise": 0.1,
+              "width": 7.9, "fall": 0.1, "period": 16.0}
+    return level(
+        "Thermal noise",
+        "Two strips of metal, each grounded at its left end, end in contacts that nothing "
+        "holds: the carriers' thermal motion moves charge on and off them, and their "
+        "potentials wander. Equipartition fixes how far: $\\langle V^2 \\rangle = kT/C$, "
+        "whatever feeds the contact. Contact A is the reference. Contact B takes your "
+        "capacitor (in parallel with its own capacitance, the green symbol), and the kicker "
+        "above it swings up and down, kicking B's potential, which relaxes through its strip "
+        "in a time $RC$. The strip under B is short and wide, so your solenoid's field "
+        "raises its resistance (magnetoresistance). Make B's noise between 0.4 and 0.8 of "
+        "A's (its spread, the kicks' mean response removed) and its relaxation after a kick "
+        "between 2.55 and 4 (the time to 1/e, averaged over the kicks), over $t = 60$ to "
+        "420.",
+        grid=(14, 23), c=None, t_max=420.0,
+        electrodes=[contact(3, 4, 4), contact(9, 4, 4), contact(3, 13, 8), contact(9, 13, 8),
+                    plate(9, 20, 2.0, thickness=1.0)],
+        capacitances=capacitor_slider(0.03, 3.0, 0.1, 0.3, 0.75, 1.0),
+        solenoid_fields=slider(16.0, 4.0, 8.0, 11.0, 12.0),
+        tube=tube(0, None, 0, 0, 0, 0, step=0.028, solenoid=(13, 22),
+                  circuits=[tube_circuit(1, dc(0.0)),
+                            tube_circuit(3, dc(0.0), tunable_capacitance=True),
+                            tube_circuit(4, kicker, resistance=0.0)],
+                  potentials=[potential_goal(3, "spread_ratio", 0.4, 0.8, 60.0, 420.0,
+                                             reference=1, period=16.0),
+                              potential_goal(3, "decay", 2.55, 4.0, 60.0, 420.0,
+                                             period=16.0)],
+                  metals=[metal((4, 2), (8, 6), [0, 1], seed=11, thermal_contacts=True,
+                                **noise),
+                          metal((4, 9), (8, 17), [2, 3], seed=12, thermal_contacts=True,
+                                **noise)]),
+        reference=[capacitor(9, 13, 0.75), supply(13, 22, 11.0)])

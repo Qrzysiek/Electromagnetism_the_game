@@ -117,7 +117,8 @@ fn shipped_setups_are_computable() {
 /// each level's whole solving interval, which the level designs keep clear of them).
 /// Frequencies (the owner, 2026-11-02): a supply's frequency slider is logarithmic over a
 /// positive range, and no reference frequency lies within 5 % of its logarithmic length
-/// from either end or its middle (`guessable_omega`; `generator window --omega`).
+/// from either end or its middle (`guessable_omega`; `generator window --omega`). A player's
+/// capacitor (DEC-44) likewise (`guessable_capacitance`; `generator window`).
 #[test]
 fn slider_ranges_hide_the_answer() {
     use level::ElementKind;
@@ -184,6 +185,26 @@ fn slider_ranges_hide_the_answer() {
                 assert!(
                     (at - p).abs() >= 0.05,
                     "{name}: frequency {w} near {p} of the slider [{lo}, {hi}] (log scale)"
+                );
+            }
+        }
+        // A capacitor against its logarithmic slider (DEC-44): the same rule as a frequency's
+        // (switched on, it starts at the lower end).
+        for e in level
+            .reference_solution
+            .iter()
+            .filter(|e| e.kind == ElementKind::Capacitor)
+        {
+            let Some((lo, hi)) = level.capacitor_range() else {
+                continue;
+            };
+            assert!(lo > 0.0 && lo < hi, "{name}: capacitor slider [{lo}, {hi}]");
+            let at = level::log_slider_position(lo, hi, e.value);
+            for p in [0.0, 0.5, 1.0] {
+                assert!(
+                    (at - p).abs() >= 0.05,
+                    "{name}: capacitance {} near {p} of the slider [{lo}, {hi}] (log scale)",
+                    e.value
                 );
             }
         }

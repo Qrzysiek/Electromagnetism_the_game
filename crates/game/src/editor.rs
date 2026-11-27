@@ -86,6 +86,8 @@ pub fn magnitudes(level: &Level, kind: ElementKind) -> &[f64] {
         ElementKind::Free => &level.limits.free_charges,
         // A cut has no value.
         ElementKind::Cut => &[],
+        // A capacitor's slider is its own (`ui::controls::capacitors`, DEC-44).
+        ElementKind::Capacitor => &level.limits.capacitances,
     }
 }
 
@@ -101,6 +103,7 @@ pub fn max_of(level: &Level, kind: ElementKind) -> u32 {
         }
         ElementKind::Free => level.limits.max_free,
         ElementKind::Cut => level.limits.max_cuts,
+        ElementKind::Capacitor => u32::try_from(level.capacitor_targets().len()).unwrap_or(0),
     }
 }
 
@@ -918,6 +921,36 @@ impl Editor {
         let _ = self.try_placement(trial);
     }
 
+    /// Capacitance of the player's capacitor on the contact centred at `centre` (DEC-44;
+    /// `None`: none connected).
+    pub fn capacitor(&self, centre: Node) -> Option<f64> {
+        self.placement
+            .iter()
+            .find(|e| e.kind == ElementKind::Capacitor && e.node == centre)
+            .map(|e| e.value)
+    }
+
+    /// Connects (at a capacitance), changes or disconnects the player's capacitor on the
+    /// contact centred at `centre`; kept if allowed.
+    pub fn set_capacitor(&mut self, centre: Node, value: Option<f64>) {
+        if self.capacitor(centre).map(f64::to_bits) == value.map(f64::to_bits) {
+            return;
+        }
+        let mut trial = self.placement.clone();
+        let at = trial
+            .iter()
+            .position(|e| e.kind == ElementKind::Capacitor && e.node == centre);
+        match (at, value) {
+            (Some(i), Some(c)) => trial[i].value = c,
+            (Some(i), None) => {
+                trial.remove(i);
+            }
+            (None, Some(c)) => trial.push(Element::capacitor(centre, c)),
+            (None, None) => {}
+        }
+        let _ = self.try_placement(trial);
+    }
+
     pub fn clear(&mut self) {
         self.grabbed = None;
         if !self.placement.is_empty() {
@@ -1258,6 +1291,9 @@ pub fn describe(e: &PlacementError) -> String {
         PlacementError::SpeedNotAllowed(_) => "The level does not offer that speed.".into(),
         PlacementError::NoTunableElectrode(_) => {
             "Power supplies belong to the level's tunable electrodes.".into()
+        }
+        PlacementError::NoCapacitorContact(_) => {
+            "Capacitors go on the contacts whose circuit takes one (DEC-44).".into()
         }
         PlacementError::OutsideGrid(_) => "Outside the grid.".into(),
         PlacementError::OutsideRegion(_) => "Elements can only go in the marked region.".into(),

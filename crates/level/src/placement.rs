@@ -26,6 +26,7 @@ impl Level {
             return Err(PlacementError::TooManyCuts);
         }
         self.check_supplies(player)?;
+        self.check_capacitors(player)?;
         self.check_cuts(player)?;
         // Plates first: point elements are checked against every electrode.
         let boxes = self.check_plates(player)?;
@@ -35,7 +36,10 @@ impl Level {
         for e in player {
             if matches!(
                 e.kind,
-                ElementKind::Plate | ElementKind::Supply | ElementKind::Cut
+                ElementKind::Plate
+                    | ElementKind::Supply
+                    | ElementKind::Cut
+                    | ElementKind::Capacitor
             ) {
                 continue;
             }
@@ -146,7 +150,10 @@ impl Level {
                         return Err(PlacementError::AngleNotAllowed(e.angle_deg));
                     }
                 }
-                ElementKind::Plate | ElementKind::Supply | ElementKind::Cut => {
+                ElementKind::Plate
+                | ElementKind::Supply
+                | ElementKind::Cut
+                | ElementKind::Capacitor => {
                     unreachable!("checked above")
                 }
             }
@@ -186,6 +193,55 @@ impl Level {
             }
         }
         Ok(())
+    }
+
+    /// Capacitors (DEC-44): each on the centre of a different electrode whose circuit takes
+    /// one, its capacitance on the slider (`capacitor_range`, ends included).
+    pub(super) fn check_capacitors(&self, player: &[Element]) -> Result<(), PlacementError> {
+        let targets = self.capacitor_targets();
+        let range = self.capacitor_range();
+        let mut placed: Vec<Node> = Vec::new();
+        for e in player.iter().filter(|e| e.kind == ElementKind::Capacitor) {
+            if !targets.iter().any(|(c, _)| *c == e.node) {
+                return Err(PlacementError::NoCapacitorContact(e.node));
+            }
+            if placed.contains(&e.node) {
+                return Err(PlacementError::Occupied(e.node));
+            }
+            placed.push(e.node);
+            let allowed =
+                range.is_some_and(|(lo, hi)| e.value.is_finite() && (lo..=hi).contains(&e.value));
+            if !allowed {
+                return Err(PlacementError::MagnitudeNotAllowed(e.value));
+            }
+        }
+        Ok(())
+    }
+
+    /// The contacts the player may connect a capacitor to (DEC-44): each electrode whose
+    /// tube circuit takes one (`tube::TubeCircuit::tunable_capacitance`), at its centre, with
+    /// its index among the level's electrodes.
+    pub fn capacitor_targets(&self) -> Vec<(Node, usize)> {
+        self.tube.as_ref().map_or_else(Vec::new, |t| {
+            t.circuits
+                .iter()
+                .filter(|c| c.tunable_capacitance && c.electrode < self.electrodes.len())
+                .map(|c| (self.electrodes[c.electrode].center, c.electrode))
+                .collect()
+        })
+    }
+
+    /// The range of the capacitors' logarithmic slider (`limits.capacitances`).
+    pub fn capacitor_range(&self) -> Option<(f64, f64)> {
+        value_range(&self.limits.capacitances)
+    }
+
+    /// The player's capacitor on the electrode `i`, if placed (on its centre).
+    pub fn capacitor_on<'a>(&self, i: usize, player: &'a [Element]) -> Option<&'a Element> {
+        let centre = self.electrodes.get(i)?.center;
+        player
+            .iter()
+            .find(|e| e.kind == ElementKind::Capacitor && e.node == centre)
     }
 
     /// The source a supply's target is driven by, whose level (and frequency) the supply

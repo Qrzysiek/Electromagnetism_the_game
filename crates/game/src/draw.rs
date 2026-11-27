@@ -181,7 +181,9 @@ fn draw_element(
             seg(gizmos, tip, tip + Vec2::from_angle(-0.6).rotate(back), ink);
         }
         // Drawn with the electrodes.
-        ElementKind::Plate | ElementKind::Supply | ElementKind::Cut => return,
+        ElementKind::Plate | ElementKind::Supply | ElementKind::Cut | ElementKind::Capacitor => {
+            return;
+        }
         // Drawn with their velocity arrows (`draw_free`).
         ElementKind::Free => return,
     }
@@ -452,6 +454,46 @@ fn draw_dielectric_sphere(gizmos: &mut Gizmos, c: Vec2, radius: f64) {
     gizmos.circle_2d(c, r, teal).resolution(96);
 }
 
+/// The player's capacitor, on a contact that takes one (DEC-44; the legend's swatch).
+pub const CAPACITOR_COLOUR: Color = Color::srgb(0.55, 1.0, 0.6);
+
+/// A capacitor to ground drawn on a contact's centre `c`: two plates with their leads, the
+/// lower one ending in a ground mark; faint while none is connected.
+fn draw_capacitor(gizmos: &mut Gizmos, c: Vec2, on: bool) {
+    let colour = if on {
+        CAPACITOR_COLOUR
+    } else {
+        CAPACITOR_COLOUR.with_alpha(0.35)
+    };
+    let (half, gap, lead) = (0.45_f32, 0.12_f32, 0.38_f32);
+    // Connected: the plates drawn twice, a little thicker.
+    let plates: &[f32] = if on { &[0.0, 0.03] } else { &[0.0] };
+    for &d in plates {
+        for s in [1.0_f32, -1.0] {
+            let y = c.y + s * (gap + d);
+            seg(
+                gizmos,
+                Vec2::new(c.x - half, y),
+                Vec2::new(c.x + half, y),
+                colour,
+            );
+        }
+    }
+    seg(
+        gizmos,
+        c + Vec2::Y * gap,
+        c + Vec2::Y * (gap + lead),
+        colour,
+    );
+    let foot = c - Vec2::Y * (gap + lead);
+    seg(gizmos, c - Vec2::Y * gap, foot, colour);
+    for (k, w) in [0.3_f32, 0.2, 0.1].into_iter().enumerate() {
+        #[allow(clippy::cast_precision_loss)]
+        let y = foot.y - 0.07 * k as f32;
+        seg(gizmos, Vec2::new(c.x - w, y), Vec2::new(c.x + w, y), colour);
+    }
+}
+
 fn draw_coil(gizmos: &mut Gizmos, grid: Grid, coil: &Coil) {
     let copper = Color::srgb(0.95, 0.6, 0.3);
     let arrow = |gizmos: &mut Gizmos, at: Vec2, dir: Vec2| {
@@ -703,6 +745,13 @@ pub fn draw(
         }
     }
 
+    // The contacts that take the player's capacitor (DEC-44): a capacitor to ground on each,
+    // faint until one is connected (the panel's slider), then bright.
+    for (centre, i) in level.capacitor_targets() {
+        let on = level.capacitor_on(i, &game.editor.placement).is_some();
+        draw_capacitor(&mut gizmos, to_vec2(grid.position(centre)), on);
+    }
+
     // A tube level's solenoid: its terminal (a yellow coil symbol: click it to switch its
     // supply), and, while it is on, the field's direction around the board: dots (out of
     // the board) in orange, crosses (into it) in teal, as the magnetic map colours them.
@@ -942,7 +991,10 @@ pub fn draw(
                 ElementKind::Charge => (charge_radius, q_scale),
                 ElementKind::Magnet => (magnet_radius, m_scale),
                 ElementKind::Antenna => (antenna_radius, a_scale),
-                ElementKind::Plate | ElementKind::Supply | ElementKind::Cut => continue,
+                ElementKind::Plate
+                | ElementKind::Supply
+                | ElementKind::Cut
+                | ElementKind::Capacitor => continue,
                 ElementKind::Free => {
                     let t = crate::editor::arrow_tip(level, e, game.arrow_measure);
                     let h = crate::editor::arrow_handle(level, e, game.arrow_measure);
@@ -1039,6 +1091,7 @@ pub fn draw(
         (ElementKind::Plate | ElementKind::Supply, _) => Color::srgb(0.9, 0.9, 0.7),
         (ElementKind::Free, _) => Color::srgb(1.0, 0.95, 0.6),
         (ElementKind::Cut, _) => Color::srgb(0.95, 0.95, 1.0),
+        (ElementKind::Capacitor, _) => CAPACITOR_COLOUR,
     };
     gizmos.rect_2d(cur, Vec2::splat(charge_radius * 2.8), cursor_color);
     // The player's cuts through the metals: each a slit across its metal, its node a handle.

@@ -417,6 +417,17 @@
           ]
         }
       ]
+    },
+    {
+      "name": "Heat and noise",
+      "tiers": [
+        {
+          "name": "Introduction",
+          "levels": [
+            "thermal_noise"
+          ]
+        }
+      ]
     }
   ]
 }

@@ -12,7 +12,9 @@ import json
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+ROOT = HERE  # the checkout: the nearest folder up holding `levels/` (written in a scratch folder)
+while not os.path.isdir(os.path.join(ROOT, "levels")):
+    ROOT = os.path.dirname(ROOT)
 
 
 def build(length=4, width=4, cap=0.0, kick=40.0, at=400.0, end=420.0, cpa=25.0, sub=1, seed=1,

@@ -1478,6 +1478,8 @@ struct Floating {
     carriers: usize,
     dt: f64,
     conjugate: bool,
+    /// A uniform field along z (Bohr–van Leeuwen: equilibrium does not see it).
+    b_z: f64,
 }
 
 impl Floating {
@@ -1492,6 +1494,7 @@ impl Floating {
             carriers,
             dt: 0.02,
             conjugate: false,
+            b_z: 0.0,
         }
     }
 
@@ -1565,6 +1568,7 @@ impl Floating {
             )),
             circuits: vec![ground, node],
             lattices: vec![lattice],
+            b_z: self.b_z,
             ..Tube::new(electrodes, 0.05, self.dt)
         }
     }
@@ -1634,7 +1638,10 @@ fn one_over_e(curve: &[f64], dt: f64) -> f64 {
 /// exactly, with a macroparticle's kT (D7's), whatever feeds the node. With thermal-wall
 /// contacts: the strip 2 and 4 long (`c_l` 0; the resistance 3.5 and about 6), and 2 long
 /// with `c_l` = 2 (the node five times its own capacitance, the time constant five times
-/// longer, run twice as long); sampled every step over t = 10 on. Required within 5 % of 1
+/// longer, run twice as long), and 2 long in a field B = 4 (ω_c τ = 2: Bohr–van Leeuwen, a
+/// magnetic field does no work and leaves the equilibrium as it was, so the size is the
+/// same; the thermal-noise level rests on it, DEC-45); sampled every step over t = 10 on.
+/// Required within 5 % of 1
 /// each (as D7; the statistics, from the seeds' scatter, 1.4–2.4 %, and a variance about each
 /// run's own mean reads low by about `2τ/T`, ~1 % for the lumped capacitance's τ): the size
 /// does not depend on the resistance. D7's refill contacts give 1.18 (4 long) and 1.43 (2 long), their
@@ -1643,12 +1650,16 @@ fn one_over_e(curve: &[f64], dt: f64) -> f64 {
 #[ignore = "a measurement (about 9 minutes in release): run with --ignored (PHYSICS.md §2.11)"]
 fn d13_equipartition_on_a_floating_contact() {
     let started = std::time::Instant::now();
-    for (tag, l, c_l, seeds, t1) in [
-        ("l2", 2.0, 0.0, 16_u64, 510.0),
-        ("l4", 4.0, 0.0, 16, 510.0),
-        ("cl2", 2.0, 2.0, 32, 1010.0),
+    for (tag, l, c_l, seeds, t1, b_z) in [
+        ("l2", 2.0, 0.0, 16_u64, 510.0, 0.0),
+        ("l4", 4.0, 0.0, 16, 510.0, 0.0),
+        ("cl2", 2.0, 2.0, 32, 1010.0, 0.0),
+        ("b4", 2.0, 0.0, 16, 510.0, 4.0),
     ] {
-        let config = Floating::strip(l, c_l);
+        let config = Floating {
+            b_z,
+            ..Floating::strip(l, c_l)
+        };
         let runs: Vec<f64> = (0..seeds)
             .into_par_iter()
             .map(|k| {
@@ -1664,8 +1675,8 @@ fn d13_equipartition_on_a_floating_contact() {
             .collect();
         let (mean, error) = mean_and_error(&runs);
         println!(
-            "D13 {tag} (length {l}, c_l {c_l}): <V²> C/kT {mean:.4} ± {error:.4} over {seeds} \
-             seeds; {:.0} s so far",
+            "D13 {tag} (length {l}, c_l {c_l}, B {b_z}): <V²> C/kT {mean:.4} ± {error:.4} over \
+             {seeds} seeds; {:.0} s so far",
             started.elapsed().as_secs_f64()
         );
         common::measured(&format!("D13.{tag}"), mean, 3);

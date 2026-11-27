@@ -459,7 +459,9 @@ fn element(level: &Level, e: &Element, mine: bool) -> Inspection {
                 fmt_num(e.angle_deg),
                 fmt_num(e.speed.unwrap_or(0.0))
             )),
-        ElementKind::Plate | ElementKind::Supply | ElementKind::Cut => Inspection::new("Element"),
+        ElementKind::Plate | ElementKind::Supply | ElementKind::Cut | ElementKind::Capacitor => {
+            Inspection::new("Element")
+        }
     }
 }
 
@@ -633,6 +635,13 @@ fn electrode(level: &Level, placement: &[Element], k: usize) -> Inspection {
             }
             if c.capacitance > 0.0 {
                 parts.push(format!("C = {} to ground", fmt_num(c.capacitance)));
+            }
+            // The player's capacitor beside it (DEC-44).
+            if c.tunable_capacitance && c.electrode == k {
+                parts.push(match level.capacitor_on(k, placement) {
+                    Some(e) => format!("your capacitor C = {} to ground", fmt_num(e.value)),
+                    None => "takes your capacitor: none connected".to_string(),
+                });
             }
             if let Some(r) = c.return_to {
                 parts.push(format!("returns to electrode {}", r + 1));

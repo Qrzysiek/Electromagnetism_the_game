@@ -431,7 +431,9 @@ impl Level {
     }
 
     /// The physics circuits of a placement: each tube circuit with its source set by the
-    /// player's supply on its electrode, if tunable and placed.
+    /// player's supply on its electrode, if tunable and placed, and the player's capacitor
+    /// on it, if it takes one and one is placed, in parallel with its own capacitance
+    /// (DEC-44; none placed: the circuit's own, bit for bit).
     pub fn tube_circuits(&self, player: &[Element]) -> Vec<physics::tube::Circuit> {
         let Some(spec) = &self.tube else {
             return Vec::new();
@@ -444,11 +446,14 @@ impl Level {
                     e.kind == ElementKind::Supply && electrode.tunable && e.node == electrode.center
                 });
                 let source = c.source_with(supply);
+                let capacitor = self
+                    .capacitor_on(c.electrode, player)
+                    .filter(|_| c.tunable_capacitance);
                 let primary = physics::tube::Circuit {
                     electrode: c.electrode,
                     source: source.waveform(),
                     resistance: c.resistance.unwrap_or(f64::INFINITY),
-                    capacitance: c.capacitance,
+                    capacitance: capacitor.map_or(c.capacitance, |e| c.capacitance + e.value),
                     inductance: c.inductance,
                     to: c.return_to,
                 };

@@ -1,0 +1,301 @@
+{
+  "format_version": 2,
+  "engine_version": "0.1.0",
+  "name": "Thermal noise",
+  "description": "Two strips of metal, each grounded at its left end, end in contacts that nothing holds: the carriers' thermal motion moves charge on and off them, and their potentials wander. Equipartition fixes how far: $\\langle V^2 \\rangle = kT/C$, whatever feeds the contact. Contact A is the reference. Contact B takes your capacitor (in parallel with its own capacitance, the green symbol), and the kicker above it swings up and down, kicking B's potential, which relaxes through its strip in a time $RC$. The strip under B is short and wide, so your solenoid's field raises its resistance (magnetoresistance). Make B's noise between 0.4 and 0.8 of A's (its spread, the kicks' mean response removed) and its relaxation after a kick between 2.55 and 4 (the time to 1/e, averaged over the kicks), over $t = 60$ to 420.",
+  "reality": {
+    "represents": "Thermal noise on a capacitor: kT/C, a camera pixel's reset noise",
+    "remarks": [
+      {
+        "kind": "kept",
+        "line": "⟨V²⟩ = kT/C, whatever the resistance",
+        "detail": "The carriers' thermal motion moves charge on and off a floating contact at random; equipartition gives its potential a variance kT/C. A larger capacitor holds it stiller; a larger resistance only slows its wandering. The kT/C of a 1 pF capacitor at room temperature is 64 µV, the reset noise of a camera's pixel."
+      },
+      {
+        "kind": "kept",
+        "line": "Fluctuation and dissipation are one",
+        "detail": "The same thermal motion that makes the noise is the friction that makes a kick relax: the noise forgets itself at the pace RC at which a kicked contact decays."
+      },
+      {
+        "kind": "simplified",
+        "line": "The noise of lines of charge",
+        "detail": "In this z-invariant world each carrier is a line of charge moving as one and kT is a macroparticle's, so the noise is far larger than a real conductor's and halves with the verification's finer macroparticles; the ratio of two contacts' spreads, √(C_A/C_B), and the pace RC are the same at any resolution, which is why the goals measure those."
+      },
+      {
+        "kind": "simplified",
+        "line": "Thermal-wall contacts",
+        "detail": "The contacts give off carriers as a thermal wall in equilibrium with their electrode, which brings Sharvin's contact resistance kT/(q j₀ w) with it (the other metal levels' contacts avoid it and are slightly out of equilibrium)."
+      },
+      {
+        "kind": "simplified",
+        "line": "A test signal through a coupling capacitance",
+        "detail": "The kicker above contact B swings as a square wave; B's decay is read from its mean response over the kicks, and its spread from what is left: the noise."
+      },
+      {
+        "kind": "simplified",
+        "line": "A classical metal, a semiconductor by its ratios",
+        "detail": "The carriers are classical particles at the lattice's temperature bouncing off fixed ion cores (the Drude model). A real metal's electrons are a degenerate quantum gas whose own ratios (plasma oscillations per collision, screening per free path) the model cannot afford; its carriers have a lightly doped semiconductor's ratios (the Scales section names which), which conducts by the same laws."
+      }
+    ]
+  },
+  "grid": {
+    "nx": 14,
+    "ny": 23,
+    "nz": 0,
+    "subdivision": 1
+  },
+  "physics": {
+    "c": null,
+    "charge_radius": 0.3,
+    "magnet_radius": 0.3,
+    "wire_radius": 0.1,
+    "antenna_radius": 0.3,
+    "t_max": 420.0,
+    "tolerances": {
+      "preview": 1e-10,
+      "verify": 1e-12
+    }
+  },
+  "shots": [],
+  "elements": [],
+  "coils": [],
+  "limits": {
+    "max_charges": 0,
+    "magnitudes": [],
+    "allow_positive": true,
+    "allow_negative": true,
+    "max_magnets": 0,
+    "magnet_strengths": [],
+    "solenoid_fields": [
+      -16.0,
+      4.0,
+      8.0,
+      11.0,
+      12.0,
+      16.0
+    ],
+    "capacitances": [
+      0.03,
+      0.1,
+      0.3,
+      0.75,
+      1.0,
+      3.0
+    ]
+  },
+  "reference_solution": [
+    {
+      "node": [
+        9,
+        13,
+        0
+      ],
+      "kind": "capacitor",
+      "value": 0.75
+    },
+    {
+      "node": [
+        13,
+        22,
+        0
+      ],
+      "kind": "supply",
+      "value": 11.0
+    }
+  ],
+  "electrodes": [
+    {
+      "center": [
+        3,
+        4,
+        0
+      ],
+      "length": 4,
+      "thickness": 2.0,
+      "height": 4.0,
+      "angle_deg": 90.0,
+      "bias": {
+        "kind": "grounded"
+      },
+      "label": "strip A's grounded end"
+    },
+    {
+      "center": [
+        9,
+        4,
+        0
+      ],
+      "length": 4,
+      "thickness": 2.0,
+      "height": 4.0,
+      "angle_deg": 90.0,
+      "bias": {
+        "kind": "grounded"
+      },
+      "label": "contact A (floating: the reference)"
+    },
+    {
+      "center": [
+        3,
+        13,
+        0
+      ],
+      "length": 8,
+      "thickness": 2.0,
+      "height": 4.0,
+      "angle_deg": 90.0,
+      "bias": {
+        "kind": "grounded"
+      },
+      "label": "strip B's grounded end"
+    },
+    {
+      "center": [
+        9,
+        13,
+        0
+      ],
+      "length": 8,
+      "thickness": 2.0,
+      "height": 4.0,
+      "angle_deg": 90.0,
+      "bias": {
+        "kind": "grounded"
+      },
+      "label": "contact B (floating: takes your capacitor)"
+    },
+    {
+      "center": [
+        9,
+        20,
+        0
+      ],
+      "length": 2.0,
+      "thickness": 1.0,
+      "height": 4.0,
+      "angle_deg": 0.0,
+      "bias": {
+        "kind": "grounded"
+      },
+      "label": "kicker (a square wave through its coupling capacitance)"
+    }
+  ],
+  "tube": {
+    "cathode": 0,
+    "charge_per_mass": -1.0,
+    "step": 0.028,
+    "circuits": [
+      {
+        "electrode": 1,
+        "source": {
+          "kind": "dc",
+          "value": 0.0
+        }
+      },
+      {
+        "electrode": 3,
+        "source": {
+          "kind": "dc",
+          "value": 0.0
+        },
+        "tunable_capacitance": true
+      },
+      {
+        "electrode": 4,
+        "source": {
+          "kind": "pulse",
+          "low": -40.0,
+          "high": 40.0,
+          "delay": 0.0,
+          "rise": 0.1,
+          "width": 7.9,
+          "fall": 0.1,
+          "period": 16.0
+        },
+        "resistance": 0.0
+      }
+    ],
+    "potential_goals": [
+      {
+        "electrode": 3,
+        "measure": "spread_ratio",
+        "min": 0.4,
+        "max": 0.8,
+        "start": 60.0,
+        "end": 420.0,
+        "reference": 1,
+        "period": 16.0
+      },
+      {
+        "electrode": 3,
+        "measure": "decay",
+        "min": 2.55,
+        "max": 4.0,
+        "start": 60.0,
+        "end": 420.0,
+        "period": 16.0
+      }
+    ],
+    "solenoid": [
+      13,
+      22,
+      0
+    ],
+    "metals": [
+      {
+        "corners": [
+          [
+            4,
+            2,
+            0
+          ],
+          [
+            8,
+            6,
+            0
+          ]
+        ],
+        "contacts": [
+          0,
+          1
+        ],
+        "density": 4.0,
+        "charge_per_mass": -1.0,
+        "thermal_speed": 2.0,
+        "mean_free_path": 1.0,
+        "core_radius": 0.01,
+        "carriers_per_area": 12.5,
+        "seed": 11,
+        "thermal_contacts": true,
+        "label": "strip A (the reference)"
+      },
+      {
+        "corners": [
+          [
+            4,
+            9,
+            0
+          ],
+          [
+            8,
+            17,
+            0
+          ]
+        ],
+        "contacts": [
+          2,
+          3
+        ],
+        "density": 4.0,
+        "charge_per_mass": -1.0,
+        "thermal_speed": 2.0,
+        "mean_free_path": 1.0,
+        "core_radius": 0.01,
+        "carriers_per_area": 12.5,
+        "seed": 12,
+        "thermal_contacts": true,
+        "label": "strip B (short and wide: a magnetoresistor)"
+      }
+    ]
+  }
+}

@@ -322,10 +322,12 @@ docs/DECISIONS.md.
 
 *Status (2026-11-14; the details under Progress and in docs/HANDOFF.md):* item 2's slider
 done (DEC-30), its levels not built (Carriers' inertia waits on the AC mobility's phase).
-Item 3 done (DEC-28, DEC-40) with the Corbino disc; the Generator not designed. Item 1 in
-progress: its measures (DEC-42) and the thermal-wall contacts it needs (DEC-43, 2026-11-15)
-in, tested (D13, D14); the level not designed: its capacitance control failed its check
-(2026-11-15, below), waiting on the owner. Items 4 and 5 not started.
+Item 3 done (DEC-28, DEC-40) with the Corbino disc; the Generator not designed. Item 1
+done 2026-11-26: the level **Thermal noise** (DEC-45, opening the arc *Heat and noise*), the
+player's capacitor as its size control (the owner's choice, DEC-44), its goals folded over a
+square-wave kicker (DEC-42's history), the resistance the solenoid's (geometric
+magnetoresistance) instead of the planned cut, which at these frequencies is a capacitor
+(`prototypes/noise/DESIGN.md`). Items 4 and 5 not started.
 
 1. **Thermal noise's size and pace** (the owner, 2026-11-05, in place of an RMS goal; two
    measures, about as large as the RMS one, the cost confirmed at design). *Heat and
@@ -455,6 +457,45 @@ straight while one outside wobbles), the AC arc's finale **Crystal radio** (ante
 vacuum diode, RC: the AM signal recovered), a **bolometer** (a beam's power read by the
 heat it leaves on a strip). Further: the same materials at every scale where their
 phenomena exist (a resistive conductor, a dielectric, a magnetic material in both worlds).
+
+**A potential direction: trapped-light plasma bubbles, "ball lightning"** (the owner,
+2026-11-27: kept for the future, not scheduled; take it up when planned features have made
+most of its pieces, and keep the table current as they land). An intense wave in a plasma
+near its critical density pushes the electrons out (the ponderomotive force), digs a round
+cavity and stays trapped in it as a standing wave about half a wavelength across, its
+electric and magnetic energy exchanging; the electrons pile into a shell, the ions follow
+slowly, and the bubble then grows as `R ∝ t^{2/5}` (a cylinder) or `t^{1/3}` (a sphere).
+Measured in a laboratory with terahertz pulses (Zhou et al., *Ball-lightning-like
+relativistic terahertz solitons*, Nature Photonics 2026, doi 10.1038/s41566-026-01899-y;
+preprint doi 10.21203/rs.3.rs-6473214/v1; its supplement: a 2D particle-in-cell run, a 0.3
+THz pulse of 2 cycles at ~10 GV/m into a pre-ionized plasma at 0.7 n_c, Ar⁺ ions moving, 80
+ns). Proposed for natural ball lightning by H.-C. Wu (*Relativistic-microwave theory of ball
+lightning*, Sci. Rep. 6, 28263 (2016); arXiv 1411.4784): a lightning step's bunch of ~7 MeV
+electrons strikes the ground, its transition radiation is a single-cycle 1 GHz pulse, and the
+pulse digs a bubble ~24 cm across in air ionized to 4 n_c. The two are one simulation: with
+time in wave periods and length in wavelengths the motion depends only on `n/n_c` and
+`a₀ = eE/(mωc)` (the supplement's §V; its Table S1: 200 µm, 10 GV/m, 100 ns in the laboratory
+against 30 cm, 53 MV/m, ~1 s in air), so a game run would show both through its scales (the
+lifetime is set by losses that do not scale so: collisions, radiation). Other kinds of
+laboratory fireball are not this mechanism (IPP Garching's plasmoids over a water discharge:
+hot gas at ~4000 K kept by plasma chemistry), and the one natural spectrum (Cen, Yuan and Xue,
+PRL 112, 035001 (2014)) shows soil elements, so a "How real" entry would call the bubble one
+theory among several. The owner's interest: the electric field and the particles' motion,
+shown in a slice through the ball (an axisymmetric run's meridional plane is exact, and a
+slider over z its cross-sections) or in a 3D run's slices; not the spectra. Probably an
+interlude (SPEC.md §14). The pieces, and what would bring each:
+
+| Piece | Status (2026-11-27) | Brought by |
+|---|---|---|
+| A wave field acting on the carriers (an electromagnetic particle-in-cell) | `fdtd2d` exists, one-way (the maps) | Phase 3 item 3 |
+| Relativistic carriers in the tube world (`a₀ ≳ 1`) | Newtonian, refused above 0.1 c | not planned; small once item 3 is in |
+| A free plasma: mobile electrons and ions, collisionless, neutral | metals: carriers on a fixed lattice; ions only as beams | Phase 3 item 2 (two species) in part |
+| An already-ionized start (no field ionization) | the metals' carrier fill | as it is |
+| A pulse or driven tip as the source | supplies, the solenoid's AC drive, antennas in the slice | the optics stage's sources (SPEC.md §8) |
+| A true sphere: an axisymmetric (r, z) geometry | absent (the tube world is z-invariant); a 2D run shows a cylinder | not planned |
+| Long runs (the ions' phase: 10⁴–10⁵ periods; a reduced ion mass otherwise) | levels' 30 s preview | the interludes' format (SPEC.md §14) |
+| Views: the field in a slice, particles near it, a time-averaged energy map | E and B_z maps, `EM_TAU` averaging, particle glow | as it is, plus a slice slider for 3D |
+| Tests: the plasma's dispersion, a soliton's analytic profile (Farina and Bulanov, PRL 86, 5289 (2001)), postsolitons (Naumova et al., PRL 87, 185004 (2001)), the expansion laws | none | with the pieces above |
 
 **For the owner, when each step starts** (none blocks Phase 1): the gate's settling
 (long windows or a pre-settled start); the three new arcs or one larger metals arc; the c

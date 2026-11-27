@@ -313,6 +313,11 @@ pub struct TubeCircuit {
     /// electrodes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub return_to: Option<usize>,
+    /// The player may connect a capacitor from this circuit's electrode to ground, in
+    /// parallel with `capacitance` (DEC-44): an `ElementKind::Capacitor` on the electrode's
+    /// centre, its value on a logarithmic slider over `limits.capacitances`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tunable_capacitance: bool,
 }
 
 impl TubeCircuit {
@@ -440,6 +445,14 @@ pub struct PotentialGoal {
     pub max: f64,
     pub start: f64,
     pub end: f64,
+    /// A periodic kick's period (`Measure::SpreadRatio` and `Measure::Decay` only; 0: none;
+    /// DEC-42): the window's samples folded at it from `start`, into phase bins about a step
+    /// wide (`fold`). `Decay` then measures the mean response to the window's kicks, from the
+    /// fold's largest departure from its mean to 1/e of it, so that the noise averages out
+    /// over the kicks; `SpreadRatio` (and the pace beside it) the potentials less their mean
+    /// response, the noise alone.
+    #[serde(default, skip_serializing_if = "crate::is_zero")]
+    pub period: f64,
 }
 
 fn electron_ratio() -> f64 {

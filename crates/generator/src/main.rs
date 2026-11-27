@@ -99,7 +99,7 @@ enum Command {
         /// Scan each supply's frequency instead of its level (the supplies with a frequency
         /// slider, `limits.supply_omegas`), in steps equal on its logarithmic scale; `--from`
         /// and `--to` are then frequencies, the intervals' percentages of the slider's
-        /// logarithmic length.
+        /// logarithmic length. (A capacitor, DEC-44, is always scanned so, on its own.)
         #[arg(long)]
         omega: bool,
         /// Also print every evaluation and interval as JSON at the end.
@@ -507,8 +507,11 @@ fn window(
                 target.and_then(|t| level::value_range(level.supply_list(t)))
             }
             (ElementKind::Plate, false) => level::value_range(&level.limits.plate_voltages),
+            // A capacitor's (DEC-44): logarithmic, as a frequency's.
+            (ElementKind::Capacitor, false) => level.capacitor_range(),
             _ => None,
         };
+        let log = omega || e.kind == ElementKind::Capacitor;
         let Some((lo, hi)) = range else {
             continue;
         };
@@ -546,17 +549,17 @@ fn window(
             ok
         };
         let (from, to) = (scan.0.unwrap_or(lo), scan.1.unwrap_or(hi));
-        // A frequency in equal steps on its logarithmic slider.
+        // A frequency or a capacitance in equal steps on its logarithmic slider.
         let at = |k: u32| {
             let f = f64::from(k) / f64::from(steps);
-            if omega {
+            if log {
                 level::log_slider_value(from, to, f)
             } else {
                 from + (to - from) * f
             }
         };
         let length = |a: f64, b: f64| {
-            if omega {
+            if log {
                 level::log_slider_position(lo, hi, b) - level::log_slider_position(lo, hi, a)
             } else {
                 (b - a) / (hi - lo)
@@ -590,7 +593,7 @@ fn window(
         for (a, b) in intervals {
             let mut mid = reference.clone();
             // The middle on the slider's own scale.
-            let middle = if omega { (a * b).sqrt() } else { 0.5 * (a + b) };
+            let middle = if log { (a * b).sqrt() } else { 0.5 * (a + b) };
             set(&mut mid, middle);
             let verified = search::is_verified_solution(level, &mid);
             let percent = 100.0 * length(a, b);

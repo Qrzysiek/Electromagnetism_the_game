@@ -311,6 +311,20 @@ def make_tube_noise(lv, pl, p, o, w):
     ]
 
 
+def make_tube_capacitor(lv, pl, p, o, w):
+    """`make_tube_noise` with the player's capacitor (DEC-44) on its right contact (a log
+    slider over [0.2, 5], placed at 1.3) and both goals folded at a period of 1.5 (DEC-42),
+    so that the other element lands beside, on or inside the contact that takes it."""
+    make_tube_noise(lv, pl, p, o, w)
+    t = lv["tube"]
+    k = t["cathode"]
+    t["circuits"][0]["tunable_capacitance"] = True
+    lv["limits"]["capacitances"] = [0.2, 5.0]
+    for g in t["potential_goals"]:
+        g["period"] = 1.5
+    pl.append({"node": lv["electrodes"][k + 1]["center"], "kind": "capacitor", "value": 1.3})
+
+
 def make_tube_ring(lv, pl, p, o, w):
     """A tube level with a ring (PHYSICS.md 2.11, the Drude metal's rings: `hole`): an
     isolated 6 x 6 conductor about p with a 2 x 2 hole (walls 2) in the solenoid's swinging
@@ -459,6 +473,7 @@ ELEMENTS = {
     "tube_coax": make_tube_coax,
     "tube_metal": make_tube_metal,
     "tube_noise": make_tube_noise,
+    "tube_capacitor": make_tube_capacitor,
     "tube_ring": make_tube_ring,
     "tube_corbino": make_tube_corbino,
     "player_charge": player(lambda p, o, w: {"node": node(p), "kind": "charge", "value": -1.0}),
