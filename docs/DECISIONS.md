@@ -2072,7 +2072,8 @@ Entries are numbered in order and never renumbered.
   (`induced_by_segments`), `crates/level/src/tube/{mod.rs, build.rs, run.rs, issues.rs}`
   (`UniformField`, `TubeRun::e_wave`), `crates/level/src/model.rs`,
   `crates/game/src/level_editor/{tube.rs, check.rs}`, `crates/game/src/probe.rs`; tests
-  `crates/physics/tests/uniform_field.rs` (U1–U3), `level/tests/tubes.rs`
+  `crates/physics/tests/uniform_field.rs` (U1–U4; the references `prototypes/uniform_field/`
+  `dh_plate.py`, `kinetic.py`, `hydro_plate.py`), `level/tests/tubes.rs`
   (`a_uniform_field_reaches_the_board_and_polarizes_a_plate`); `scripts/pairs.py`
   (`tube_uniform`); PHYSICS.md §2.11 (*A uniform field*), §9 (Y32, Y33).
 - **History:**
@@ -2082,3 +2083,13 @@ Entries are numbered in order and never renumbered.
     continuum's, its middle screened (−0.03 ± 4 % of E₀). Existing levels unchanged bit for
     bit (no field: the same arithmetic). No player control yet: the field's amplitude and
     frequency on a supply come with the first level that needs them (Plasma resonance).
+  - 2026-11-28: the AC response validated (U4, PHYSICS.md §2.11): an isolated plate's `χ(ω)`
+    against the kinetic theory of the same metal (`prototypes/uniform_field/kinetic.py`: its
+    Boltzmann equation's bulk response, the specular walls unfolded by Kliewer and Fuchs'
+    method), within 2.4 % at nine frequencies on two metals (an overdamped one; a dense one
+    with a long free path, through its peak). The first reference, the hydrodynamic model of
+    the same metal (`prototypes/uniform_field/hydro_plate.py`), lay 6–9 % off at the dense
+    metal's peak: a fluid's pressure misses what the carriers crossing the screening layer
+    do. The first exploration's reading of that metal's broad peak (wall scattering, the
+    strong drive; `driven_plate.rs`) was wrong: a square's corners spread its resonance over a
+    band of modes, and the response is linear.

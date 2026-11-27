@@ -56,14 +56,26 @@ Faraday cage, Receiving antenna; step 4, Crystal radio (the AM waveform).
 
 **Step 2, explored first (`prototypes/uniform_field/driven_plate.rs`):** an isolated plate's
 driven response against the lumped Drude model `χ = α/(1 + iωα/(Aσ(ω)))`. The tests' metal
-(overdamped, ω_r τ ≈ 0.5) follows it within 2–13 %. A level needs a resonance it can tune to:
-a plate 16 × 16 of a dense metal with a long free path (density 8, thermal speed 2, ℓ 4) peaks
-at ω ≈ 6–6.5 (ω_p = 10 reduced by the square's shape), but only at a strong drive (E₀ 0.5: at
-0.05 the macroparticles' thermal dipole swamps it), and with Q ~ 3 where the bulk Drude model
-gives 6 (wall scattering at ℓ = L/4, the drive's strength). Open before the level: a
-validation of the AC response against a continuum model of the same metal (the hydrodynamic
-Drude model, the AC generalization of `dh_plate.py`), then the supply's plumbing (a terminal
-for the field, as the solenoid's) and the level's design on the measured curve.
+(overdamped) follows it within 2–13 %. A level needs a resonance it can tune to: a plate
+16 × 16 of a dense metal with a long free path (density 8, thermal speed 2, ℓ 4) peaks at
+ω ≈ 6.1 (ω_p = 10 reduced by the square's shape), broad, at a strong drive (E₀ 0.5: at 0.05
+the macroparticles' thermal dipole swamps it). *That exploration read the broad peak as wall
+scattering and the drive's strength: wrong (U4, below).*
+
+**Step 2's validation, U4 (2026-11-28; PHYSICS.md §2.11, DEC-52's history):** the plate's
+`χ(ω)` against the kinetic theory of the same metal (`prototypes/uniform_field/kinetic.py`:
+the model's Boltzmann equation in the bulk, the specular walls unfolded by Kliewer and Fuchs'
+method; checked against Debye, Landau, the AC mobility, the Debye–Hückel plate and, with the
+fluid's response, `hydro_plate.py`'s finite volumes to 7e-5): within 2.4 % at nine
+frequencies on both metals (the sweep's 14 within 2.4 %), the statistics ~1 %; linear (the
+same at half the drive). A square does not ring at one frequency: its corners spread the
+dipole's resonance over a band of modes (main peak ω ≈ 6.1, |χ| 140; a dip at 7; a second
+hump at 8; a disc of the same metal peaks sharply at ω_p/√2). The hydrodynamic model
+(`hydro_plate.py`, the first reference) is 6–9 % off at the peak: the carriers cross the
+screening layer in a tenth of a period. U4 runs ~10 min (`--ignored`). For the level: the
+response near the peak depends on the plate's size through the screening layer's shift (the
+continuum's |χ|/area at 32 × 32 peaks lower, 135 at ω 6 against 149 at 16 × 16, fluid model):
+design on the kinetic curve or the particles' own, at the level's size.
 
 **Testing by the least total time** (the owner, 2026-11-27: "What solution will save the most
 total time spent on the testing related tasks while still ensuring that the code works

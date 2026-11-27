@@ -14,6 +14,13 @@
 //! 8, 9, 11 against the lumped 52, 86, 145, 209, 242, 169, 110, 59, 28: the peak at ω ≈ 6-6.5
 //! (purely out of phase at 6.5), Q ~ 3 instead of 6 (wall scattering at ℓ = L/4, the strong
 //! drive), the lumped model right off resonance.
+//!
+//! Superseded (2026-11-28) by U4 (`u4_a_plate_driven_across_its_response` in
+//! crates/physics/tests/uniform_field.rs; PHYSICS.md §2.11): the reading above was wrong. The
+//! broad peak is the square's band of modes (its corners), not wall scattering or the drive's
+//! strength (linear: the same at half the drive); the kinetic theory of the same metal
+//! (prototypes/uniform_field/kinetic.py) reproduces the measured χ(ω) within 2.5 %, where the
+//! one-pole model misses the peak by 70 %.
 
 /// An isolated plate `size` (w × b) of a metal of charge density `density`, thermal speed
 /// `v_t`, mean free path `ell`, `per_area` carriers per area, in `E₀ sin ωt` along x. Its

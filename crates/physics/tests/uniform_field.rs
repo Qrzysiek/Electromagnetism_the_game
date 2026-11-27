@@ -8,8 +8,10 @@ use physics::circuit::Waveform;
 use physics::lattice::Lattice;
 use physics::tube::{Tube, UniformWave};
 use physics::zinv::{Electrode, Electrodes, Section};
+use rayon::prelude::*;
 
 mod common;
+use common::Complex64;
 
 /// A tube of `electrodes` in the uniform field `f ê` (DC), its potential 0 at `origin`, stepped
 /// once (the floating electrodes take their potentials in the step).
@@ -356,5 +358,250 @@ fn u2_a_metal_plate_screens_and_polarizes() {
     assert!(
         (p / continuum - 1.0).abs() < 0.05,
         "p {p:.4} against {continuum:.4}"
+    );
+}
+
+/// A plate of metal for U4, driven by `±E₀ sin ωt x̂`: its size, its carriers' charge density
+/// (`q/m = −1`), thermal speed and mean free path (cores of radius 0.00125), macroparticles per
+/// area, the drive's amplitude, the start-up's end and the shortest window.
+#[derive(Clone, Copy)]
+struct DrivenPlate {
+    size: (f64, f64),
+    density: f64,
+    thermal_speed: f64,
+    mean_free_path: f64,
+    per_area: f64,
+    e0: f64,
+    t0: f64,
+    window: f64,
+}
+
+impl DrivenPlate {
+    /// One run's response `χ = (S + iC)/E₀`, `p ≈ S sin ωt + C cos ωt` its dipole along x
+    /// fitted over whole periods from `t0` (`p = Im(χ E₀ e^{iωt})`, the continuum's
+    /// convention), from the cores and carriers of `seed`, driven at `sign · E₀`.
+    fn chi(&self, omega: f64, seed: u64, sign: f64) -> Complex64 {
+        const A: f64 = 0.00125;
+        let (w, b) = self.size;
+        let (lo, hi) = (DVec3::ZERO, DVec3::new(w, b, 0.0));
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let count = libm::round(w * b / (2.0 * A * self.mean_free_path)) as usize;
+        let cores = Lattice::random_cores(lo, hi, count, A, 31 + 1000 * seed);
+        let material = physics::lattice::Material {
+            background: self.density,
+            core_radius: A,
+            charge_per_mass: -1.0,
+            thermal_speed: self.thermal_speed,
+        };
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let carriers = libm::round(w * b * self.per_area) as usize;
+        let lattice = Lattice::new(lo, hi, material, cores, carriers, 47 + 1000 * seed);
+        let centre = 0.5 * (lo + hi);
+        let e0 = sign * self.e0;
+        let tube = Tube {
+            arena: Some((
+                lo - DVec3::new(2.0, 2.0, 0.0),
+                hi + DVec3::new(2.0, 2.0, 0.0),
+            )),
+            e_wave: Some(UniformWave {
+                waveform: Waveform::Sine {
+                    offset: 0.0,
+                    amplitude: e0,
+                    omega,
+                    phase: 0.0,
+                },
+                direction: DVec3::new(1.0, 0.0, 0.0),
+                origin: centre,
+            }),
+            lattices: vec![lattice],
+            ..Tube::new(
+                common::small_floating_electrode(lo - DVec3::new(40.0, 40.0, 0.0)),
+                0.05,
+                0.02,
+            )
+        };
+        let period = std::f64::consts::TAU / omega;
+        let t1 = self.t0 + libm::ceil(self.window / period).max(10.0) * period;
+        let mut s = tube.state();
+        let (mut ss, mut cc, mut n) = (0.0, 0.0, 0.0);
+        while s.t < t1 {
+            tube.step(&mut s);
+            if s.t < self.t0 {
+                continue;
+            }
+            let p: f64 =
+                s.x.iter()
+                    .zip(&s.charge)
+                    .map(|(x, q)| q * (x.x - centre.x))
+                    .sum();
+            ss += p * libm::sin(omega * s.t);
+            cc += p * libm::cos(omega * s.t);
+            n += 1.0;
+        }
+        Complex64::new(2.0 * ss / n / e0, 2.0 * cc / n / e0)
+    }
+}
+
+/// The kinetic theory's response `χ(ω)` of U4's plates (`prototypes/uniform_field/kinetic.py`:
+/// the model's own Boltzmann equation, its specular walls unfolded into the bulk medium (the
+/// Kliewer–Fuchs method), the carriers' rods of radius 0.05, cells of 0.05; the mesh's error
+/// below 0.1 %): `(ω, Re χ, Im χ)`.
+const U4_OVERDAMPED: [(f64, f64, f64); 3] = [
+    (1.0, 7.1607, -10.1880),
+    (2.0, 0.1089, -7.4657),
+    (5.0, -1.4455, -1.6662),
+];
+const U4_RESONANT: [(f64, f64, f64); 6] = [
+    (3.0, 51.8489, -6.5256),
+    (6.0, 73.5858, -119.2360),
+    (6.5, 4.0136, -123.7136),
+    (7.0, -14.4257, -89.2038),
+    (8.0, -34.1773, -80.7518),
+    (11.0, -28.3653, -7.3316),
+];
+
+/// U4, an isolated plate driven across its response (PHYSICS.md §2.11, *A uniform field*):
+/// the measured `χ(ω)` against the kinetic theory's, required within 5 % of `|χ|` at each
+/// frequency (set before measuring: the statistics ~1–1.5 % from 4 seeds × both signs, the
+/// reference's numerics 0.1 %, the dilute medium's correction ~1 %). Two metals: the tests'
+/// (U2's plate 12 × 6, `ω_p τ` ≈ 1.8, overdamped), and a dense one with a long free path
+/// (16 × 16, density 8, thermal speed 2, ℓ = 4: `ω_p` = 10, `λ_D` = 0.2), whose square
+/// responds over a band of modes (its corners) where a disc would ring at `ω_p/√2`: below,
+/// at and past its main peak (6), its dip (7), its second hump (8), above `ω_p` (11). The
+/// first reference, the hydrodynamic model of the same metal (`hydro_plate.py`), lay 6–9 %
+/// off at the main peak: a fluid's pressure misses what the carriers crossing the screening
+/// layer do. `U4_OMEGAS=case:w1,w2,…` measures other frequencies instead (case `overdamped`
+/// or `resonant`), on a plate `U4_SCALE` times as large and at a drive `U4_E0` if given.
+#[test]
+#[ignore = "a measurement (minutes in release): run with --ignored (PHYSICS.md §2.11)"]
+fn u4_a_plate_driven_across_its_response() {
+    const SEEDS: u64 = 4;
+    let overdamped = DrivenPlate {
+        size: (12.0, 6.0),
+        density: 1.0,
+        thermal_speed: 1.0,
+        mean_free_path: 0.5,
+        per_area: 200.0,
+        e0: 0.2,
+        t0: 8.0,
+        window: 60.0,
+    };
+    let resonant = DrivenPlate {
+        size: (16.0, 16.0),
+        density: 8.0,
+        thermal_speed: 2.0,
+        mean_free_path: 4.0,
+        per_area: 25.0,
+        e0: 0.5,
+        t0: 20.0,
+        window: 60.0,
+    };
+    let cases: Vec<(&str, DrivenPlate, Vec<f64>)> = if let Ok(list) = std::env::var("U4_OMEGAS") {
+        let (name, omegas) = list.split_once(':').expect("U4_OMEGAS=case:w1,w2,…");
+        let omegas = omegas.split(',').map(|w| w.parse().expect("ω")).collect();
+        let (name, mut plate) = if name == "overdamped" {
+            ("overdamped", overdamped)
+        } else {
+            ("resonant", resonant)
+        };
+        // The checks of PHYSICS.md's U4: a plate `U4_SCALE` times as large (its carriers per
+        // area kept), a drive `U4_E0`.
+        let knob = |name: &str| {
+            std::env::var(name)
+                .ok()
+                .map(|v| v.parse::<f64>().expect(name))
+        };
+        if let Some(k) = knob("U4_SCALE") {
+            plate.size = (k * plate.size.0, k * plate.size.1);
+        }
+        if let Some(e0) = knob("U4_E0") {
+            plate.e0 = e0;
+        }
+        vec![(name, plate, omegas)]
+    } else {
+        vec![
+            (
+                "overdamped",
+                overdamped,
+                U4_OVERDAMPED.iter().map(|r| r.0).collect(),
+            ),
+            (
+                "resonant",
+                resonant,
+                U4_RESONANT.iter().map(|r| r.0).collect(),
+            ),
+        ]
+    };
+    let mut worst: f64 = 0.0;
+    // The test's own run records what PHYSICS.md quotes; a measurement of other setups not.
+    let recording = std::env::var("U4_OMEGAS").is_err();
+    for (name, plate, omegas) in cases {
+        let jobs: Vec<(usize, u64, f64)> = (0..omegas.len())
+            .flat_map(|k| (0..SEEDS).flat_map(move |seed| [(k, seed, 1.0), (k, seed, -1.0)]))
+            .collect();
+        let runs: Vec<(usize, u64, Complex64)> = jobs
+            .into_par_iter()
+            .map(|(k, seed, sign)| (k, seed, plate.chi(omegas[k], seed, sign)))
+            .collect();
+        let reference = if name == "overdamped" {
+            &U4_OVERDAMPED[..]
+        } else {
+            &U4_RESONANT[..]
+        };
+        for (k, &omega) in omegas.iter().enumerate() {
+            // Each seed's two signs averaged (the even orders and their common noise cancel).
+            let per_seed: Vec<Complex64> = (0..SEEDS)
+                .map(|seed| {
+                    let both: Vec<Complex64> = runs
+                        .iter()
+                        .filter(|r| r.0 == k && r.1 == seed)
+                        .map(|r| r.2)
+                        .collect();
+                    (both[0] + both[1]) * 0.5
+                })
+                .collect();
+            #[allow(clippy::cast_precision_loss)]
+            let m = SEEDS as f64;
+            let mean = per_seed.iter().fold(Complex64::new(0.0, 0.0), |a, b| a + b) / m;
+            let var = per_seed.iter().map(|c| (c - mean).norm_sqr()).sum::<f64>() / (m - 1.0);
+            let err = (var / m).sqrt();
+            if let Some(&(_, re, im)) = reference.iter().find(|r| (r.0 - omega).abs() < 1e-9) {
+                let c = Complex64::new(re, im);
+                let dev = (mean - c).norm() / c.norm();
+                worst = worst.max(dev);
+                if recording {
+                    let id = format!("U4.{name}_{omega}");
+                    common::measured(&format!("{id}_chi"), mean.norm(), 4);
+                    common::measured(&format!("{id}_percent"), 100.0 * dev, 2);
+                    common::measured(&format!("{id}_err_percent"), 100.0 * err / c.norm(), 2);
+                }
+                println!(
+                    "U4 {name} ω {omega}: χ = {:.3} {:+.3}i ± {err:.3} (|χ| {:.3}) against the \
+                     continuum's {re:.3} {im:+.3}i (|χ| {:.3}): off by {:.2} % ± {:.2} %",
+                    mean.re,
+                    mean.im,
+                    mean.norm(),
+                    c.norm(),
+                    100.0 * dev,
+                    100.0 * err / c.norm()
+                );
+            } else {
+                println!(
+                    "U4 {name} ω {omega}: χ = {:.3} {:+.3}i ± {err:.3} (|χ| {:.3}, ± {:.2} %)",
+                    mean.re,
+                    mean.im,
+                    mean.norm(),
+                    100.0 * err / mean.norm()
+                );
+            }
+        }
+    }
+    if recording {
+        common::measured("U4.worst_percent", 100.0 * worst, 2);
+    }
+    assert!(
+        worst < 0.05,
+        "χ off the kinetic theory's by {:.2} %",
+        100.0 * worst
     );
 }
