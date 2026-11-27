@@ -373,6 +373,18 @@ magnetoresistance) instead of the planned cut, which at these frequencies is a c
    lags 45°: a phase goal), **Tuned tank** (*built 2026-11-27*, DEC-51: Ringing tank's
    tank driven by the supply's sine, its amplitude and frequency), **Plasma resonance**
    (a floating plate driven at ω_p).
+   *Relaxation and Plasma resonance, probed 2026-11-27 (`prototypes/relaxation/proto.py`,
+   `prototypes/plasma/proto.py`): neither is a quick level with the engine as it is.* A
+   floating contact on a short wide strip (4 × 10, the levels' metal, ω_p τ ≈ 2.5), kicked
+   by a plate stepping to 40, relaxes without ringing: from 10 to 0 in ~1.5 at capacitance
+   0.03 (an undershoot of ~3 %), to 1/e in ~0.8 at 0.3 and ~1.6 at 3, with either kind of
+   contact; nothing at ω_p shows on the contact. In the lumped picture the strip is a
+   resistance R = L/τ in series with its carriers' inertia L = ℓm/(nq²w), and the contact's
+   own capacitance (~1.5, from the decay at small C) keeps τ/√(LC) near the critical 1/2:
+   ringing needs a longer mean free path (τ ≳ 1–2), and the creeping response alone is what
+   Thermal noise's relaxation goal already measures. An isolated plate driven by a held
+   electrode is refused (OP-1: it would draw charge from the open world's infinity), so a
+   plate's own plasma resonance waits on the uniform AC field (item 4) or floating drives.
 3. **Ring shapes** (a rectangle with a rectangular hole, contacts on its outer and inner
    sides; 2–3 days). Tests: the ring's background field (two rectangles' closed forms), the
    Corbino magnetoresistance against Drude's 1 + (ω_c τ)², its quarter-turn symmetry.

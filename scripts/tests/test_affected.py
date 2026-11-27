@@ -153,6 +153,7 @@ def test_checks_follow_what_changed():
     files read by the level crate's and the game's tests, the build files every crate's)."""
     assert affected.checks_for(["docs/TESTING.md", "PHYSICS.md", "docs/levels/x/doc.tex"]) == ([], False)
     assert affected.checks_for(["scripts/affected.py"]) == ([], True)
+    assert affected.checks_for(["prototypes/plasma/proto.py"]) == ([], False)
     assert affected.checks_for(["crates/game/src/ui/mod.rs"]) == (["game"], False)
     assert affected.checks_for(["crates/level/src/cost.rs"]) == (["game", "generator", "level"], False)
     assert affected.checks_for(["crates/physics/src/bem.rs"])[0] == ["game", "generator", "level", "physics"]

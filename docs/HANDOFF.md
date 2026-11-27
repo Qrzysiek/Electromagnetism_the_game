@@ -31,7 +31,14 @@ the start-up ringing. The node answers 1 per volt far below resonance, 4.4–4.8
 A = 8, ω = 0.26; A solves on 5.5–9.0 (17.5 %), ω on 0.234–0.285 (5.8 %); preview 16.2 s,
 verification 77.4 s, field maps 14 units a second; capture `prototypes/tuned_tank/capture.png`.
 Field-tuned damping, Lock-in Hall and Thermal noise moved up one number (128–130), files and
-hashes unchanged. Next in the plan: Relaxation, then Plasma resonance.
+hashes unchanged.
+
+**Relaxation and Plasma resonance, probed (2026-11-27): not quick levels as planned**
+(DRUDE.md Phase 2 item 2 has the measurements). A kicked floating contact relaxes near the
+critical damping and does not ring (ringing needs a longer mean free path; the creeping is
+Thermal noise's relaxation goal again); an isolated plate driven by a held electrode is
+refused (OP-1), so the plasma resonance waits on the uniform AC field (item 4). Waiting on
+the owner's choice (below).
 
 **Testing by the least total time** (the owner, 2026-11-27: "What solution will save the most
 total time spent on the testing related tasks while still ensuring that the code works
@@ -56,10 +63,13 @@ not affect them, which led to the testing above.
 
 **Waiting on the owner (2026-11-27), besides the items below:**
 
-1. **Next, by the plan (the owner, 2026-11-27: "continue with the plan"):** Tuned tank done
-   (above); then Relaxation and Plasma resonance (quick AC introductions, no new physics),
-   then the uniform AC field and its levels, ending in Crystal radio (*The plan shown to the
-   owner*, below).
+1. **Next (the plan's quick levels after Tuned tank turned out not quick, above):** (a) the
+   uniform AC field (DRUDE.md Phase 2 item 4, 3–4 days, new physics with its tests), which
+   brings Plasma resonance back (an isolated plate in the field) with Polarization, Faraday
+   cage and Receiving antenna, then Crystal radio, the AC arc's finale; (b) Calibrated field
+   first (a Hall probe reads the solenoid that turns a beam onto a collector: existing
+   features, a prototype first); (c) a Relaxation whose metal has a longer mean free path,
+   the player's capacitor taking the contact from ringing to creeping.
 2. **Optics: the method is decided** (DEC-47, the owner's principle: the shared FDTD, preview
    and verdict at two resolutions, the exact solutions as test references; SPEC.md §8
    rewritten). Step A, when the owner schedules it: a light source, an intensity goal, the

@@ -556,7 +556,7 @@ def checks_for(files):
     """The checks a commit of `files` calls for (DEC-50): the Rust checks (`cargo fmt`, clippy,
     the fast tier) of the crates whose tests the files can affect (their code, the crates they
     depend on, the level files their tests read, the build's files), and the scripts' (mypy,
-    pytest) for a Python file. Documents call for none."""
+    pytest) for a script (`scripts/`; a prototype is not theirs). Documents call for none."""
     crates, python = set(), False
     for f in files:
         if f.startswith("crates/"):
@@ -566,7 +566,8 @@ def checks_for(files):
             crates.update(READ_LEVELS)
         elif f.startswith(BUILD_FILES):
             crates.update(DEPENDENTS["physics"])
-        if f.endswith(".py") or f in ("mypy.ini", "pytest.ini"):
+        # mypy and pytest cover scripts/ alone (mypy.ini, pytest.ini): a prototype is not theirs.
+        if (f.startswith("scripts/") and f.endswith(".py")) or f in ("mypy.ini", "pytest.ini"):
             python = True
     return sorted(crates), python
 
