@@ -138,6 +138,12 @@ wait for the 3D stage.
    Finite 3D tubes wait for the 3D stage.
 2. **Speed decides the method:** exact pairwise interaction where it is interactive,
    otherwise a mean field as the preview (with the exact model in the verification).
+   *Built (from 2026-10-12): the macroparticle model in both, the verification the same
+   model at a finer resolution (`--refine 2`: segments, step, weight and softening halved),
+   the verdict's error bar 1.5 times the two runs' difference (`ERROR_FACTOR`; PHYSICS.md
+   §2.11, SPEC.md §2.3). The verification is not an exact pairwise model: the two
+   resolutions bound the macroparticle model's error, and its tests (V1–) compare it with
+   the analytic laws (Child–Langmuir, Langmuir–Blodgett).*
 3. **Emission:** space-charge-limited first, thermionic later.
 4. **Macroparticles** (weight w: charge and mass per unit length) as a stated
    approximation.
@@ -221,11 +227,13 @@ physics of diodes" (2017).
    (b) leads the level designer draws;
    (c) only the particles' own Biot–Savart field (first order in v/c, without the
    electrodes' surface currents), labelled as such.
+   *Answered: Decisions (2026-10-12), 1.*
 2. **A bipolar level.** Ions emitted from the anode neutralize the electrons' space charge
    and raise their current (Langmuir: ×1.86 in a planar diode; V6 validates the coaxial
    bipolar flow). A puzzle needs a trade-off, e.g. more electron current while the ion
    current onto the cathode (its wear) stays limited. That probably needs a current goal
    per species, an extension of the format. **(owner)** Is that goal kind wanted?
+   *Answered: Decisions (2026-10-12), 2.*
 3. **The stage's master level** (the plan above: a magnetron or klystron). Both fit the
    z-invariant model: a magnetron (a cathode, an anode of vanes, B along z) and a
    sheet-beam klystron (a beam crossing gaps). A magnetron needs resonators: in the
@@ -236,6 +244,7 @@ physics of diodes" (2017).
    balance (V16), and for a magnetron the oscillation's onset against the Buneman–Hartree
    condition. **(owner)** Approve before building: which device, and inductors as a new
    circuit element.
+   *Answered: Decisions (2026-10-12), 3.*
 4. **Tube previews take 0.7–2.3 s.** Five of the six levels exceed the preview budget
    (`PREVIEW_LIMIT`, 1 s, in `crates/level/src/cost.rs`); the display streams, so only
    the preview's numbers wait. Not profiled since the envelope and the finer softening.
@@ -249,6 +258,8 @@ physics of diodes" (2017).
    the particles' own Biot–Savart field is not divergence-free beside electrodes (their
    surface currents are of the beam current's size), so it is wrong there at first order.
    Leads drawn by the designer (b) can come later as an optional override.
+   *2026-10-27: the leads are no longer straight: routed along x and y with right-angle
+   bends clear of every other electrode, as circuit wiring (the owner; DEC-26).*
 2. **Per-carrier current goals:** yes (`carriers`: all, electrons or ions), and a bipolar
    level where the player places ion-emitting strips on the anode: an electron current
    above the unipolar Child–Langmuir value with the ion current onto a protected cathode

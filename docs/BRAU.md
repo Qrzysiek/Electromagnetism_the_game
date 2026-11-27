@@ -100,7 +100,10 @@ that already does it. "Ex." is an exercise, "§" a section.
   included.
 - Ex. 4.8 (the steady figure-of-eight with cusps): covered (W2).
 - §4.2.2 (spontaneous emission by a harmonic oscillator): covered (C2).
-- §4.2.4 (blackbody radiation, Einstein coefficients): OUT (statistical, quantum).
+- §4.2.4 (blackbody radiation, Einstein coefficients): split. The classical cavity (thermal
+  charges in equilibrium with the field: equipartition, the Rayleigh–Jeans law, the
+  ultraviolet catastrophe) is PLANNED, `docs/DRUDE.md` Phase 3 item 4 (the owner,
+  2026-10-27). The Einstein coefficients stay OUT (quantum).
 - **§4.3.2 (plasma oscillations), with §10.5 (coherent emission):** N electrons in a
   charge cloud. Their centre of mass oscillates at exactly the single-charge ω₀ whatever
   their mutual repulsion (Kohn's theorem, exact for c = ∞), so the mode is the cluster's

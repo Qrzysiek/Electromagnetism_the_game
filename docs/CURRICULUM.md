@@ -19,8 +19,14 @@ The existing level ideas stay; they are regrouped, improved or joined.
 2. **Practice.** After the introductions, levels need two or three modules or a module with
    a twist (several shots, an acceptance condition, a real effect).
 3. **Combination.** Later levels of an arc combine its modules with those of earlier arcs.
-4. **Finale.** Each arc ends in a multi-stage level (gates) that needs several modules at
-   once: 5–10 elements, each stage a sub-problem the player recognises.
+4. **Finale.** Each arc ends in a level that needs everything the arc taught at once, in the
+   form its world allows (2026-11-27, design documents' audit C1):
+   - *Flight arcs* (particles, beams): a multi-stage level (gates) with 5–10 elements, each
+     stage a sub-problem the player recognises.
+   - *Tube-world arcs* (arcs 12–16): the arc's controls combined, their effects interacting,
+     with goals that pin them separately (Magnetron: a supply and a solenoid set so that the
+     tank oscillates; Strength and sign: a Hall bar and a magnetoresistor in series). A
+     tube run has no gates, and its sliders are the elements.
 5. **Realistic iterations** (the former chapter 15) start from an idealised design and add a
    real effect; they sit late in the arc of the instrument they improve.
 6. **Measured.** `generator analyze` reports the fewest elements that solve a level (a
@@ -48,8 +54,9 @@ and tier):
   limits still allow more).
 - **Intermediate:** the arc's modules interact, or an earlier design meets a real effect:
   usually two or more elements.
-- **Master:** a multi-stage finale where all bets are off, but every stage is a module the
-  player has used before.
+- **Master:** the finale where all bets are off, but every part is a module the player has
+  used before: multi-stage in the flight arcs, combined controls and goals in the tube
+  world's (principle 4).
 
 | Arc | Introduction | Intermediate | Master |
 |---|---|---|---|

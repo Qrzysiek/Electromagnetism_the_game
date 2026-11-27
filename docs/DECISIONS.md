@@ -143,6 +143,8 @@ Entries are numbered in order and never renumbered.
   - 2026-10-26: chosen. The window's lower edge is set by the preview's unconverged
     pinch-off (the verdict's error is 1.5 × the runs' difference: at −22 the verification
     gains 1.61, the preview 0.92).
+  - 2026-11-27: the level is now number 124 (levels added before it moved it; the title
+    keeps the number it had when written; audit X1).
 
 ## DEC-6: Wheatstone bridge (level 116): a half bridge of two strips and two resistors
 
@@ -160,6 +162,8 @@ Entries are numbered in order and never renumbered.
 - **Where:** `scripts/designs/components.py` (`wheatstone_bridge`), docs/LEVELS.md.
 - **History:**
   - 2026-10-26: chosen.
+  - 2026-11-27: the level is now number 117 (levels added before it moved it; the title
+    keeps the number it had when written; audit X1).
 
 ## DEC-7: Ringing tank (level 124, the AC and induction arc's first)
 
@@ -182,6 +186,8 @@ Entries are numbered in order and never renumbered.
   - 2026-10-26: designed. The reference 14 verified 6.57 ± 0.29; the step solves on about
     10.5–18.5 (9.5–10 too, 10.25 uncertain at the goal's edge; an isolated 19.5) and −18 to
     −14 at least (−10 not), 8–9 % of ±50.
+  - 2026-11-27: the level is now number 125 (levels added before it moved it; the title
+    keeps the number it had when written; audit X1).
 
 ## DEC-8: The design-decision log itself
 
@@ -214,6 +220,8 @@ Entries are numbered in order and never renumbered.
 - **History:**
   - 2026-10-26: designed. The reference 11 verified 2.42 ± 0.04; B solves on 9.5–13
     (10.9 % of ±16) and −13 to −11 (−9 not).
+  - 2026-11-27: the level is now number 127 (levels added before it moved it; the title
+    keeps the number it had when written; audit X1).
 
 ## DEC-10: Lock-in Hall (level 126, the AC arc's second intermediate)
 
@@ -244,6 +252,8 @@ Entries are numbered in order and never renumbered.
     −26). Three periods shrink the error bars (~0.8 times) for runs 1.4 times longer; the
     lower bound gives the field's window its lower part while the supply's stays above the
     guessable 22. Now B₀ 4.0–6.5 (7.8 %), the supply −36 to −24 (15 %).
+  - 2026-11-27: the level is now number 128 (levels added before it moved it; the title
+    keeps the number it had when written; audit X1).
 
 ## DEC-11: Resistive anode (Phase 1.6, a combination of the tubes and the metals)
 
@@ -1751,3 +1761,93 @@ Entries are numbered in order and never renumbered.
 - **History:**
   - 2026-11-26: designed (the owner chose the level and the capacitor; the field instead of
     the cut chosen here, the cuts measured first).
+
+## DEC-46: Real 3D physics, reduced by a symmetry where the phenomenon allows
+
+- **Status:** in use (since 2026-10-07; restated by the owner 2026-11-27)
+- **Area:** physics
+- **Choice:** the physics is always that of a 3D problem. Each phenomenon is computed in the
+  most economical form that still shows it exactly: the 3D problem reduced by a symmetry
+  where the phenomenon allows. In use: the *mirror slice* (the particle levels: charges in
+  a plane of symmetry, motion in it, the real `1/r²` field) and *z-invariance* (the tube
+  world: line charges, `−2λ ln r`, 2D boundary elements and grids). The goal is an engine
+  able to compute in full 3D; the views are 2D for now. Other reductions may be added (axial
+  symmetry, for instance); what no reduction can show waits for full 3D. Flat physics that
+  no symmetry of a 3D problem justifies (a `1/r` field between point charges in a plane) is
+  excluded.
+- **Purpose:** most of the physics shown at a cost that keeps the levels interactive,
+  without a physics no 3D system has (the owner, 2026-11-27: the symmetry that reduces the
+  computational cost is the most efficient way to show most of the physics).
+- **Alternatives:** full 3D everywhere (SPEC.md's first rule, "physics is always truly 3D":
+  the 3D fields of metals and of thousands of carriers would leave the tubes and the metals
+  out of reach for now); flat 2D physics (excluded from the start).
+- **Where:** SPEC.md §2.1 and §4; PHYSICS.md §2.11 (the z-invariant world); docs/TUBES.md
+  (Decisions 2026-10-07, 1); docs/DRUDE.md (Model).
+- **History:**
+  - 2026-09-25: SPEC.md (draft v2): physics always truly 3D, the 2D mode a mirror slice of
+    the 3D world.
+  - 2026-10-07: the owner allowed only 3D physics a symmetry justifies; the tubes became
+    z-invariant (docs/TUBES.md).
+  - 2026-11-27: restated by the owner in resolving the design documents' audit (S1, which
+    found SPEC.md still saying "always truly 3D"): the aim stays full 3D, the views are 2D
+    for now, reductions by symmetry where the phenomenon allows (possibly others than
+    z-invariance), full 3D later for what cannot be reduced. SPEC.md §2.1 and §4 say so now.
+
+## DEC-47: Wave optics on the shared FDTD (the z-invariant world)
+
+- **Status:** planned (chosen 2026-11-27; not built)
+- **Area:** physics, numerics
+- **Choice:** SPEC.md §8's wave optics in the z-invariant world's FDTD (`physics::fdtd2d`:
+  Yee, the CPML border, perfect conductors), extended by a permittivity `ε(x)` and its
+  dispersion `ε(ω)` (Lorentz or Drude media), the `E_z` polarization, light sources, and
+  goals on intensity and spot size. The preview and the verdict are the same solver at two
+  resolutions, the goal met with an error bar from their difference (as tube runs, SPEC.md
+  §2.3); the grid's numerical dispersion is measured and stated. Test references: Mie series
+  for cylinders, the Fresnel coefficients (with total internal reflection and its
+  evanescent wave), Sommerfeld's half-plane diffraction. First step (docs/HANDOFF.md,
+  *Optics*): a light source, an intensity goal, the field deciding the verdict, tube levels
+  without a cathode; first levels a double slit, a waveguide's cutoff, a cavity's resonance
+  (about 1–1.5 weeks; SPEC.md §8's whole list 6–9 weeks).
+- **Purpose:** the owner's principle (2026-11-27): extend the shared engine, a separate
+  world or solver only when necessary or very inefficient, so that optical elements
+  cooperate with the metals, carriers and beams of the same world.
+- **Alternatives:** the frequency-domain boundary integral solver SPEC.md §8 planned
+  (Helmholtz kernel, Hankel functions, Müller or PMCHWT formulation): exact up to its
+  boundary discretisation and an extension of the electrodes' BEM, but a second solver
+  beside the shared field, for steady states only (pulses by Fourier synthesis), and coupled
+  to none of that world's charges.
+- **Where:** SPEC.md §8 (*Optics*: Model, Method); docs/JACKSON.md (F:optics);
+  docs/HANDOFF.md (*Optics*); `crates/physics/src/fdtd2d.rs`; playbook P-18.
+- **History:**
+  - 2026-10-05: SPEC.md §8 planned optics with a frequency-domain boundary integral solver,
+    FDTD for pulses and animation.
+  - 2026-11-27: changed to the shared FDTD by the owner's principle (the design documents'
+    audit, S8). The FDTD exists and runs over the tube world's metal outlines; a 2D run of
+    ~10⁹ cell updates takes seconds; Klystron's field maps (200 × 88 cells, c = 1200)
+    measured 2.9e8 cell updates a second on the CPU (8 cores, f64), 2026-11-27.
+
+## DEC-48: The GPU may run the full-wave solver
+
+- **Status:** in use as a rule (since 2026-11-27); no GPU solver built
+- **Area:** numerics
+- **Choice:** the GPU, until now for visuals only, may also run a full-wave solver (the
+  FDTD) where that brings a clear benefit without slowing the visuals much (the owner,
+  2026-11-27). How its results stay reproducible where they decide a verdict is settled when
+  such a solver is designed: golden hashes, the run cache and the heavy tests' selection
+  rely on bit-for-bit runs, and WGSL has no f64 and leaves fused multiply-adds to the
+  driver's compiler (options: the verdict's run on the CPU's f64 path, or a GPU scheme shown
+  deterministic).
+- **Purpose:** speed for the wave stages (optics, the carriers' full electrodynamics,
+  cavities and waveguides): FDTD is bound by memory bandwidth, which the GPU has.
+- **Alternatives:** display only (the audit's proposal: no GPU for any field that can
+  decide a verdict; the owner chose otherwise); the CPU only (`fdtd2d`, f64, deterministic).
+- **Where:** CLAUDE.md (the authoritative path); SPEC.md §8 (Metals); playbook P-12.
+- **History:**
+  - 2026-11-27: chosen by the owner (the design documents' audit, S7), after measuring the
+    GPU's load (AMD Radeon RX 9070 XT; the game's capture mode, its 1400 × 860 window,
+    Windows' per-process GPU counter): busy 33 % at ~845 frames a second without a map
+    (~0.4 ms a frame), 43 % at ~353 with Relativistic beam's retarded-field map (~1.2 ms),
+    the frame rate bound by the CPU; at the 165 Hz display that leaves ~80–93 % of its time
+    (fullscreen 1440p, three times the pixels, not measured). Estimated from the card's
+    ~640 GB/s: ~5–10 billion f32 cell updates a second on large grids, against the CPU's
+    0.29 billion (DEC-47).

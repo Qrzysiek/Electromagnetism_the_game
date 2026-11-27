@@ -17,7 +17,8 @@ ratio", and the description cites the section or problem (planned level field `r
   Pr. 16.10–16.11, L4 Pr. 6.2), and the energy-flow view (§6.7).
 - **Set aside, with the reasons in the entries:** Pr. 1.1b (a Faraday cage of plates),
   Pr. 2.20 (the quadrupole lens is 3D), §2.10–2.11 and §3.4 (corners and edges), Pr. 15.8
-  (collisions of like particles), Pr. 11.13 (line charges), §13.6 (multiple scattering is
+  (collisions of like particles), Pr. 11.13 (a line charge moving along its length: the
+  tube world's move across theirs), §13.6 (multiple scattering is
   a Cauchy process in the slice: test MS1), Pr. 14.22 as a level (its harmonics need
   some twenty orbits and an end to the flight: test S8), Pr. 16.12 (an average over
   random interruptions, which a deterministic flight does not realise).
@@ -72,7 +73,7 @@ symmetric under z → −z: E then lies in the plane and B is along z. So:
 | **Dynamic particles** (*done*) | Level free particles (targets, with optional detectors) and player free charges with a launch velocity (drag the arrow; rapidity for relativistic levels); rigid-sphere collisions. | Pr. 13.1 knock-on and Pr. 13.2 as proper two-body levels; two-body problems with reduced mass (§12.6 / Pr. 12.13 Darwin); Rutherford scattering with a recoiling target; Pr. 14.6 collision radiation with both partners moving |
 | **F:plasma** (neutralizing background) | A beam or cloud with a uniform fixed neutralizing background. | Pr. 7.12 plasma oscillations; §7.5 plasma frequency; ion channels |
 | **F:antennas+** (more antenna types) | Magnetic dipole (AC loop in plane, moment along z) and centre-fed linear antenna in the plane. | §9.3 magnetic dipole fields; Pr. 9.14; §9.4 centre-fed antenna, Pr. 9.16; §9.12 |
-| **F:optics** (wave optics, planned after dielectrics: `SPEC.md` §8) | Mirrors, prisms, lenses, apertures and gratings of free shape, uniform along z, with dispersive ε(ω), solved as waves (a frequency-domain boundary integral solver, or FDTD). | §7.3–7.4 reflection and refraction (Fresnel, Brewster, total internal reflection and its evanescent wave), §7.5–7.11 dispersion as a continuum, Ch. 8 waveguides and fibres, Ch. 10 Mie scattering, diffraction and Babinet, §13.4 Cherenkov and §13.7 transition radiation |
+| **F:optics** (wave optics, planned after dielectrics: `SPEC.md` §8) | Mirrors, prisms, lenses, apertures and gratings of free shape, uniform along z, with dispersive ε(ω), solved as waves in the tube world's FDTD (`physics::fdtd2d` with ε(x) and ε(ω); DEC-47). | §7.3–7.4 reflection and refraction (Fresnel, Brewster, total internal reflection and its evanescent wave), §7.5–7.11 dispersion as a continuum, Ch. 8 waveguides and fibres, Ch. 10 Mie scattering, diffraction and Babinet, §13.4 Cherenkov and §13.7 transition radiation |
 | **F:image-force** (electrode image force) | The force of a particle's own induced charges on electrodes (today a bound, `IMAGE_FORCE_LIMIT`). | Pr. 1.13, Pr. 3.19–3.20 (induced charge between grounded plates, Green reciprocity); vacuum tubes (SPEC "inside components") |
 
 ## Built levels
@@ -244,7 +245,7 @@ at Γ = ω₀²τ), L4 (Pr. 6.2, the fields in Heaviside's and Feynman's forms).
 - **§5.10–5.12 magnetized sphere, permanent magnets, magnetic shielding.** The materials stage (F:dielectric analogue for μ).
 - **§5.15 Faraday's law.** Betatron (induction accelerator): the "2:1 rule", with the orbit flux twice the flux at the orbit field. F:ramp.
 - **§5.17 inductances.** The circuits stage (SPEC). Its groundwork is built as tests: *Z2*, the mutual inductance of coplanar coils as linked flux (Pr. 5.28's closed form, Pr. 5.34(c)'s series for side-by-side loops); *Z3*, a ring's self-inductance from its own vector potential (Pr. 5.32; the corrections are of order (b/a)², with coefficient (1/8) ln(8a/b) + 1/16).
-- **§5.18 eddy currents.** OUT (conductors as media).
+- **§5.18 eddy currents.** BUILT in the tube world (the Drude metals' carriers, a swinging solenoid; arc 13, docs/CURRICULUM.md): *Eddy currents*, *Eddy currents in silicon*, *Laminations*. (Was OUT, conductors as media, until the metals of 2026-10-14.)
 
 ### Ch. 6: Maxwell equations, conservation laws
 
@@ -286,7 +287,7 @@ at Γ = ω₀²τ), L4 (Pr. 6.2, the fields in Heaviside's and Feynman's forms).
 
 - **§11.2 experiments; Pr. 11.19–11.21: decays in flight.** Lifetime dilation; Λ → pπ kinematics (Pr. 11.20) (reconstruct the parent from the two tracks in B). F:decay.
 - **§11.3–11.5 kinematics.** NOW (every relativistic level).
-- **Pr. 11.13 moving line charge.** E and B transform. Needs line charges, which the game does not have (a moving point charge's field is shown by the particle field view).
+- **Pr. 11.13 moving line charge.** E and B transform. Re-examined 2026-11-27: the tube world's carriers and projectiles are line charges (PHYSICS.md §2.11), but they move across their length, in the plane, and its magnetic field is B_z, made by currents in the plane. The problem's wire moves along its length: a current along z, whose magnetic field lies in the plane (the other polarization, E_z with B in the plane, planned with optics: SPEC.md §8), carried by a velocity along z that the world's particles do not have. Still set aside until both exist (a moving point charge's field is shown by the particle field view).
 - **Pr. 11.17–11.18 fields of a fast charge.** The flattened "pancake" field (γ). A view, NOW (particle field map).
 - **§11.8 Thomas precession; §11.11 BMT.** F:spin.
 - **§11.10 field transformations.** A level: in the frame moving with v = E×B/B² the electric field vanishes (the §12.3 drift explained). NOW (a text plus a drift level).
@@ -408,5 +409,5 @@ These need motion or fields out of the plane, so they wait for the 3D stage.
 
 ## Out of reach (all dimensions)
 
-- Media: energy loss in matter (§13.2–13.3), eddy currents (§5.18). (Wave optics, reflection and refraction, dispersion, waveguides, scattering and diffraction, Cherenkov and transition radiation moved to F:optics, a planned stage.)
+- Media: energy loss in matter (§13.2–13.3). (Eddy currents, §5.18, are built in the tube world's metals. Wave optics, reflection and refraction, dispersion, waveguides, scattering and diffraction, Cherenkov and transition radiation moved to F:optics, a planned stage.)
 - Quantum topics: the Dirac quantization condition (§6.12), nuclear and atomic applications beyond classical estimates (§9.11, Ch. 15 decays except as classical sudden-creation radiation).

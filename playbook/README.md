@@ -7,7 +7,7 @@ project, extracted so another repository can start with it:
   for any repository, B for numerical or scientific code, C for a Rust workspace, D for an
   interactive simulation or educational game, and E for Claude Code on Windows.
 - [`DECISIONS.md`](DECISIONS.md): the process and tooling decisions behind those rules
-  (P-0 to P-17). Each gives the choice, why it was made, what was turned down, and what to
+  (P-0 to P-18). Each gives the choice, why it was made, what was turned down, and what to
   adapt. Most rules came from a failure here, and the entry says which.
 
 The game's own decisions (its physics, levels and display) stay in `docs/DECISIONS.md`.

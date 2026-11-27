@@ -227,7 +227,10 @@ Entries are numbered in order and never renumbered.
   - elementary functions (`sin`, `exp`, `atan2`, …) from a portable library (the `libm`
     crate), never the platform's C library. `clippy.toml` disallows the std methods.
 
-  The GPU is for visuals only.
+  The GPU is for visuals, and for a heavy solver (here the full-wave field) only where that
+  brings a clear benefit without slowing the visuals much (the owner, 2026-11-27, DEC-48);
+  where such a solver decides results, its reproducibility is settled with its design
+  (f32, the driver's own compiler and its fused multiply-adds differ between machines).
 - **Why:** the golden hashes differed between Windows and Linux CI until the elementary
   functions moved to `libm`: `atan2` in an acceptance margin. Determinism is what makes
   golden hashes, the hash-keyed run cache (keyed by every input including the executable)
@@ -345,3 +348,17 @@ For an interactive simulation or educational game (this project's levels):
   in the heavy tier.
 - **Adapt:** the rules are about the player's understanding, not about physics. The
   thresholds (30 s, 5 %) are this owner's.
+
+## P-18: One shared engine, extended (the owner, 2026-11-27; DEC-47)
+
+- **Choice:** a new feature extends the engine that exists (its world, solvers and content
+  format); a separate world or solver only where that is necessary or very inefficient.
+  Here wave optics goes into the tube world's FDTD instead of the boundary-integral solver
+  first planned beside it.
+- **Why:** every element should cooperate with every other at each scale (a lens beside a
+  metal, a beam through a cavity). A second solver for the same field is a second model
+  to validate and keep consistent, and its elements cannot meet the others'.
+- **Alternatives:** a specialised solver per feature (often more accurate for its own
+  case, e.g. a boundary-integral solver for steady scattering, but isolated): kept as a
+  test reference where it is exact.
+- **Adapt:** as is.

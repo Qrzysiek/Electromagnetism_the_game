@@ -247,7 +247,8 @@ against references fixed before measuring, and the symmetry and conservation tes
 level fields with editor controls and `check_editable`; new marks with legend rows; new
 element kinds through `scripts/pairs.py`. Every level: designed by scans, its windows at
 least 5 % (clear of 0, the ends and the halves' middles), golden hash, `docs/LEVELS.md`,
-its scales (`scales.rs`), a capture; the full suite; fast-forwarded to main.
+its scales (`scales.rs`), a capture; the fast tier and the affected heavy tests
+(`affected.py`, DEC-16); fast-forwarded to main.
 
 **Arcs.** The metals arc keeps the sensors (the bridge, the Corbino disc). Three new arcs,
 each with its introductions, intermediates and a finale (docs/CURRICULUM.md): *Inside the
@@ -376,6 +377,12 @@ magnetoresistance) instead of the planned cut, which at these frequencies is a c
    Corbino magnetoresistance against Drude's 1 + (ω_c τ)², its quarter-turn symmetry.
    **Corbino disc** (metals); **Generator** (a cut ring in the swinging solenoid, contacts
    either side of the cut on a load: Faraday's law driving a circuit; AC and induction).
+   *At risk (2026-11-26, measured on strips for Thermal noise: DEC-45,
+   `prototypes/noise/DESIGN.md`): at the levels' frequencies a cut is a capacitor, about 0.6
+   across a slit 4 long (its faces a screening length apart, as much as a contact's own
+   capacitance), which may carry the ring's current past a load across it; and a partial
+   cut's neck has a resistance that changes with each realization. Measure a cut ring
+   before designing the level.*
 4. **A uniform AC electric field** (`TubeSpec` gains E(t), the electrodes' response a
    further unit system, an AM waveform; 3–4 days). Tests: an isolated plate's polarization
    against the electrostatic solution; a ring's shielding against the Drude dielectric

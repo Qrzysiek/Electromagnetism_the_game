@@ -2,45 +2,54 @@
 
 Read this instead of the previous sessions' transcripts. Project rules: `CLAUDE.md`; the
 self-field plan and its log: `docs/DARWIN.md` §4–5; the metals' plan: `docs/DRUDE.md`
-"Implementation plan"; decisions: `docs/DECISIONS.md` (DEC-45 the latest).
+"Implementation plan"; decisions: `docs/DECISIONS.md` (DEC-48 the latest committed; DEC-49
+in the working tree, below).
 
 Levels are named here, not numbered: the numbers move when a level is added (the Corbino
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
 quoted (#34, #61) are a past session's list, kept as labels only.
 
-## Start here (the session of 2026-11-27, night)
+## Start here (the session of 2026-11-27, afternoon: the design documents' audit resolved)
 
 **State.** Committed on `worktree-tubes-next`, **nothing pushed** (`main` and `origin/main`
-stay at `453f091`): `e9e2d13` Thermal noise (below), `2549521` the `affected.py` fix (a new
-level's tests had a 600 s hang limit: DEC-16's history), then the audit archive and this
-handoff. Heavy tests: all 533 selected (a new type variant); 532 verdicts passed, and
-`repeated::129_thermal_noise`, killed at that limit, passed by name (5081 s). The coverage of
-the 404 others was refreshed overnight (5 h 47 min, all passed), and the stale record rerun
-after it (06:17): `python scripts/affected.py status` selects nothing (533 recorded). The
-owner asked for the PC to sleep when the work was done.
+stay at `453f091`): `e9e2d13` Thermal noise (below), `2549521` the `affected.py` fix (DEC-16's
+history), `e1fddee` the audit archive, then the audit's resolution (one documentation
+commit: the owner's 27 decisions on its page, `audits/2026-11-27_design-docs/RESOLUTION.md`,
+25 as proposed, S1 and S7 the owner's own; new DEC-46 to DEC-48, OP-2 and OP-3, playbook
+P-18) and this handoff.
 
-**Waiting on the owner (2026-11-27), besides the four items below:**
+**In the working tree, not committed: T2, the preview budget per world** (`crates/level/
+src/cost.rs`: a tube level's meters by the owner's timing rule, 30 s and 3 min, high within
+the 100 % allowance; test `budgets_per_world`), with its DEC-49 entry, TUBES.md's question 4,
+CLAUDE.md's budgets line, the playbook's P-17 and its RESOLUTION.md rows. Checked: fmt,
+clippy, the fast tier (382 passed). It adds a constant and a field, so `affected.py` selects
+all 533 heavy tests: the owner chose (2026-11-27) to run them unattended from the
+afternoon, `python scripts/refresh_coverage.py` (verdicts ~1.5 h, then coverage ~10 h;
+`/progress`, job `coverage-refresh`; log `target/scratch/t2_heavy_run.log`). **When it
+ends:** check that every verdict passed (`python scripts/affected.py status` selects
+nothing), commit T2 with `python scripts/affected.py note` in the message, and write both
+commits' hashes into `audits/README.md` and RESOLUTION.md. Do not change engine code before
+it ends (the records snapshot the files).
+
+**Waiting on the owner (2026-11-27), besides the items below:**
 
 1. **Push** the commits and fast-forward `main`?
-2. **The design documents' audit** (`audits/2026-11-27_design-docs/AUDIT.md`, 27
-   contradictions: 6 high, 10 medium, 11 low; the page shown to the owner is linked there):
-   apply the fixes as one documentation commit, and T2 (the preview budget: `cost.rs` keeps
-   1 s and 20 s against the owner's 30 s and minutes) as a separate code change? Record
-   verdicts in its `RESOLUTION.md`.
-3. **Optics** (the owner's question, "how far are we from it"): the owner's principle
-   (2026-11-27): extend the shared engine, a separate world or solver only when necessary or
-   very inefficient. Proposed and waiting: optics in the tube world on `physics::fdtd2d` (it
-   already runs over the tube's metal outlines), step A (a light source, an intensity goal,
-   the field authoritative for the verdict at two resolutions, tube levels without a
-   cathode, the tests; first levels: double slit, a waveguide's cutoff, a cavity's
-   resonance) about 1–1.5 weeks; then ε(x) (lenses, total internal reflection, Brewster), ε(ω)
-   (prisms; a Drude medium gives Shiny and Transparent metal as continua), the E_z
-   polarization, free-curve shapes: 6–9 weeks for SPEC.md §8's list. FDTD as the main method
-   (preview and verdict), the exact solutions (cylinder scattering, Fresnel) as test
-   references, instead of SPEC.md §8's boundary-integral solver: SPEC.md §8, a DECISIONS.md
-   entry and the playbook to change with it (audit finding S8).
-4. **The backlog item** "ball lightning" (`docs/DRUDE.md` Phase 4) is recorded, not
+2. **Optics: the method is decided** (DEC-47, the owner's principle: the shared FDTD, preview
+   and verdict at two resolutions, the exact solutions as test references; SPEC.md §8
+   rewritten). Step A, when the owner schedules it: a light source, an intensity goal, the
+   field deciding the verdict, tube levels without a cathode, the tests; first levels a
+   double slit, a waveguide's cutoff, a cavity's resonance; about 1–1.5 weeks. Then ε(x)
+   (lenses, total internal reflection, Brewster), ε(ω) (prisms; a Drude medium gives Shiny
+   and Transparent metal as continua), the E_z polarization, free-curve shapes: 6–9 weeks
+   for SPEC.md §8's list. The GPU may run the FDTD where that pays without slowing the
+   visuals much (DEC-48); where it decides a verdict, its reproducibility is to be settled
+   in that design (CLAUDE.md).
+3. **The backlog item** "ball lightning" (`docs/DRUDE.md` Phase 4) is recorded, not
    scheduled; keep its table of pieces current as features land.
+4. **Four findings of 2026-11-15, still open** (*History*): Ramp the coil's text (its
+   induced field slows the ion), Synchrotron light's reality remark (its energy loss per
+   turn), Mains hum's "imaging lens" (it is not one), and whether a Glass screen variant
+   where a dielectric visibly weakens a field is wanted.
 
 ## The session of 2026-11-26, evening: Thermal noise built
 
@@ -142,56 +151,6 @@ with editor support and `check_editable`, new marks with legend rows, `scripts/p
 DECISIONS.md entries; then the pre-commit checks and `affected.py run`. The level document
 is postponed with the rest (the owner, 2026-11-26).
 
-## Waiting on the owner (the session of 2026-11-15, 04:20–12:00)
-
-The owner's instructions for that session: make progress on this plan until noon, run no
-new test suites (the next night runs them), take the recommended choice where confident and
-list the others here.
-
-- **Tests owed by the night run: run 2026-11-16 at `892f724`, all pass.** `cargo fmt --check`
-  clean; `cargo clippy --workspace --all-targets -- -D warnings` clean; the fast tier
-  (`cargo nextest run --workspace`) 378 of 378 in 299 s; `py -3.14 -m mypy` no issues in 31
-  files; `py -3.14 -m pytest` 52 passed; `python scripts/affected.py run` 0 of 529 selected
-  (the code changed since `1d483cc` is the Scales header in `crates/game/src/ui/mod.rs` and
-  Glass screen's texts; the 529 last passed on 2026-11-15). The main checkout shows all 529
-  selected only because main is behind this branch, whose code the records hold.
-- **Nothing pushed.** `1d483cc` (the thermal-wall contacts, its 529 heavy verdicts passed)
-  and the later commits are on `worktree-tubes-next` only; pushing, fast-forwarding main
-  and rebuilding the game there wait for the owner (as the session of 2026-11-14 left it).
-- **The thermal-noise level's capacitance control** (Next, item 1;
-  `prototypes/noise/LEVEL_CHECKS.md`): the plan's control, a grounded plate beside the
-  player's floating contact, moves its capacitance by at most 15 % (the ratio by at most 7 %,
-  less than its statistical error: the verdict's error bar is ±19 % on the ratio, ±14 % on the
-  decay), so the two goals could not pin `C`; a control must move `C` by a factor of two or
-  more. Options: (1) a capacitor as the player's control, a lumped capacitance on the contact
-  chosen from a list or a log slider over a decade (the engine has `circuits[].capacitance`;
-  a new control kind: recommended); (2) a geometry where a plate dominates (a small contact,
-  a long plate, plates allowed nearer: unlikely to reach a factor of two); (3) longer windows
-  (halving the bars costs four times the preview, past 30 s); (4) the pace alone, an
-  introduction only. The rest is measured and fine (RC about 2, preview 24.4 s, verification
-  112.5 s). Not chosen here: a new control kind is a design choice.
-- **Glass screen's message changed** (Next, item 2): the level was the dielectrics'
-  introduction as "a glass screen"; it now says the glass polarizes and does not screen,
-  which is what it does. Chosen without asking, as the only text the physics allows. The
-  alternative, a level where a dielectric visibly weakens a field, needs another design (a
-  slab tall enough to approach the infinite one is too slow to solve, and even that leaves
-  0.73 of the field beyond it); say if you want one.
-- **Ramp the coil's text** (found with its document, the session of 2026-11-15 evening;
-  `docs/levels/ramp_the_coil/NOTES.md`): the description says the induced field "pushes the
-  ion along a little"; at every rate that solves it slows the ion, by about a tenth of its
-  speed (the work −0.091 of `T0` 0.5 on the reference). Not changed: a wording such as "which
-  here slows the ion a little" would match.
-- **Synchrotron light's reality remark** (`docs/levels/synchrotron_light/NOTES.md`): "radiates
-  0.1 % of its energy per turn" is about 20 % of the kinetic energy (2 % of the total) in the
-  first turn, 82 % of `T0` over the reference's twelve turns. Not changed.
-- **Mains hum's "imaging lens"** (`docs/levels/mains_hum/NOTES.md`): the reality entry (and
-  LEVELS.md's row) call the reference an imaging lens that cancels the launch angle. Measured,
-  it is not one: the arrival height's sensitivity to the start's angle is only halved (12.5
-  against 28 on the empty board); the detector sits at the charges' focus for parallel starts
-  (−0.006 to the start's height), and downward angles are folded back by the lower charge. It
-  solves all four phases (and all 72 of a 5° sweep), the closest 0.02 inside an edge. Either the
-  remark describes that, or the level gets a reference that images, if one exists. Not changed.
-
 ## Next
 
 Reviewed 2026-11-14 against the tree, the plans and the tools' reports; *Start here* above
@@ -273,12 +232,13 @@ In order:
    2026-11-15 in DRUDE.md Progress, *Open*: not the macroparticles' mutual scattering, not the
    frame spacing; the error grows with the carriers' number and the step together) (*State* and *The Transformer*
    below): the AC mobility's phase through a level (Carriers' inertia and every phase goal
-   at ωτ ≈ 1 wait on it), and the dense coupled rings' dynamics (V-D10: an accurate
-   Transformer in Self-inductance's metal waits on it).
+   at ωτ ≈ 1 wait on it; `docs/OPEN_PROBLEMS.md` OP-2), and the dense coupled rings'
+   dynamics (V-D10: an accurate Transformer in Self-inductance's metal waits on it; OP-3).
 4. **Levels the engine can build as it is.** With the frequency slider (DRUDE.md Phase 2
    item 2): Tuned tank, Plasma resonance. With the rings (item 3): the Generator, to check
    first against the cut-ring finding below (at the levels' frequencies the slit's own
-   capacitance may carry the current past a load across it; not measured). Phase 1's
+   capacitance may carry the current past a load across it; measured on strips, DEC-45: a
+   slit 4 long about 0.6; a cut ring itself not yet). Phase 1's
    remainder: Relaxation, Calibrated field, Resistive anode (DEC-11, in design: the steering
    too weak so far).
    Two arcs have no master level yet (docs/CURRICULUM.md): the transistors (Flip-flop
@@ -605,3 +565,60 @@ document (`scripts/level_docs.py new`); `docs/LEVELS.md`; a capture.
 - The Bash guard refuses compound commands with computed values: write small Python scripts in
   `target/scratch` and run them. Windows file locks (Errno 22): retry.
 - Never send clicks or keys to the desktop; captures through the game's own `EM_CAPTURE`.
+
+## History
+
+Earlier sessions' sections, kept for their findings once their state was superseded.
+Still open from them: the texts of Ramp the coil, Synchrotron light and Mains hum, and a
+Glass screen where a dielectric visibly weakens a field (listed in *Waiting on the owner*,
+*Start here*).
+
+### Waiting on the owner (the session of 2026-11-15, 04:20–12:00)
+
+The owner's instructions for that session: make progress on this plan until noon, run no
+new test suites (the next night runs them), take the recommended choice where confident and
+list the others here.
+
+- **Tests owed by the night run: run 2026-11-16 at `892f724`, all pass.** `cargo fmt --check`
+  clean; `cargo clippy --workspace --all-targets -- -D warnings` clean; the fast tier
+  (`cargo nextest run --workspace`) 378 of 378 in 299 s; `py -3.14 -m mypy` no issues in 31
+  files; `py -3.14 -m pytest` 52 passed; `python scripts/affected.py run` 0 of 529 selected
+  (the code changed since `1d483cc` is the Scales header in `crates/game/src/ui/mod.rs` and
+  Glass screen's texts; the 529 last passed on 2026-11-15). The main checkout shows all 529
+  selected only because main is behind this branch, whose code the records hold.
+- **Nothing pushed** (then; pushed since: `main` and `origin/main` at `453f091`). `1d483cc` (the thermal-wall contacts, its 529 heavy verdicts passed)
+  and the later commits are on `worktree-tubes-next` only; pushing, fast-forwarding main
+  and rebuilding the game there wait for the owner (as the session of 2026-11-14 left it).
+- **The thermal-noise level's capacitance control** (Next, item 1;
+  `prototypes/noise/LEVEL_CHECKS.md`): the plan's control, a grounded plate beside the
+  player's floating contact, moves its capacitance by at most 15 % (the ratio by at most 7 %,
+  less than its statistical error: the verdict's error bar is ±19 % on the ratio, ±14 % on the
+  decay), so the two goals could not pin `C`; a control must move `C` by a factor of two or
+  more. Options: (1) a capacitor as the player's control, a lumped capacitance on the contact
+  chosen from a list or a log slider over a decade (the engine has `circuits[].capacitance`;
+  a new control kind: recommended); (2) a geometry where a plate dominates (a small contact,
+  a long plate, plates allowed nearer: unlikely to reach a factor of two); (3) longer windows
+  (halving the bars costs four times the preview, past 30 s); (4) the pace alone, an
+  introduction only. The rest is measured and fine (RC about 2, preview 24.4 s, verification
+  112.5 s). Not chosen here: a new control kind is a design choice.
+- **Glass screen's message changed** (Next, item 2): the level was the dielectrics'
+  introduction as "a glass screen"; it now says the glass polarizes and does not screen,
+  which is what it does. Chosen without asking, as the only text the physics allows. The
+  alternative, a level where a dielectric visibly weakens a field, needs another design (a
+  slab tall enough to approach the infinite one is too slow to solve, and even that leaves
+  0.73 of the field beyond it); say if you want one.
+- **Ramp the coil's text** (found with its document, the session of 2026-11-15 evening;
+  `docs/levels/ramp_the_coil/NOTES.md`): the description says the induced field "pushes the
+  ion along a little"; at every rate that solves it slows the ion, by about a tenth of its
+  speed (the work −0.091 of `T0` 0.5 on the reference). Not changed: a wording such as "which
+  here slows the ion a little" would match.
+- **Synchrotron light's reality remark** (`docs/levels/synchrotron_light/NOTES.md`): "radiates
+  0.1 % of its energy per turn" is about 20 % of the kinetic energy (2 % of the total) in the
+  first turn, 82 % of `T0` over the reference's twelve turns. Not changed.
+- **Mains hum's "imaging lens"** (`docs/levels/mains_hum/NOTES.md`): the reality entry (and
+  LEVELS.md's row) call the reference an imaging lens that cancels the launch angle. Measured,
+  it is not one: the arrival height's sensitivity to the start's angle is only halved (12.5
+  against 28 on the empty board); the detector sits at the charges' focus for parallel starts
+  (−0.006 to the start's height), and downward angles are folded back by the lower charge. It
+  solves all four phases (and all 72 of a 5° sweep), the closest 0.02 inside an edge. Either the
+  remark describes that, or the level gets a reference that images, if one exists. Not changed.

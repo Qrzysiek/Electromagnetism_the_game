@@ -106,3 +106,105 @@ meanwhile. Resolved entries stay, marked resolved. Maintained with the `open-pro
   scaled metal's (a slow, Hall-coupled surface-charge mode, an edge-magnetoplasmon analogue)
   and the levels need a denser metal or slower fields; if not, look for the particles'
   departure (the softening against the Debye length, 0.05 against 0.28; the time step).
+
+## OP-2: The AC mobility's phase through a level
+
+- **Status:** open since 2026-11-02 (logged here 2026-11-27 at the owner's decision on the
+  design documents' audit, P1). A border case: a question about the behaviour of the
+  project's own scheme, open to our knowledge; the search was short (below).
+- **Arose in:** `docs/DRUDE.md` Phase 2 item 2 (a drive's frequency on a slider, DEC-30): the
+  plan's test of the AC conductivity through a level, its draft in
+  `prototypes/ac_mobility_test.rs`; the scans `prototypes/ac_mobility_probe.rs` (the
+  macroparticles, step and frame spacing set from the environment) and their outputs
+  `prototypes/ac_mobility_scans.out`; the record in DRUDE.md, *Progress*, *Open: the AC
+  mobility through a level*.
+- **Question:** Ohm's law's strip (the levels' metal: `q/m = −1`, thermal speed 2, ℓ = 1,
+  cores of radius 0.001 so that the medium's own correction is −0.4 %) driven by a sine of
+  amplitude 10: the carriers' drift over the strip's middle against the mean field there
+  (the potential's drop across it), fitted at ω over 16 and 24 periods, should follow the
+  Boltzmann equation's complex mobility (D2's `mobility`). Its magnitude does; its phase lags
+  3–4° less than the theory at ωτ ≈ 1. What in the level (not in D2's periodic box, which
+  lags 1.3° less at the same ω/κs) takes the 2.5–3° away? An answer: the error's source and
+  its scaling with the step and the carriers per area, so that a phase goal can be given an
+  error bar the verification bounds, or a fix that makes it converge.
+- **Why it matters:** levels whose answer is a phase at ωτ ≈ 1 wait on it: Carriers' inertia
+  (at ωτ = 1 the current lags 45°: a phase goal), and every phase goal near ωτ ≈ 1. The
+  Transformer's heat goals do not depend on it.
+- **Known:** at ω/κs = 0.4 measured 0.2245 ∠−9.5° against the theory's 0.2255 ∠−12.4° (5.2 %
+  as a complex number); at 1.2, 0.1970 ∠−26.4° against 0.1915 ∠−30.4° (7.6 %; D1 and D2
+  require 5 %), three seeds, within about 1° of each other. Ruled out: the frames' timing
+  (the driven contact's potential in each frame is `10 sin ωt` at its time to 1e-7); the
+  walls' layers (the inner band, 1.25 from the walls, lags less still: −24.8°); the
+  macroparticles' mutual scattering (the shortfall grows as they get lighter: −27.2°, −27.5°,
+  −25.7°, −22.2° at 50, 100, 200, 400 carriers per area, four seeds each, 2026-11-15); the
+  frame spacing (the same runs read from every 2nd, 4th, 8th frame: −27.2°, −26.7°, −26.8°,
+  −27.1°). The step matters: at ω/κs = 1.2, seed 1, steps 0.035, 0.0175, 0.00875 give −26.5°,
+  −27.3°, −28.2°; at half the step 50 per area reach −28.9° (2.9 %, within 5 %), 400 per area
+  −25.1° (10.3 %). The error grows with the carriers' number and the step together, which
+  points at a step error in how the carriers' own field acts on them (the space-charge
+  response), not at the collisions.
+- **Literature checked:** a web search (2026-11-27) for particle-in-cell or ensemble Monte
+  Carlo AC conductivity, its phase and the time step's error. Closest: ensemble Monte Carlo
+  coupled to FDTD for the AC conductivity of doped silicon, graphene and MoS₂ (the
+  University of Wisconsin group's papers, e.g. Willis et al., J. Appl. Phys. 2011), which fit
+  Drude parameters to the simulated curves but quantify no phase error of the scheme; PIC
+  with Monte Carlo collisions degrading kinetic properties with the step and the particles
+  per Debye length (no AC phase). Nothing on the phase of a self-consistent particle model's
+  response against the Boltzmann equation.
+- **Attempts:** in-session scans on 2026-11-02 and 2026-11-15 (a few hours each): the frames'
+  timing, the walls' layers, the macroparticles' weight, the frame spacing and the step, as
+  above.
+- **Workaround in use:** no level has a phase goal at ωτ ≈ 1; Carriers' inertia waits (docs/
+  HANDOFF.md, the plan). Lock-in Hall's phase goal is at ωτ ≪ 1 and is verified.
+- **Next steps:** the step at 400 carriers per area down to a quarter; the same scan in D2's
+  periodic box with the carriers' field switched on (separates the space-charge response
+  from the level's geometry); then a derivation of the leapfrog's phase error for a driven,
+  screened plasma with collisions (the Wolfram Engine) to compare with the measured slope.
+
+## OP-3: Dense coupled rings: the outer ring screens the inner one too little
+
+- **Status:** open since 2026-11-02 (logged here 2026-11-27 at the owner's decision on the
+  design documents' audit, P1). A border case: a question about the behaviour of the
+  project's own scheme, open to our knowledge; the search was short (below).
+- **Arose in:** the carriers' own magnetic field (the Darwin limit, DEC-13; DEC-34, DEC-35),
+  validation V-D10 in PHYSICS.md §2.12 (*Two metals*; its table's row V-D10, recorded, not
+  asserted); docs/HANDOFF.md, *The dense rings' dynamics is off*; the Transformer's design.
+- **Question:** V-D9's two nested rings in a dense metal like Self-inductance's first design's
+  (density 60, 35 carriers per area, ~2750 macroparticles; c = 24, `c/ω_p` ≈ 0.87; dt 0.0072,
+  `ω_p dt` ≈ 0.2; V-D8's drive). Each ring alone agrees with the exact eddy-current solution
+  within a few per cent; together, the drive's work on the inner ring (no heat measure in
+  it) is 12 % above the exact (+17.5 % at half the step), and the field in the gap 6.7 %
+  above it (0.752 of the drive's against 0.705, the phase right). Why does the outer ring
+  screen its hole too little when a second dense ring sits inside it, and what resolution
+  (the self-field's cell, the step, the carriers per area) makes the split between the
+  drive's work and the rings' exchange converge? An answer: the error's source and scaling,
+  or a scheme that removes it at the levels' resolution.
+- **Why it matters:** an accurate Transformer (nested rings in Self-inductance's metal) waits
+  on it, and so does any level with dense, strongly coupled metals.
+- **Known:** the heats by the drive's work and the exchange: inner +20 %, outer +0.25 % (at
+  dt 0.0036, +9.3 % and +5.6 %), against V-D8's 5 %; the rings' total heat 5–6 % high at
+  either step. Not the dense metal's σ (each ring alone: inner −3.5 %, outer +1.9 %, one seed
+  each). Not the gap's resolution (a gap of four cells: the inner ring still +19.5 %). The
+  self-field's cell matters: at 0.125 (`c/ω_p` over 7 cells instead of 3.5) the inner ring's
+  heat is +0.3 % and the outer's +6.3 % (one seed), but the inner ring's drive's work stays
+  +21 % and the outer ring's power to it as much below: the split, not the heat, is still off
+  (the inner current's phase). Two seeds at that cell (V-D11, not kept): inner +7.2 % (seeds
+  +0.3 % and +14.2 %), outer +3.7 %, the exchange −2.9e-3 of the heat: heavy macroparticles
+  scatter the inner ring's heat by ±7 % a seed.
+- **Literature checked:** a web search (2026-11-27) for Darwin particle-in-cell codes with
+  inductively coupled conductors and their grid resolution against the skin depth. Closest:
+  2D Darwin PIC codes for inductively coupled plasmas (Physics of Plasmas 2025; arXiv
+  2409.19559), which resolve the skin layer but report no mutual-screening error between
+  nested conductors; PIC studies stating that an unresolved collisionless skin depth heats
+  the plasma artificially. Nothing on two strongly coupled dense conductors in a Darwin
+  model.
+- **Attempts:** in-session on 2026-11-02 (scratch runs, one or two seeds each): each ring
+  alone, the gap's resolution, the self-field's cell, the step, as above.
+- **Workaround in use:** the levels' self-field cell is 0.25 (`TubeSpec::self_field_cell`,
+  DEC-36, lets a level set it); no level couples dense rings. The Transformer is an
+  interlude, not a level (SPEC.md §14; the cost of a finer cell and more carriers is an
+  interlude's).
+- **Next steps:** V-D10 at the cell 0.125 with more carriers per area and several seeds, to
+  separate the cell's bias from the macroparticles' scatter; the inner current's phase
+  against the exact solution's; the splitting's first-order error (Y25) on the coupled
+  system, which an implicit-midpoint scheme would remove (DEC-13's history).
