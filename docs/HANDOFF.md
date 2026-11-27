@@ -2,13 +2,13 @@
 
 Read this instead of the previous sessions' transcripts. Project rules: `CLAUDE.md`; the
 self-field plan and its log: `docs/DARWIN.md` §4–5; the metals' plan: `docs/DRUDE.md`
-"Implementation plan"; decisions: `docs/DECISIONS.md` (DEC-49 the latest).
+"Implementation plan"; decisions: `docs/DECISIONS.md` (DEC-50 the latest).
 
 Levels are named here, not numbered: the numbers move when a level is added (the Corbino
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
 quoted (#34, #61) are a past session's list, kept as labels only.
 
-## Start here (the session of 2026-11-27: the design documents' audit resolved; the heavy tests' selection sharpened; the documents consolidated)
+## Start here (the session of 2026-11-27: the design documents' audit resolved; testing rebuilt for the least total time; the documents consolidated)
 
 **State.** Committed on `worktree-tubes-next`, **nothing pushed** (`main` and `origin/main`
 stay at `453f091`): `e9e2d13` Thermal noise (below), `2549521` the `affected.py` fix (DEC-16's
@@ -19,19 +19,28 @@ P-18), `ff2c100` T2 (below), `b52ce4e` the heavy tests' selection (below), then 
 documents consolidated (the GPU rule widened by the owner, DEC-48's history; `docs/TOOLS.md`
 new, the tools' reference moved out of CLAUDE.md and README.md; README.md's *Documentation*
 map; SPEC.md §11 pointing to PHYSICS.md §9; this file's superseded sections moved to
-*History*).
+*History*), and the testing rebuilt by the owner's criterion (below, DEC-50).
+
+**Testing by the least total time** (the owner, 2026-11-27: "What solution will save the most
+total time spent on the testing related tasks while still ensuring that the code works
+properly? That should be the optimization criterion"; DEC-50, `docs/TESTING.md`, CLAUDE.md's
+*Workflow*). One heavy test per level (`level::<level>`, 129) computing its runs once, where
+five tests computed them four times; selection by inputs alone (any engine code change: every
+level), no coverage; the heavy run once per batch (before a push, and before a long computation
+builds on a changed engine; the sample, one level per feature, `crates/level/tests/sample.txt`,
+a quick check where one helps); each commit's checks by what it changed (`affected.py note`). Measured:
+all 129 ok in 23.7 min (1.31 test-hours against 5.87), every golden hash unchanged. CI's golden job had lost two renumbered levels since 2026-11-05: now by slug,
+failing on a slug that names nothing. Once `main` has this, delete the main checkout's
+`target/affected/build`, `prof`, `items.json` and `records.json` (the coverage's leftovers;
+the new records are `verdicts.json` beside them).
 
 **T2, the preview budget per world** (`crates/level/src/cost.rs`: a tube level's meters by
 the owner's timing rule, 30 s and 3 min, high within the 100 % allowance; test
 `budgets_per_world`; DEC-49), with TUBES.md's question 4, CLAUDE.md's budgets line and the
 playbook's P-17. Checked: fmt, clippy, the fast tier (382 passed), and all 533 heavy tests
-(it adds a constant and a field; the owner chose to run them unattended, 2026-11-27): 533
-ok in 1 h 30 min. Their coverage was not rerun: the owner asked why the heavy tests ran for
-hours after changes that could not affect them, and `affected.py` now follows declarations
-by name and carries coverage over where nothing a test executed changed (DEC-16's history,
-`docs/TESTING.md`): T2's 404 instrumented runs (about 6 h) carried over in 2 s. Nothing is
-stale. Coverage by function, which would narrow the changes to the shared tube files, is
-proposed to the owner (below).
+of the time (it adds a constant and a field; the owner chose to run them unattended): 533 ok
+in 1 h 30 min. The owner then asked why the heavy tests ran for hours after changes that could
+not affect them, which led to the testing above.
 
 **Waiting on the owner (2026-11-27), besides the items below:**
 
@@ -52,15 +61,10 @@ proposed to the owner (below).
    induced field slows the ion), Synchrotron light's reality remark (its energy loss per
    turn), Mains hum's "imaging lens" (it is not one), and whether a Glass screen variant
    where a dielectric visibly weakens a field is wanted.
-5. **Coverage by function** (`docs/TESTING.md`, *What it does not narrow*): of the month's 20
-   engine commits, 16 still select all 533 heavy tests, because a few files are executed by
-   every test (`level/src/tube/mod.rs` names nearly every tube item). Recording which
-   functions each test executed would select only the tests that ran the changed function.
-   About a day's work, then one full instrumented run (6–10 h, overnight) to record it.
-6. **When the heavy tests run** (CLAUDE.md, *Workflow*: before every commit): once per batch
-   of commits instead (at the end of a session, before a push), the fast tier still before
-   each commit? Nothing reaches `main` without the owner's push, so `main` stays as safe; a
-   failure is then bisected within the batch.
+5. **The heavy tier in CI** (DEC-50's alternatives): the repository is public, so GitHub's
+   runners are free; running the heavy tier there on a pushed work branch would free the
+   machine entirely, but needs work branches pushed (the owner's call) and the tier split
+   across jobs. Not needed at its present cost; the next step if it grows.
 
 ## The session of 2026-11-26, evening: Thermal noise built
 
@@ -355,18 +359,19 @@ the frequency slider logarithmic; the run time decided after measuring the desig
 Should a version fit a level after all, a level's checklist stands (CLAUDE.md):
 `scripts/designs/` and `curriculum.py`; `scripts/reality.py` (headline: a transformer's mutual inductance;
 simplified: z-invariant one-turn coils, slow light); scales; `python scripts/levels.py --only
-<slug>`; golden hash with `GOLDEN_ONLY=<slug>`; reference and radiation tests; the level
+<slug>`; its heavy test (`level::<slug>`, then `UPDATE_GOLDEN=1 GOLDEN_ONLY=<slug>`); the level
 document (`scripts/level_docs.py new`); `docs/LEVELS.md`; a capture.
 
 ## Working notes
 
-- Finished work: `git fetch -q origin`, `git merge-base --is-ancestor origin/main HEAD`, then
+- Finished work: the heavy tests the branch selects (`python scripts/affected.py run`; CLAUDE.md,
+  *Workflow*), then `git fetch -q origin`, `git merge-base --is-ancestor origin/main HEAD`, then
   `git push -q origin worktree-tubes-next:main` and `git push -q origin worktree-tubes-next`.
   The main checkout is fast-forwarded (`git merge --ff-only worktree-tubes-next` there) and
   rebuilt (`cargo build --release -p game -p generator` there: the owner plays from it), then
   `python scripts/cleanup.py run` (CLAUDE.md, *Disk*; DEC-37).
-- Before committing: `CLAUDE.md`, *Workflow* (the fast tier, the affected heavy tests, the
-  scripts' checks; `measured.py update` and `physics_pdf.py` after PHYSICS.md edits).
+- Before committing: `CLAUDE.md`, *Workflow* (the checks `affected.py note` names: none for
+  documents; `measured.py update` and `physics_pdf.py` after PHYSICS.md edits).
 - Edit scripts written through a Bash heredoc lose doubled backslashes (`\\` became `\`, so a
   replacement matching Rust's string continuations silently missed): use the Edit tool for
   such text, or write the script with the Write tool.

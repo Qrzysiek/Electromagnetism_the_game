@@ -1,19 +1,10 @@
-"""affected.py's view of Rust source (DEC-16): which changes are a function's body (they
-select the tests that executed the file) and which are declarations (they select every
-test). A misclassified change would let a test that the change affects go unrun."""
-import hashlib
+"""affected.py's view of Rust source and its helpers (DEC-16, DEC-50): which changes are code
+the heavy tests' program compiles (they select every heavy test) and which are not (comments,
+layout, unit tests: none). A change counted as no code would let the tests it affects go
+unrun."""
 import os
 
 import affected
-
-
-def decl(text):
-    return affected.declarations(text)
-
-
-def code(text):
-    return " ".join(affected.tokens(text))
-
 
 BASE = """
 pub const LIMIT: f64 = 2e5;
@@ -22,59 +13,51 @@ pub fn step(x: f64) -> f64 {
     let y = x * 2.0; // a comment
     if y > LIMIT { y } else { x }
 }
-const fn half(x: u32) -> u32 { x / 2 }
-trait Shape { fn area(&self) -> f64; }
 impl Shape for f64 { fn area(&self) -> f64 { *self * *self } }
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn t() { assert_eq!(super::step(1.0), 2.0); }
+}
 """
 
 
-def test_a_body_change_keeps_the_declarations():
-    changed = BASE.replace("x * 2.0", "x * 3.0")
-    assert code(changed) != code(BASE)
-    assert decl(changed) == decl(BASE)
+def live(text):
+    return affected.live(text)
 
 
-def test_a_method_body_change_keeps_the_declarations():
-    changed = BASE.replace("*self * *self", "*self + *self")
-    assert decl(changed) == decl(BASE)
-
-
-def test_a_constant_is_a_declaration():
-    assert decl(BASE.replace("2e5", "3e5")) != decl(BASE)
-
-
-def test_a_const_fn_body_is_a_declaration():
-    # It runs at compile time, where coverage cannot see it.
-    assert decl(BASE.replace("x / 2 }", "x / 3 }")) != decl(BASE)
-
-
-def test_a_signature_is_a_declaration():
-    assert decl(BASE.replace("pub fn step(x: f64)", "pub fn step(x: f32)")) != decl(BASE)
+def test_a_body_or_a_declaration_is_code():
+    for old, new in [("x * 2.0", "x * 3.0"), ("2e5", "3e5"), ("pub fn step(x: f64)", "pub fn step(x: f32)"),
+                     ("*self * *self", "*self + *self")]:
+        assert live(BASE.replace(old, new)) != live(BASE), old
 
 
 def test_comments_and_layout_change_nothing():
     changed = BASE.replace("// a comment", "// another comment").replace("/// Doc.", "/// Docs.")
     changed = changed.replace("let y = x * 2.0;", "let  y  =  x*2.0 ;")
-    assert code(changed) == code(BASE)
-    assert decl(changed) == decl(BASE)
+    assert live(changed) == live(BASE)
 
 
-def test_braces_in_strings_and_chars_do_not_end_a_body():
-    text = 'fn f() { let s = "}}{"; let r = r#"} "{"#; let c = \'}\'; }\nconst AFTER: u8 = 1;'
-    d = decl(text)
-    assert "AFTER" in d and "\"}}{\"" not in d
-    assert decl(text.replace("const AFTER: u8 = 1;", "const AFTER: u8 = 2;")) != d
+def test_unit_tests_are_not_code():
+    assert "tests" not in live(BASE).split()
+    assert live(BASE.replace("2.0); }", "4.0); }")) == live(BASE)
+    # With other attributes, as a file module, and inside an impl block.
+    text = "fn a() {}\n#[cfg(test)]\n#[allow(dead_code)]\nmod checks;\nconst K: u8 = 1;"
+    assert live(text) == live("fn a() {}\nconst K: u8 = 1;")
+    text = "impl X { fn a() {} #[cfg(test)] fn helper() -> u8 { 1 } fn b() {} }"
+    assert live(text) == live("impl X { fn a() {} fn b() {} }")
+    # Another `cfg` is code.
+    assert "feature" in live('#[cfg(feature = "x")]\nmod extra { }')
+
+
+def test_braces_in_strings_and_chars_do_not_end_a_test_module():
+    text = 'const A: u8 = 1;\n#[cfg(test)]\nmod t { fn f() { let s = "}}{"; let c = \'}\'; } }\nconst B: u8 = 2;'
+    assert live(text) == live("const A: u8 = 1;\nconst B: u8 = 2;")
 
 
 def test_lifetimes_are_not_chars():
     text = "fn f<'a>(x: &'a str) -> &'a str { x }\nconst K: u8 = 1;"
     assert affected.tokens(text).count("'a") == 3
-    assert "K" in decl(text)
-
-
-def test_a_function_pointer_type_is_not_a_function():
-    text = "type Op = fn(f64) -> f64;\nconst K: u8 = 1;"
-    assert decl(text) == code(text)
 
 
 def test_nested_block_comments_are_skipped():
@@ -83,18 +66,13 @@ def test_nested_block_comments_are_skipped():
 
 
 def test_the_engines_files_parse():
-    # Every engine file tokenizes and has declarations no larger than its code.
-    for path, (code_hash, decl_hash) in affected.universe().items():
-        text = open(f"{affected.ROOT}/{path}", encoding="utf-8").read()
-        assert hashlib.sha256(code(text).encode()).hexdigest() == code_hash, path
-        assert len(decl(text)) <= len(code(text)), path
-
-
-def test_unit_test_modules_are_not_engine_files():
+    # Every engine file tokenizes; its unit tests' modules are not engine files.
+    files = affected.engine_files()
+    assert affected.TEST_FILE in files and len(files) > 20
     test_only = affected.test_only_files()
     assert "crates/level/src/tests.rs" in test_only
     assert "crates/level/src/tube/tests.rs" in test_only
-    assert not test_only & set(affected.universe())
+    assert not test_only & set(files)
 
 
 def test_records_are_shared_by_every_checkout(monkeypatch):
@@ -105,125 +83,78 @@ def test_records_are_shared_by_every_checkout(monkeypatch):
     assert affected.shared_records() == "elsewhere.json"
     monkeypatch.delenv("EM_AFFECTED_RECORDS")
     path = os.path.normpath(affected.shared_records())
-    assert path.endswith(os.path.join("target", "affected", "records.json"))
+    assert path.endswith(os.path.join("target", "affected", "verdicts.json"))
     main = os.path.dirname(os.path.dirname(os.path.dirname(path)))
     assert os.path.isdir(os.path.join(main, ".git")), main
 
 
-def test_a_golden_estimate_counts_the_hash_it_computes():
-    """An instrumented run computes (`EM_TEST_FULL`), but a plain `golden::` run may take
-    a recorded hash in 0.2 s: its estimate (the hang limit's base) is at least half its
-    level's `repeated::`, which computes that hash twice; a recorded instrumented time
-    wins."""
-    m = affected.SLOWDOWN_MAX
-    tests = {"golden::125_x": {"seconds": 0.2}, "repeated::125_x": {"seconds": 255.0},
-             "reference::125_x": {"seconds": 125.0}}
-    assert affected.expected_seconds("golden::125_x", tests["golden::125_x"], tests) == m * 127.5
-    assert affected.expected_seconds("reference::125_x", tests["reference::125_x"], tests) == m * 125.0
-    tests["golden::125_x"]["seconds_cov"] = 2000.0
-    assert affected.expected_seconds("golden::125_x", tests["golden::125_x"], tests) == 2000.0
-    # Without the records (or a `repeated::`), its own plain time.
-    assert affected.expected_seconds("golden::9_y", {"seconds": 3.0}) == m * 3.0
-
-
-def test_the_slowdown_is_the_levels_own():
-    """A test without an instrumented run of its own is estimated at its level's measured
-    slowdown (the highest of its tests'), not the kind's: the vacuum tubes ran 5 to 8 times
-    slower instrumented but the ion diode 31. A plain run of 2 s or less (or one that took
-    a pass record) is no measure; a level with no measure takes the highest seen."""
-    tests = {"reference::104_x": {"seconds": 50.0, "seconds_cov": 1550.0},
-             "radiation::104_x": {"seconds": 20.0, "seconds_cov": 120.0},
-             "golden::107_y": {"seconds": 0.2, "seconds_cov": 400.0}}
-    assert affected.slowdown("104_x", tests) == 31.0
-    assert affected.expected_seconds("golden::104_x", {"seconds": 50.0}, tests) == 31.0 * 50.0
-    assert affected.slowdown("107_y", tests) == affected.SLOWDOWN_MAX
-
-
 def test_renumbered_levels_keep_their_records():
-    """When the curriculum renumbers a level its tests' records follow it by its slug (its
-    times keep the estimates and hang limits); a record with no listed test of its check and
-    slug is dropped, and one never overwrites a record the new name already has."""
+    """When the curriculum renumbers a level its test's record follows it by its slug (its
+    time keeps the estimate and the hang limit); a record with no listed test of its slug is
+    dropped, and one never overwrites a record the new name already has."""
 
     class Program:
         def tests(self):
-            return ["golden::117_bridge", "repeated::117_bridge", "golden::116_disc",
-                    "golden::02_x", "golden::12_x"]
+            return ["level::117_bridge", "level::116_disc", "level::02_x", "level::12_x"]
 
     records = {"tests": {
-        "golden::116_bridge": {"seconds": 347.0},
-        "repeated::116_bridge": {"seconds": 700.0},
-        "golden::09_gone": {"seconds": 1.0},
-        "golden::01_x": {"seconds": 2.0},
-        "golden::116_disc": {"seconds": 0.2},
+        "level::116_bridge": {"seconds": 347.0},
+        "level::09_gone": {"seconds": 1.0},
+        "level::01_x": {"seconds": 2.0},
+        "level::116_disc": {"seconds": 0.2},
     }}
-    names = affected.all_tests(records, Program())
-    assert names == Program().tests()
-    assert records["tests"]["golden::117_bridge"] == {"seconds": 347.0}
-    assert records["tests"]["repeated::117_bridge"] == {"seconds": 700.0}
-    assert records["tests"]["golden::116_disc"] == {"seconds": 0.2}
-    # Two listed tests of check and slug "x": ambiguous, dropped.
-    assert "golden::02_x" not in records["tests"] and "golden::12_x" not in records["tests"]
-    assert "golden::09_gone" not in records["tests"] and "golden::116_bridge" not in records["tests"]
+    assert affected.all_tests(records, Program()) == Program().tests()
+    assert records["tests"]["level::117_bridge"] == {"seconds": 347.0}
+    assert records["tests"]["level::116_disc"] == {"seconds": 0.2}
+    # Two listed tests of slug "x": ambiguous, dropped.
+    assert "level::02_x" not in records["tests"] and "level::12_x" not in records["tests"]
+    assert "level::09_gone" not in records["tests"] and "level::116_bridge" not in records["tests"]
 
 
-def test_a_repeated_estimate_without_a_record_is_twice_its_golden():
-    """A `repeated::` test without a plain run of its own is estimated at twice its level's
-    `golden::` (it computes that hash twice); with one, at its own."""
-    tests = {"golden::117_x": {"seconds": 347.0}}
-    assert affected.plain_seconds("repeated::117_x", None, tests) == 694.0
-    assert affected.plain_seconds("repeated::117_x", {"seconds": 650.0}, tests) == 650.0
-    assert affected.plain_seconds("repeated::118_y", None, tests) == 0.0
+def test_an_estimate_is_the_last_run_else_a_guess_by_kind():
+    """A test's estimate (its order and its hang limit, four times it) is its last run's time;
+    a test never run is guessed by its level's kind: a metal tube's high enough that its first
+    run, twice as long when its hash is new, stays within the limit (Thermal noise's took 480 s
+    four at a time; a guess of a tenth of the kind once killed a new metal level as hung)."""
+    assert affected.expected_seconds("level::129_thermal_noise", {"seconds": 479.7}) == 479.7
+    assert affected.expected_seconds("level::129_thermal_noise", None) == 600.0
+    assert affected.expected_seconds("level::109_ohms_law", None) == 600.0
+    assert affected.expected_seconds("level::108_magnetron", None) == 120.0
+    assert affected.expected_seconds("level::01_first_bend", None) == 5.0
+    assert 4 * affected.expected_seconds("level::129_thermal_noise", None) > 2 * 479.7
 
 
-# The declarations item by item (`parse`, 2026-11-27).
-
-SAMPLE = """
-use std::cell::RefCell;
-use physics::zinv::{Electrode as Prism, Section};
-pub const LIMIT: f64 = 2e5;
-type Check = Box<dyn Fn() -> bool>;
-thread_local! { static KEEP: RefCell<Option<Check>> = const { RefCell::new(None) }; }
-#[derive(Clone, Debug)]
-pub struct Cost<T: Into<f64>> { pub n: usize, #[serde(default)] pub(crate) part: Vec<(T, f64)> }
-pub struct Wrap(pub Cost<f64>);
-pub enum Kind { A, B(Cost<f64>), C { x: f64 } = 3 }
-impl<T: Into<f64>> Cost<T> {
-    pub const fn zero() -> usize { 0 }
-    pub fn meters(&self) -> Vec<f64> { vec![self.n as f64] }
-}
-impl std::ops::Add for Wrap { type Output = Kind; fn add(self, _o: Wrap) -> Kind { Kind::A } }
-pub trait Meter { fn load(&self) -> f64; }
-#[cfg(test)]
-mod tests { #[test] fn t() {} }
-"""
+def test_the_sample_is_named_by_slug(tmp_path, monkeypatch):
+    """The sample (one level per feature, which CI runs too) names levels without their
+    numbers, so renumbering keeps it; a name matching no level stops the run."""
+    (tmp_path / "crates" / "level" / "tests").mkdir(parents=True)
+    sample = tmp_path / "crates" / "level" / "tests" / "sample.txt"
+    sample.write_text("# the features\nohms_law\ninverter  # a transistor circuit\n", encoding="utf-8")
+    monkeypatch.setattr(affected, "ROOT", str(tmp_path))
+    names = ["level::109_ohms_law", "level::123_inverter", "level::01_first_bend"]
+    assert affected.sample(names) == ["level::109_ohms_law", "level::123_inverter"]
+    sample.write_text("laminations\n", encoding="utf-8")
+    try:
+        affected.sample(names)
+        raise AssertionError("a stale sample must stop the run")
+    except SystemExit as e:
+        assert "laminations" in str(e)
 
 
-def test_parse_names_every_item():
-    items, _ = affected.parse(SAMPLE)
-    for k in ("const LIMIT", "type Check", "thread_local! KEEP", "struct Cost", "struct Wrap", "enum Kind",
-              "impl Cost", "impl Cost / fn zero", "impl Cost / fn meters", "impl Add for Wrap",
-              "impl Add for Wrap / type Output", "impl Add for Wrap / fn add", "trait Meter",
-              "trait Meter / fn load"):
-        assert k in items, k
-    assert not any("tests" in k or "fn t" in k for k in items)  # #[cfg(test)] is not compiled
-    seeds = {k: s for k, (_, s, _) in items.items()}
-    assert seeds["impl Add for Wrap / type Output"] == ["Output", "Wrap"]  # `a + b` names neither
-    assert seeds["use std : : cell : : RefCell"] == []  # a private import acts in its own file only
+def test_the_repositorys_sample_names_shipped_levels():
+    names = [f"{affected.PREFIX}{os.path.splitext(f)[0]}" for f in os.listdir(os.path.join(affected.ROOT, "levels"))
+             if f.endswith(".json") and f[0].isdigit()]
+    assert len(affected.sample(names)) >= 10
 
 
-def test_parse_follows_fields_and_variants():
-    items, _ = affected.parse(SAMPLE)
-    parts = {frozenset(e): m for _, _, ps in items.values() for e, m in ps}
-    assert "Vec" in parts[frozenset({"part"})] and "usize" in parts[frozenset({"n"})]
-    assert "Cost" in parts[frozenset({"B"})]  # Kind::B holds a Cost: a change to Cost reaches B
-    assert "Electrode" in parts[frozenset({"Prism"})]  # an alias carries its original's changes
-
-
-def test_hashes_follow_declarations_not_bodies_or_tests():
-    items, live = affected.parse(SAMPLE)
-    body, _ = affected.parse(SAMPLE.replace("vec![self.n as f64]", "vec![2.0 * self.n as f64]"))
-    assert items["impl Cost / fn meters"][0] == body["impl Cost / fn meters"][0]
-    const_body, _ = affected.parse(SAMPLE.replace("{ 0 }", "{ 1 }"))  # a const fn's body is a declaration
-    assert items["impl Cost / fn zero"][0] != const_body["impl Cost / fn zero"][0]
-    _, live_tests = affected.parse(SAMPLE.replace("fn t() {}", "fn t() { assert!(true); }"))
-    assert live == live_tests
+def test_checks_follow_what_changed():
+    """The checks a commit calls for (DEC-50): none for documents; the scripts' for Python;
+    Rust's for the crates whose tests the files can affect (dependents included, the level
+    files read by the level crate's and the game's tests, the build files every crate's)."""
+    assert affected.checks_for(["docs/TESTING.md", "PHYSICS.md", "docs/levels/x/doc.tex"]) == ([], False)
+    assert affected.checks_for(["scripts/affected.py"]) == ([], True)
+    assert affected.checks_for(["crates/game/src/ui/mod.rs"]) == (["game"], False)
+    assert affected.checks_for(["crates/level/src/cost.rs"]) == (["game", "generator", "level"], False)
+    assert affected.checks_for(["crates/physics/src/bem.rs"])[0] == ["game", "generator", "level", "physics"]
+    assert affected.checks_for(["levels/109_ohms_law.json"]) == (["game", "level"], False)
+    assert affected.checks_for(["Cargo.lock"])[0] == ["game", "generator", "level", "physics"]

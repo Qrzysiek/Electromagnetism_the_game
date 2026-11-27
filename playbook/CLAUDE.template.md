@@ -47,21 +47,28 @@ it works and how it is validated, `README.md` how to run it.
   mode (P-16).
 
 ### Tests
-- The fast tier (`<fast test command>`, minutes) runs before every commit and in CI. The
-  heavy tier has one test per check and item, ignored by default and runnable by name
-  (`<heavy test command> <part of a name>`), and is selected by what each test executed
-  (`python scripts/affected.py run`, with coverage; P-7). Run everything when a global input
-  changes (toolchain, lock file, build profile), on request, or when a bug escapes the
-  selection (log what the records missed).
+- Testing is judged by the total time it costs over the project's life (the time checks
+  hold up work or occupy the machine, the time spent on the tooling, the time lost to
+  defects found late), with nothing reaching `main` before every check its changes can
+  affect has passed (P-7). A check runs when its inputs changed, as late as a failure there
+  still costs little; weigh any new check, cadence or tool by it, with numbers.
+- The fast tier (`<fast test command>`, minutes) runs in CI and before a commit that changes
+  code. The heavy tier has one test per item, computing the item's runs once and taking
+  every check on them, ignored by default and runnable by name (`<heavy test command> <part
+  of a name>`); `python scripts/affected.py run` runs those whose inputs changed, once per
+  batch: before a push to `main`, and before a long computation builds on a changed engine.
+  Run everything when a global input changes (toolchain, lock file, build profile), on
+  request, or when a bug escapes the checks (log it).
 - Golden outputs change only when the behaviour changes intentionally. Updating them is a
   mode of the test program (`<UPDATE_GOLDEN=1 …>`).
 - Scripts are type-checked and tested: `python -m mypy`, `python -m pytest` (P-9).
 
 ### Before committing
-- `<formatter>`, `<linter with warnings as errors>`, `<fast tier>`, then the selected heavy
-  tests (`affected.py run`). For script changes, also mypy and pytest. Paste
-  `python scripts/affected.py note` (what changed, what it affects, what ran) into the
-  commit message.
+- The checks the change calls for (`python scripts/affected.py note` names them; paste its
+  output into the commit message): none for documents; mypy and pytest for scripts;
+  `<formatter>`, `<linter with warnings as errors>` and the fast tier of the modules it can
+  affect for code. A quick check where it helps: the sample (`affected.py run --sample`, one
+  item per feature).
 - Commit messages give what changed and why, with the evidence (measured numbers), and end
   with the co-author line used in the history.
 - Work on a branch in a worktree. Finished work merges to main fast-forward only. Then

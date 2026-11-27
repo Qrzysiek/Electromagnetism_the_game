@@ -39,12 +39,12 @@ that even a chunk cut short keeps most of its work. Ways to split this repositor
   (`--from`/`--to`), each part's intervals appended to a results file.
 - `generator analyze`: one level per run (and fewer `--samples`/`--runs` if a level alone
   exceeds an hour).
-- Golden hashes for every level (`UPDATE_GOLDEN=1 cargo test --release -p level --test
-  per_level`, about an hour): in groups with `GOLDEN_ONLY=<part of the names>` (the file
-  keeps the other entries).
-- The per-level checks (`-- --ignored`): by check or by a range of levels, each a filter
-  (`golden::`, `reference::1`); a check that passed is skipped when rerun, so a chain of
-  them resumes.
+- Golden hashes for levels without a recorded hash (`UPDATE_GOLDEN=1 cargo test --release -p
+  level --test per_level`, each computed twice): in groups with `GOLDEN_ONLY=<part of the
+  names>` (the file keeps the other entries).
+- The heavy tests (`-- --ignored`): by a range of levels, each a filter (`level::1`,
+  `level::12`); a level whose checks passed is skipped when rerun, so a chain of them
+  resumes (`affected.py run --part K/N` too).
 - `generator tube-scan`: a placements file per chunk (or one placement per process, run in
   parallel when the machine is free).
 - Design scripts: write each result as it comes (append to a JSON lines file) and skip the
@@ -68,17 +68,16 @@ the times recorded), and `progress.py run` and `chain` keep Windows from sleepin
 (`--allow-sleep` lets it).
 Fix it and run the same command again: the item that stopped the job runs first, finished
 items whose inputs are unchanged are not rerun, and those the fix changed are. `state --save
-FILE` keeps a ledger, `--load FILE` restores one. The heavy tests' jobs are
-`affected-verdicts` and `affected-coverage`.
+FILE` keeps a ledger, `--load FILE` restores one. The heavy tests' job is `affected`.
 
 ## Item patterns and timings (owner's 16-thread machine, full speed, 2026-10-20)
 
 | computation | item | `--match` | per item |
 |---|---|---|---|
 | `cargo test --workspace` | a test binary | `^test result:` | the fast tier: the per-level checks are ignored (DEC-16) |
-| `cargo test --release -p level --test per_level -- --ignored` | one check of one level (521) | `^test \S+ \.\.\. ` | seconds for most, minutes for metal tubes and beams |
-| `python scripts/affected.py run [--filter F] [--part K/N]` | one heavy test, instrumented | `^\[\d+/\d+\] ` | ~6.5x the plain build on one thread; a test per hardware thread |
-| `UPDATE_GOLDEN=1 cargo test --release -p level --test per_level` | a level | `^\S+: [0-9a-f]{16}$` | its golden hash: both runs of its reference |
+| `cargo test --release -p level --test per_level -- --ignored` | one level's checks (129) | `^test \S+ \.\.\. ` | seconds for most, minutes for metal tubes |
+| `python scripts/affected.py run [--filter F] [--part K/N]` | one heavy test (a level) | `^\[\d+/\d+\] ` | seconds for most, up to ~10 min for a metal tube; four at a time |
+| `UPDATE_GOLDEN=1 cargo test --release -p level --test per_level` | a level | `^\S+: [0-9a-f]{16}$` | its golden hash: the one its test recorded (instant), else both runs of its reference twice |
 | `generator window` (tube level) | one slider value | `^\[window\]` | one preview run (`estimate`) |
 | `generator tube-scan` | one placement | `^\d+: ` | one run at `--refine` (`estimate`: preview or verification) |
 | `generator check` (tube level) | the level | `^  cost:` | preview + verification (Laminations 36 + 124 s) |

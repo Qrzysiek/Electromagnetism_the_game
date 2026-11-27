@@ -1,12 +1,15 @@
 """Replays the engine commits since 2026-10-27 under `affected.py`'s old selection rule (a
 changed declaration selects every test) and its new one (2026-11-27: the tests that executed a
 file naming it), with each test's current coverage standing for its coverage then. Prints
-per commit the tests each rule selects. Run from the repository's root:
+per commit the tests each rule selects. It needs the coverage-era `affected.py` (`b52ce4e`,
+replaced by DEC-50) and its records: from the repository's root,
+`git show b52ce4e:scripts/affected.py > target/scratch/affected_b52ce4e.py`, then
 `python prototypes/affected/replay.py` (a few minutes: it reads every engine file at every
-commit from git)."""
+commit from git). Its result (2026-11-27): 18 of the 20 engine commits selected all 533 tests
+under the old rule, 16 under the new (DEC-16's history, DEC-50)."""
 import sys, subprocess, json, hashlib, os
-sys.path.insert(0, "scripts")
-import affected as a
+sys.path.insert(0, "target/scratch")
+import affected_b52ce4e as a
 
 def git(*args):
     return subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout

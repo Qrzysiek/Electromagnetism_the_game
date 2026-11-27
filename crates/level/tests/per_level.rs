@@ -1,41 +1,49 @@
-//! The heavy checks of the shipped levels, one test per check and level (DEC-16), named
-//! `<check>::<level file's stem>` and ignored by default: `cargo test` runs the fast tier
-//! alone, `scripts/affected.py` the ones a change can affect, and
+//! The heavy checks of the shipped levels: one test per level (DEC-16, DEC-50), named
+//! `level::<level file's stem>` and ignored by default: `cargo test` runs the fast tier
+//! alone, `scripts/affected.py` the levels a change can affect, and
 //! `cargo test --release -p level --test per_level -- --ignored [<filter>]` any by name
-//! (a filter is a part of the name: `golden::`, `reference::109_`, `123_inverter`).
+//! (a filter is a part of the name: `level::109_`, `inverter`).
 //!
-//! - `golden::` (T11, PHYSICS.md §9): the reference solution flown at both tolerances, every
-//!   bit of the result (all samples, margins, outcome, step statistics) hashed and compared
-//!   with `levels/golden_hashes.json`, committed from one platform and checked on every CI
-//!   platform. `UPDATE_GOLDEN=1` (optionally with `GOLDEN_ONLY=<part of a name>`) instead
-//!   computes the matching levels' hashes and rewrites their entries, keeping the rest: only
-//!   after an intentional change to the physics or the levels.
-//! - `repeated::`: the same hash computed twice in one process.
-//! - `reference::`: every shot's reference solution verified, and the level's resource
-//!   budget kept.
-//! - `radiation::`: the radiation the model neglects below 1e-10 of the launch energy.
-//! - `needs_radiation::` (levels with radiation reaction): the reaction is needed.
-//! - `image_force::` (levels with box electrodes, not tubes): the neglected image force on
-//!   the particle negligible.
+//! Each test flies its level's reference once (a tube level: the preview's run and the
+//! verification's) and checks, on those runs:
+//! - the reference: every shot's reference solution verified, and the level's resource
+//!   budget kept (tube levels: the goal met);
+//! - the radiation the model neglects, below 1e-10 of the launch energy (with radiation
+//!   reaction: the reaction valid, and needed);
+//! - T11 (PHYSICS.md §9): every bit of the runs (all samples, margins, outcome, step
+//!   statistics) hashed and compared with `levels/golden_hashes.json`, committed from one
+//!   platform and checked on every CI platform. A hash equal to the file's reproduces a run
+//!   of another process (determinism across runs). One that differs is computed a second
+//!   time in the same process and must come out the same before it is reported, so every
+//!   hash written to the file was reproduced. `UPDATE_GOLDEN=1` (optionally with
+//!   `GOLDEN_ONLY=<part of a name>`) writes the hashes, keeping the rest: those the tests
+//!   recorded under this program, else each computed twice. Only after an intentional
+//!   change to the physics or the levels.
 //!
-//! A check that passed is skipped while the test program and the level's physics are
-//! unchanged (`level::run_cache::TestPasses`; `EM_TEST_FULL=1` runs it anyway): a full run
-//! interrupted resumes where it stopped.
+//! Until 2026-11-27 each check was a test of its own (`golden::`, `repeated::`,
+//! `reference::`, `radiation::`, `needs_radiation::`), and a level's runs were computed four
+//! times (DEC-50).
+//!
+//! A level whose checks passed is not run again while the test program and the level's
+//! physics are unchanged (`level::run_cache::TestPasses`, which keep its hash;
+//! `EM_TEST_FULL=1` runs it anyway); its hash is still compared with the golden file. A
+//! full run interrupted resumes where it stopped.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use level::Level;
+use level::tube::{TubeStatus, TubeVerdict};
 use libtest_mimic::{Arguments, Trial};
 use physics::trajectory::{Outcome, RunSettings, Trajectory, run};
 
-/// The checks' names: `<check>::<level>`.
-const GOLDEN: &str = "golden";
-const REPEATED: &str = "repeated";
-const REFERENCE: &str = "reference";
-const RADIATION: &str = "radiation";
-const NEEDS_RADIATION: &str = "needs_radiation";
+/// The tests' names: `level::<level>`.
+const PREFIX: &str = "level";
+
+/// The pass records' name (`TestPasses`): a level's hash, recorded when every check but the
+/// golden comparison passed and the hash was reproduced.
+const PASS_RECORD: &str = "per-level";
 
 /// Trials run at once by default (`--test-threads` sets it): they share the process's
 /// rayon threads, and four keep the memory under four levels' budgets (`level::cost`).
@@ -52,95 +60,81 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     args.test_threads = args.test_threads.or(Some(DEFAULT_THREADS));
-    let mut trials = Vec::new();
-    for path in level_paths(None) {
-        let name = stem(&path);
-        let needs = Level::from_json(&std::fs::read_to_string(&path).unwrap())
-            .unwrap()
-            .physics
-            .radiation_reaction;
-        let mut checks = vec![GOLDEN, REPEATED, REFERENCE, RADIATION];
-        if needs {
-            checks.push(NEEDS_RADIATION);
-        }
-        for check in checks {
-            let (path, name) = (path.clone(), name.clone());
-            trials.push(
-                Trial::test(format!("{check}::{name}"), move || {
-                    run_check(check, &name, &path);
-                    Ok(())
-                })
-                .with_ignored_flag(true),
-            );
-        }
-    }
-    // Returned, not `exit()`: the process must end normally for an instrumented build to
-    // write its coverage (`scripts/affected.py`).
+    let trials = level_paths(None)
+        .into_iter()
+        .map(|path| {
+            let name = stem(&path);
+            Trial::test(format!("{PREFIX}::{name}"), move || {
+                run_level(&name, &path);
+                Ok(())
+            })
+            .with_ignored_flag(true)
+        })
+        .collect();
     libtest_mimic::run(&args, trials).exit_code()
 }
 
-/// One check of one level, skipped if it passed under this program for the level's
-/// physics (`TestPasses`). The golden check takes a recorded hash for the computed one but
-/// compares it with the golden file all the same: the record says what the program
-/// computes, not that the file still holds it.
-fn run_check(check: &str, name: &str, path: &Path) {
+/// One level's checks. Skipped if they passed under this program for the level's physics
+/// (`TestPasses`): the recorded hash then stands for the computed one, and is compared with
+/// the golden file all the same (the record says what the program computes, not that the
+/// file still holds it).
+fn run_level(name: &str, path: &Path) {
     let bytes = std::fs::read(path).unwrap();
-    let passes = level::run_cache::TestPasses::open(pass_record(check));
-    let recorded = passes.as_ref().and_then(|t| t.passed(&bytes));
-    if let Some(value) = &recorded
-        && check != GOLDEN
-    {
-        println!("{check}::{name}: passed before ({value})");
-        return;
-    }
-    let level = Level::from_json(std::str::from_utf8(&bytes).unwrap()).unwrap();
-    let value = match check {
-        GOLDEN => {
-            let hash = recorded.unwrap_or_else(|| level_hash(&level));
-            let golden =
-                std::fs::read_to_string(golden_path()).expect("golden_hashes.json missing");
-            println!("{name}: {hash}");
-            assert!(
-                golden.contains(&format!("\"{name}\": \"{hash}\"")),
-                "{name}: hash {hash} not in golden file (platform-dependent result or physics change)"
+    let passes = level::run_cache::TestPasses::open(PASS_RECORD);
+    let hash = if let Some(hash) = passes.as_ref().and_then(|t| t.passed(&bytes)) {
+        println!("{name}: passed before ({hash})");
+        hash
+    } else {
+        let level = Level::from_json(std::str::from_utf8(&bytes).unwrap()).unwrap();
+        let hash = check_level(name, &level);
+        if !in_golden_file(name, &hash) {
+            // Not reproduced yet: a second run in this process must give the same bits.
+            let again = level_hash(&level);
+            assert_eq!(
+                hash, again,
+                "{name}: two runs of the reference in one process differ (not deterministic)"
             );
-            hash
         }
-        REPEATED => {
-            let (a, b) = (level_hash(&level), level_hash(&level));
-            assert_eq!(a, b, "{name}");
-            a
+        if let Some(t) = &passes {
+            t.record(&bytes, &hash);
         }
-        REFERENCE => {
-            check_reference(name, &level);
-            "verified".to_string()
-        }
-        RADIATION => {
-            check_radiation(name, &level);
-            "neglected".to_string()
-        }
-        NEEDS_RADIATION => {
-            check_needs_radiation(name, &level);
-            "needed".to_string()
-        }
-        _ => unreachable!("{check}"),
+        hash
     };
-    if let Some(t) = &passes {
-        t.record(&bytes, &value);
-    }
+    println!("{name}: {hash}");
+    assert!(
+        in_golden_file(name, &hash),
+        "{name}: hash {hash} (reproduced) not in the golden file: an intended change to the \
+         physics or the level (`UPDATE_GOLDEN=1 GOLDEN_ONLY={name}` writes it), else a \
+         platform-dependent result or a regression"
+    );
 }
 
-/// The pass records' names, those of the tests these checks were before (their records
-/// stay valid until the program changes anyway).
-fn pass_record(check: &str) -> &'static str {
-    match check {
-        GOLDEN => "t11-golden",
-        REPEATED => "t11-repeated",
-        REFERENCE => "reference",
-        RADIATION => "radiation",
-        NEEDS_RADIATION => "needs-radiation",
-        _ => unreachable!("{check}"),
+/// A level's checks but the golden comparison, on one flight of its reference; its hash.
+fn check_level(name: &str, level: &Level) -> String {
+    assert_eq!(
+        level.check_placement(&level.reference_solution),
+        Ok(()),
+        "{name}"
+    );
+    let hash = if level.is_tube() {
+        let (hash, verdict) = tube_runs(level);
+        check_reference(name, level, Some(&verdict));
+        hash
+    } else {
+        check_reference(name, level, None);
+        flight_hash(level)
+    };
+    check_radiation(name, level);
+    if level.physics.radiation_reaction {
+        check_needs_radiation(name, level);
     }
+    hash
+}
+
+fn in_golden_file(name: &str, hash: &str) -> bool {
+    std::fs::read_to_string(golden_path())
+        .expect("golden_hashes.json missing")
+        .contains(&format!("\"{name}\": \"{hash}\""))
 }
 
 fn levels_dir() -> PathBuf {
@@ -180,24 +174,27 @@ fn print_inputs() {
 }
 
 /// `UPDATE_GOLDEN=1`: the hashes of every level (`GOLDEN_ONLY=<part of a name>`: of the
-/// matching levels, the file keeping the others' entries) computed and written, one level
-/// after another (each printed when done).
+/// matching levels, the file keeping the others' entries) written, one level after another
+/// (each printed when done): the hash its test recorded under this program, else computed
+/// twice in this process (the two must agree). It checks nothing else and records nothing:
+/// a level's test still runs its checks.
 fn update_golden() {
     let only = std::env::var("GOLDEN_ONLY").ok();
-    let passes = level::run_cache::TestPasses::open(pass_record(GOLDEN));
+    let passes = level::run_cache::TestPasses::open(PASS_RECORD);
     let mut hashes = BTreeMap::new();
-    let mut files = Vec::new();
     for path in level_paths(only.as_deref()) {
         let (name, bytes) = (stem(&path), std::fs::read(&path).unwrap());
         let hash = passes
             .as_ref()
             .and_then(|t| t.passed(&bytes))
             .unwrap_or_else(|| {
-                level_hash(&Level::from_json(std::str::from_utf8(&bytes).unwrap()).unwrap())
+                let level = Level::from_json(std::str::from_utf8(&bytes).unwrap()).unwrap();
+                let (a, b) = (level_hash(&level), level_hash(&level));
+                assert_eq!(a, b, "{name}: two runs in one process differ");
+                a
             });
         println!("{name}: {hash}");
-        hashes.insert(name, hash.clone());
-        files.push((bytes, hash));
+        hashes.insert(name, hash);
     }
     if only.is_some() {
         let old = std::fs::read_to_string(golden_path()).unwrap_or_default();
@@ -215,33 +212,24 @@ fn update_golden() {
         .map(|(k, v)| format!("  \"{k}\": \"{v}\""))
         .collect();
     std::fs::write(golden_path(), format!("{{\n{}\n}}\n", body.join(",\n"))).unwrap();
-    if let Some(t) = &passes {
-        for (bytes, hash) in &files {
-            t.record(bytes, hash);
-        }
-    }
 }
 
 // The checks' bodies, moved unchanged from levels.rs (reference, radiation, the need for
-// radiation reaction as one level's check) and determinism.rs (the hash).
+// radiation reaction) and determinism.rs (the hash); a tube level's verdict taken from the
+// runs its hash covers (DEC-50) instead of two more.
 
 /// End-point shifts (cells) that no view shows and no margin of the shipped levels comes
 /// near: below it the interaction's effect is too small to compare the beam models by.
 const NEGLIGIBLE_EFFECT: f64 = 1e-2;
 
-/// One level's reference solution, verified (`reference::<level>`).
+/// One level's reference solution verified; a tube level's verdict is `tube` (from
+/// `tube_runs`).
 #[allow(clippy::too_many_lines)]
-fn check_reference(name: &str, level: &Level) {
-    assert_eq!(
-        level.check_placement(&level.reference_solution),
-        Ok(()),
-        "{name}"
-    );
-    if level.is_tube() {
+fn check_reference(name: &str, level: &Level, tube: Option<&TubeVerdict>) {
+    if let Some(v) = tube {
         // Tube levels: the verified current meets the goal (`level::tube`).
-        let v = level.tube_verdict(&level.reference_solution);
         println!("{name}: tube verdict {v:?}");
-        assert_eq!(v.status, level::tube::TubeStatus::Met, "{name}");
+        assert_eq!(v.status, TubeStatus::Met, "{name}");
         return;
     }
     if level.has_beams() {
@@ -369,7 +357,7 @@ fn check_reference(name: &str, level: &Level) {
     }
 }
 
-/// One level's neglected radiation (`radiation::<level>`).
+/// One level's neglected radiation.
 fn check_radiation(name: &str, level: &Level) {
     for (i, scn) in level
         .scenarios(&level.reference_solution)
@@ -488,71 +476,93 @@ impl Hasher {
             }
         }
     }
+
+    fn finish(&self) -> String {
+        format!("{:016x}", self.0)
+    }
 }
 
 /// A level's hash: both runs of its reference, every bit.
 fn level_hash(level: &Level) -> String {
-    {
-        let mut h = Hasher::new();
-        if level.is_tube() {
-            // Tube levels: both runs, every frame's particles and the currents.
-            for refine in [1, 2] {
-                let end = level.tube_verify_end();
-                let run = level.tube_run(&level.reference_solution, refine, end);
-                for f in &run.frames {
-                    h.f64(f.t);
-                    for (x, q) in f.x.iter().zip(&f.q) {
-                        h.u64(u64::from(x[0].to_bits()));
-                        h.u64(u64::from(x[1].to_bits()));
-                        h.u64(u64::from(q.to_bits()));
-                    }
-                    for s in &f.sigma {
-                        h.u64(u64::from(s.to_bits()));
-                    }
-                }
-                // Each current goal's collected charge and current. Without one, zeros
-                // and NaN, as the single-goal format recorded them, so that the hashes
-                // carried over to the list of goals.
-                if run.collected.is_empty() {
-                    for f in &run.frames {
-                        h.f64(f.t);
-                        h.f64(0.0);
-                    }
-                    h.f64(f64::NAN);
-                }
-                for (series, current) in run.collected.iter().zip(&run.currents) {
-                    for (t, q) in series {
-                        h.f64(*t);
-                        h.f64(*q);
-                    }
-                    h.f64(current.unwrap_or(f64::NAN));
-                }
-                for track in &run.tracks {
-                    for (t, x) in track {
-                        h.f64(*t);
-                        h.u64(u64::from(x[0].to_bits()));
-                        h.u64(u64::from(x[1].to_bits()));
-                    }
-                }
+    if level.is_tube() {
+        tube_runs(level).0
+    } else {
+        flight_hash(level)
+    }
+}
+
+/// A tube level's reference run at the preview's resolution and at the verification's,
+/// to the verification's end (`Level::tube_run` and `Level::tube_record` alike): the hash
+/// of every frame's particles and the currents, and the verdict on the two runs' results
+/// (`Level::tube_verdict`'s, without running them again).
+fn tube_runs(level: &Level) -> (String, TubeVerdict) {
+    let spec = level.tube.as_ref().expect("a tube level");
+    let end = level.tube_verify_end();
+    let mut h = Hasher::new();
+    let mut results = Vec::new();
+    for refine in [1, 2] {
+        let mut sim = level.tube_sim(&level.reference_solution, refine);
+        sim.advance_to(end);
+        results.push(sim.results());
+        let run = sim.take_chunk();
+        for f in &run.frames {
+            h.f64(f.t);
+            for (x, q) in f.x.iter().zip(&f.q) {
+                h.u64(u64::from(x[0].to_bits()));
+                h.u64(u64::from(x[1].to_bits()));
+                h.u64(u64::from(q.to_bits()));
             }
-        } else if level.has_beams() {
-            // Beam levels: every particle of every flight.
-            for v in level.verify_beams(&level.reference_solution) {
-                for t in v
-                    .preview
-                    .trajectories
-                    .iter()
-                    .chain(&v.verified.trajectories)
-                {
-                    h.trajectory(t);
-                }
-            }
-        } else {
-            for v in level.verify_flights(&level.reference_solution) {
-                h.trajectory(&v.preview);
-                h.trajectory(&v.verified);
+            for s in &f.sigma {
+                h.u64(u64::from(s.to_bits()));
             }
         }
-        format!("{:016x}", h.0)
+        // Each current goal's collected charge and current. Without one, zeros and NaN, as
+        // the single-goal format recorded them, so that the hashes carried over to the list
+        // of goals.
+        if run.collected.is_empty() {
+            for f in &run.frames {
+                h.f64(f.t);
+                h.f64(0.0);
+            }
+            h.f64(f64::NAN);
+        }
+        for (series, current) in run.collected.iter().zip(&run.currents) {
+            for (t, q) in series {
+                h.f64(*t);
+                h.f64(*q);
+            }
+            h.f64(current.unwrap_or(f64::NAN));
+        }
+        for track in &run.tracks {
+            for (t, x) in track {
+                h.f64(*t);
+                h.u64(u64::from(x[0].to_bits()));
+                h.u64(u64::from(x[1].to_bits()));
+            }
+        }
     }
+    (h.finish(), TubeVerdict::new(spec, &results[0], &results[1]))
+}
+
+/// A flight or beam level's hash: every particle of every flight, preview and verified.
+fn flight_hash(level: &Level) -> String {
+    let mut h = Hasher::new();
+    if level.has_beams() {
+        for v in level.verify_beams(&level.reference_solution) {
+            for t in v
+                .preview
+                .trajectories
+                .iter()
+                .chain(&v.verified.trajectories)
+            {
+                h.trajectory(t);
+            }
+        }
+    } else {
+        for v in level.verify_flights(&level.reference_solution) {
+            h.trajectory(&v.preview);
+            h.trajectory(&v.verified);
+        }
+    }
+    h.finish()
 }

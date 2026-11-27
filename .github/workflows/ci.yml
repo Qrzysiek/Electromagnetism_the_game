@@ -34,10 +34,10 @@ jobs:
         run: cargo test --workspace
 
   # T11 across platforms (PHYSICS.md §9): the golden hashes are committed from Windows;
-  # here one level per feature is flown on Linux and must hash alike, bit for bit
-  # (charges, box electrodes, ferrites, finite c, drives, beams, radiation reaction, free
-  # particles, metal spheres, clouds, radiation goals, waves, vacuum and metal tubes, a
-  # transistor circuit).
+  # here the sample (one level per feature, crates/level/tests/sample.txt, by slug) is
+  # flown on Linux, checked, and must hash alike, bit for bit. A slug that names no level,
+  # or a test that runs nothing, fails the job (until 2026-11-27 the list named levels by
+  # number, and two renumbered on 2026-11-05 had matched nothing and passed since).
   golden:
     runs-on: ubuntu-latest
     steps:
@@ -45,14 +45,20 @@ jobs:
       - name: Toolchain
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      - name: Golden hashes, one level per feature
+      - name: The sample's checks and golden hashes
+        env:
+          EM_TEST_FULL: "1"
         run: |
           failed=0
-          for level in 25_beam_pipe 30_ferrite_shield 39_rf_kick 52_induction_kick \
-              55_space_charge 57_relativistic_beam 68_throw_a_charge 76_jackson_own_image \
-              85_jackson_bound_charge 89_jackson_beaming 93_jackson_thomson 100_sideways \
-              109_ohms_law 119_laminations 122_inverter; do
-            cargo test --release -p level --test per_level -- --ignored --exact "golden::$level" || failed=1
+          for slug in $(sed 's/#.*//' crates/level/tests/sample.txt); do
+            files=(levels/[0-9]*_"$slug".json)
+            if [ ! -f "${files[0]}" ] || [ "${#files[@]}" -ne 1 ]; then
+              echo "sample.txt: '$slug' names no single level"; failed=1; continue
+            fi
+            name=$(basename "${files[0]}" .json)
+            out=$(cargo test --release -p level --test per_level -- --ignored --exact "level::$name" 2>&1)
+            echo "$out" | tail -5
+            echo "$out" | grep -q "1 passed" || failed=1
           done
           exit $failed
 

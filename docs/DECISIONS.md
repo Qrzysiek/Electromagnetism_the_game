@@ -476,7 +476,8 @@ Entries are numbered in order and never renumbered.
 
 ## DEC-16: Tests in two tiers; the heavy ones one per check and level, selected by what they executed
 
-- **Status:** in use (2026-10-27)
+- **Status:** replaced by DEC-50 (since 2026-11-27): the two tiers stay; the heavy tests are one
+  per level, selected by their inputs alone, and run once per batch
 - **Area:** tooling, tests
 - **Choice:** two tiers. The fast tier (every unit and integration test that runs in seconds
   to minutes) runs whole before every commit and in CI (`cargo test --workspace`).
@@ -610,6 +611,12 @@ Entries are numbered in order and never renumbered.
     none). Coverage is by file, and `level/src/tube/mod.rs`, executed by every test, names
     nearly every tube item; coverage by function would narrow those, at the cost of one full
     instrumented run (proposed to the owner, not built).
+  - 2026-11-27: replaced by DEC-50, the owner's criterion of the least total time spent on
+    testing. Coverage cost about four times the verdicts it spared (100.5 h instrumented
+    against 5.87 test-hours of verdicts, stale in full after most engine changes) and spared
+    little (16 of the month's 20 engine commits selected every test); a level's five tests
+    computed its runs four times. Now one test per level, its runs computed once, selected by
+    the engine's code, the build, its physics and its golden entry, run once per batch.
 
 ## DEC-17: A pinned toolchain and CI's hygiene checks
 
@@ -807,6 +814,10 @@ Entries are numbered in order and never renumbered.
     stop interrupted its 15 neighbours after up to 9.4 h each. A sleep the user asks for
     still happens; it no longer counts as a hang, nor in the recorded times that set the
     limits.
+  - 2026-11-27: `affected.py` runs one job, `affected` (the coverage job went with the
+    coverage, DEC-50), its items sorted the longest first (the runner keeps the order it is
+    given: the first run of the merged tests, in name order, left the metal levels to the
+    end).
 
 ## DEC-24: A carrier's impulses carry its own inductance on the grid
 
@@ -1431,6 +1442,11 @@ Entries are numbered in order and never renumbered.
     builds: release 2.3–2.4 GB (the game and the generator in ~6 min, the heavy tests 30 s
     more), debug 4.4 GB (the fast tier in ~4.5 min, clippy 1 min). 54 scratch entries (29
     citations in 8 tracked files) copied to `prototypes/` (1.1 MB), the citations rewritten.
+  - 2026-11-27: `target/affected/build` (the heavy tests' instrumented build) no longer
+    written (DEC-50): builds go to `target/release` and `target/debug` only. The main
+    checkout's `target/affected/build`, `prof`, `items.json` and `records.json` are the
+    coverage's leftovers, to delete once `main` has the change (until then its own
+    `affected.py` still reads them).
 
 ## DEC-38: The playbook: the rules and process decisions restated for another repository
 
@@ -1908,3 +1924,76 @@ Entries are numbered in order and never renumbered.
 - **History:**
   - 2026-11-27: chosen (the owner's decision on the audit's finding T2). Thermal noise's
     preview, 42 s, shows high and its verification, 169 s, fine.
+
+## DEC-50: Testing for the least total time
+
+- **Status:** in use (since 2026-11-27)
+- **Area:** process, tools
+- **Choice:** the owner's criterion (2026-11-27): the testing architecture minimizes the total
+  time spent on testing over the project's life (the time checks hold up work or occupy the
+  machine, the time spent running, watching and maintaining the tooling, the time lost to
+  defects found late), with nothing reaching `main` before every check its changes can affect
+  has passed. What it decided, measured on the records of the last full run:
+  1. One heavy test per level (`level::<level>`, `crates/level/tests/per_level.rs`): its
+     reference flown once (a tube level: the preview's run and the verification's), and the
+     verdict, the radiation checks and the golden hash taken on those runs. Determinism by
+     reproduction: a hash equal to the file's reproduces another process's run; one that
+     differs is computed a second time in the same process before it is reported, and
+     recorded, so `UPDATE_GOLDEN` writes it without running again.
+  2. Selection by inputs alone (`scripts/affected.py`): the engine's code without comments,
+     layout or unit tests (any change selects every test), the build's global inputs, the
+     level's physics, its golden entry. No coverage.
+  3. The heavy tests once per batch: before a push to `main`, and before a long computation
+     builds on a changed engine; not before every commit. The sample (one level per feature,
+     `crates/level/tests/sample.txt`, by slug) is a quick check where one helps, not a rule.
+  4. Each commit's checks by what it changed (`affected.py note`): none for documents; mypy
+     and pytest for the scripts; fmt, clippy and the fast tier of the crates it can affect
+     for Rust code, a Cargo file or a level file.
+  5. CI's sample by slug, its job failing on a slug that names no level or a test that runs
+     nothing, and computing (`EM_TEST_FULL`).
+- **Purpose:** the owner (2026-11-27), after T2 had run 1 h 30 min of heavy verdicts and was
+  set for 6 h of coverage for a file no heavy test executes: "why are we constantly running
+  heavy tests? ... I cannot believe that the changes you make require everytime running 10
+  hours of tests", and then "What solution will save the most total time spent on the testing
+  related tasks while still ensuring that the code works properly? That should be the
+  optimization criterion on the testing architecture in this repo." Measured: the heavy tier
+  took 5.87 test-hours (about 1.5 h of the machine), 95.9 % of it the 21 metal levels',
+  3.1 % the other tube levels', 1.0 % the flight and beam levels'; a level's five tests
+  computed its runs four times (`golden::` once, `reference::` once, `repeated::` twice); the
+  coverage took 100.5 h of instrumented single-thread runs (6–10 h of the machine), stale in
+  full after any change to the tube engine's shared files, which every test executes; of the
+  month's 20 engine commits 16 selected all 533 tests even with declarations followed by
+  name. An engine commit thus cost 8–11.5 h of tests, against 24 min (1.31 test-hours) for the
+  whole tier now, run once per push.
+- **Alternatives:**
+  - coverage by function (proposed the same day): narrower, but every refresh would still cost
+    about four times the verdicts it spares, and the tube step every test runs changes with
+    most engine work;
+  - coverage by file with declarations followed and coverage carried over (`b52ce4e`): it
+    narrowed 4 of the month's 20 engine commits;
+  - the heavy tier before every commit at its new cost: 20–25 min times the engine commits
+    (61 in September, 87 in October), where one run before each push keeps `main` as safe; a
+    failure in a batch is found by running the failing levels' tests on its commits (minutes);
+  - the sample after every engine commit: about 3.5 min each, to spare now and then the
+    15–30 minutes of finding at the push which commit changed a result: worth it only if more
+    than one engine commit in five or so changed results unintentionally;
+  - no in-process repetition at all: a hash written to the file would never have been
+    reproduced, and a level whose results depend on the process's history would go unseen;
+  - the heavy tier in CI on pushed branches (the repository is public: GitHub's runners are
+    free): it would free the machine, but needs work branches pushed (the owner's call), the
+    tier split across jobs, and hours of latency on four-core runners; the next step if the
+    tier grows;
+  - a map from engine modules to the levels that use them, kept by hand: it goes stale
+    silently (DEC-16's alternatives).
+- **Where:** `crates/level/tests/per_level.rs`, `crates/level/tests/sample.txt`,
+  `scripts/affected.py`, `.github/workflows/ci.yml`; `docs/TESTING.md`, CLAUDE.md § Workflow;
+  the playbook's P-7.
+- **History:**
+  - 2026-11-27: chosen. The first full run of the merged tests: 129 ok in 23.7 min (1.31
+    test-hours against 5.87; about 20 min with the longest first), every golden hash
+    unchanged; the sample: 15 levels, 392 s of tests, about 3.5 min. Removed: the instrumented build and its records (`scripts/coverage_rustc.py`,
+    `refresh_coverage.py`), the item parser and the coverage carry-over of the same morning
+    (`b52ce4e`): about 850 of `affected.py`'s 1321 lines. Found on the way: CI's golden job
+    named its levels by number, and the two renumbered on 2026-11-05 (Laminations, Inverter)
+    matched no test (`--exact` with no match runs nothing and passes), unchecked on Linux
+    since.

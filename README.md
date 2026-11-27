@@ -75,7 +75,7 @@ Working on it:
 - [`CLAUDE.md`](CLAUDE.md): the project's rules.
 - [`docs/HANDOFF.md`](docs/HANDOFF.md): where the work stands and what comes next.
 - [`docs/TOOLS.md`](docs/TOOLS.md): the game's capture mode, the generator's commands, level texts.
-- [`docs/TESTING.md`](docs/TESTING.md): the test tiers and the selection of the heavy tests.
+- [`docs/TESTING.md`](docs/TESTING.md): what runs when (the checks by what a commit changes, the heavy tests once per push) and why.
 - [`docs/PROGRESS.md`](docs/PROGRESS.md): long computations, tracked and resumable.
 - [`playbook/`](playbook/README.md): the rules and process decisions restated for another repository.
 - [`audits/`](audits/README.md): the audits and how each remark was resolved.

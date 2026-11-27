@@ -1,0 +1,21 @@
+# The heavy tests' sample (DEC-50): one level per feature (charges, box electrodes, ferrites,
+# finite c, drives, beams, radiation reaction, free particles, metal spheres, clouds, radiation
+# goals, waves, vacuum and metal tubes, rings, a transistor circuit), named without their
+# numbers so that renumbering keeps them. CI runs their tests on Linux (T11 across platforms:
+# the hashes are committed from Windows); `python scripts/affected.py run --sample` runs them
+# here, a quick check where one helps (the full heavy run comes before a push).
+beam_pipe
+ferrite_shield
+rf_kick
+induction_kick
+space_charge
+relativistic_beam
+throw_a_charge
+jackson_own_image
+jackson_bound_charge
+jackson_beaming
+jackson_thomson
+sideways
+ohms_law
+laminations
+inverter

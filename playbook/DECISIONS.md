@@ -102,65 +102,68 @@ Entries are numbered in order and never renumbered.
 - **Adapt:** `scripts/measured.py` is generic apart from its document list. The helper is
   about ten lines in each test language.
 
-## P-7: Two test tiers; the heavy tier selected by what each test executed (DEC-16)
+## P-7: Testing judged by the total time it costs; the heavy tier once per batch (DEC-16, DEC-50)
 
 - **Choice:**
-  - The fast tier (seconds to minutes) runs whole before every commit and in CI.
-  - The heavy tier has one test per check and per content item, ignored by default and
-    runnable by name.
-  - `scripts/affected.py` keeps, for each heavy test, the source files its last run
-    executed (LLVM source-based coverage, one process per test) with their hashes, plus the
-    non-code inputs (data files, golden values, the lock file, the toolchain). It runs every
-    test whose recorded inputs differ, and writes a change note (what changed, what it
-    affects, what ran) for the commit message.
-  - Full runs are triggered, not scheduled: when a global input changes, on request, or
-    when a bug escapes the selection (log what the records missed).
-- **Why:** the heavy checks had grown to about 1.5 h and reran in full after any engine
-  change. Selection is sound only because the runs are deterministic (P-12): a test whose
-  inputs are bit for bit unchanged can only give its recorded result.
+  - The criterion (the owner, 2026-11-27): the testing architecture minimizes the total time
+    spent on testing over the project's life (the time checks hold up work or occupy the
+    machine, the time spent running, watching and maintaining the tooling, the time lost to
+    defects found late), with nothing reaching `main` before every check its changes can
+    affect has passed. A check runs when its inputs changed, as late as a failure there still
+    costs little. Weigh every new check, cadence or tool by it, with measured numbers.
+  - Each commit runs the checks its files call for (`affected.py note` names them): none for
+    documents; the scripts' type checks and tests for scripts; the formatter, the linter and
+    the fast tier of the modules it can affect for code. A sample (one content item per
+    feature, named by a stable slug, the same list CI runs) is a quick check where one helps:
+    run after every engine commit it costs more than the rare bisect it spares.
+  - The heavy tier is one test per content item, computing the item's expensive runs once and
+    taking every check (verdict, budgets, golden hash) on them; ignored by default, runnable
+    by name. It runs once per batch: before a push to `main`, and before a long computation
+    builds on a changed engine.
+  - `scripts/affected.py` records each heavy test's inputs when it last ran (the engine's
+    code without comments, layout or unit tests; the lock file and toolchain; the item's data;
+    its golden value) and selects those whose inputs differ; any engine code change selects
+    every test. It writes the change note for the commit message.
+  - Full runs are triggered, not scheduled: when a global input changes, on request, or when
+    a bug escapes the checks (log it).
+- **Why:** selection is sound only because the runs are deterministic (P-12): a test whose
+  inputs are bit for bit unchanged can only give its recorded result. Measured here
+  (2026-11-27): heavy verdicts 1.5 h, their coverage 6–10 h more, per engine commit; batching,
+  one computation per item and no coverage brought the tier to 20–25 min once per push.
 - **Lessons learned the hard way:**
-  - Constants are folded in at compile time, so "the files it executed" misses them. A
-    change outside function bodies (a declaration, a `const fn`) selected every test at
-    first; a change inside a body selects only the tests that executed its file. Selecting
-    every test for every declaration ran 1.5 h of verdicts and hours of coverage after two
-    constants were added to a file no test executed (2026-11-27). Follow declarations by
-    name instead: split each file into items, hash each, and select the tests that executed
-    a file naming a changed item, directly or through a declaration that names it (a
-    function returning the type, a field of it, an alias); fall back to every test only
-    where an item cannot be followed. A change to a file's unit tests alone selects nothing.
-  - Coverage outlives a rerun: a test rerun while none of the files it executed changed
-    executes the same files (deterministic runs), so its coverage carries over without an
-    instrumented run. Instrumented runs cost 4–32× a plain one: do not repeat them for
-    tests whose code did not change.
-  - Coverage by file stays coarse wherever a file is executed by every test: one call into
-    it makes a test depend on all of it. Measure which files every test executes; split them
-    or record coverage by function.
-  - Coverage is per file, so a 4000-line file makes every test depend on it. The largest
-    files were split by concern (P-11).
-  - A verdict-only run leaves every record's coverage stale, and a stale record is selected
-    by any change. For a day every change ran all 525 tests. Always run with coverage, or
-    refresh right after.
-  - A test that computes exactly what another does (`repeated::` = `golden::` twice) takes
-    the other's coverage instead of an instrumented run of its own (a metal tube level's
-    took 34 minutes).
-  - The records are shared by every worktree, in the main checkout. Per-worktree records
+  - Measure what a selection mechanism costs against what it saves before keeping it.
+    Coverage-based selection (LLVM coverage of an instrumented build, one process per test)
+    cost about four times the verdicts it spared: the instrumented runs are 4–32× slower,
+    and any change to a file every test executes (the shared engine) makes all coverage
+    stale. Of a month's 20 engine commits, 16 selected every test anyway. It was built and
+    tuned for a month before this was measured.
+  - Check where the tier's time goes: here 96 % was 21 of 129 items (the metal levels), so
+    narrowing the selection elsewhere could save at most the other 4 %.
+  - Checks of one item that each recompute the same runs multiply the cost: five tests per
+    level computed its runs four times (a hash, a verdict, a determinism check running the
+    hash twice). Compute once; check determinism by reproducing the stored hash (another
+    process's run), and compute twice only a hash about to be written.
+  - Constants are folded in at compile time, so "the files a test executed" misses them;
+    any selection by execution must treat declarations separately.
+  - The records are shared by every worktree, in the main checkout: per-worktree records
     made each new worktree select everything again.
-  - A hang limit based on an estimate needs an estimate of the same work. A plain run that
-    took a recorded result (0.2 s) set a 600 s limit on an instrumented run that computes
-    for 30 minutes, and killed it (2026-11-03).
-  - The instrumentation's slowdown has to be measured, not assumed, and it is a property of
-    the workload: 4–32× here, alike within an item, not by its kind. An assumed 10× left
-    the longest tests at two-thirds of their limit. Use the item's own measured ratio, and
-    the highest seen for a new item.
-- **Alternatives:** static selection from the module graph (trait impls, macros and generics
-  make it unsafe to under-approximate in Rust); a hand-written map from features to modules
-  (goes stale silently); selection per crate (too coarse); learned selection (needs a
-  history); Bazel (a migration out of proportion).
-- **Adapt:** `affected.py` is tied to Rust, LLVM coverage (`scripts/coverage_rustc.py` as
-  `RUSTC_WORKSPACE_WRAPPER`) and a data-driven heavy test program (`libtest-mimic`, one
-  trial per check and item). For another language keep the idea (Ekstazi, Gligoric et al.,
-  ISSTA 2015; Microsoft's Test Impact Analysis), the declaration/body rule and the lessons
-  above.
+  - A runner keeps the order it is given: sort the heavy items longest first, or the longest
+    run on alone at the end while the other slots wait.
+  - A hang limit based on an estimate needs an estimate of the same work (a run that took a
+    recorded result in 0.2 s set a 600 s limit on a computation of 30 minutes).
+  - Name the items of a sample (CI's, the commit's) by a stable slug, and fail when a name
+    matches nothing: a list by number went stale at a renumbering, and the two items it lost
+    passed (a test filter that matches nothing passes) for three weeks.
+- **Alternatives:** selection by coverage, by file or by function (above: its refreshes cost
+  more than they spare when every test executes the shared engine); static selection from
+  the module graph (trait impls, macros and generics make it unsafe to under-approximate in
+  Rust); a hand-written map from features to modules (goes stale silently); the heavy tier
+  before every commit (its cost times every engine commit, where once per push keeps `main`
+  as safe); the heavy tier in CI on pushed branches (frees the machine; needs work branches
+  pushed and the tier split across runners: the next step if the tier grows).
+- **Adapt:** `affected.py` is tied to Rust (the token-level code hash, `#[cfg(test)]`) and a
+  data-driven heavy test program (`libtest-mimic`, one trial per item). For another language
+  keep the criterion, the inputs-only selection, one computation per item and the batching.
 
 ## P-8: Long computations estimated, tracked, chunked and resumable (DEC-23, `docs/PROGRESS.md`)
 
@@ -226,7 +229,7 @@ Entries are numbered in order and never renumbered.
     exactly, paths re-exported, made by a mover that lexes the language, and verified bit
     for bit (golden outputs, every test).
 - **Why:** each rule answers a bug class this project actually hit. Splitting by concern
-  also makes coverage-based selection finer (P-7).
+  also made coverage-based selection finer while it was used (P-7).
 - **Alternatives:** full builder types (more code for the same safety); new crates for the
   splits (a crate boundary changes privacy, which a pure move must not).
 - **Adapt:** as principles.
