@@ -372,7 +372,9 @@ magnetoresistance) instead of the planned cut, which at these frequencies is a c
    level path against D2. *AC and induction:* **Carriers' inertia** (at ωτ = 1 the current
    lags 45°: a phase goal), **Tuned tank** (*built 2026-11-27*, DEC-51: Ringing tank's
    tank driven by the supply's sine, its amplitude and frequency), **Plasma resonance**
-   (a floating plate driven at ω_p).
+   (a floating plate driven at its resonance; *built 2026-11-28 on the uniform field*,
+   DEC-53: a plate 16 × 16 of a dense metal, its heat the goal, the field's amplitude and
+   frequency the controls).
    *Relaxation and Plasma resonance, probed 2026-11-27 (`prototypes/relaxation/proto.py`,
    `prototypes/plasma/proto.py`): neither is a quick level with the engine as it is.* A
    floating contact on a short wide strip (4 × 10, the levels' metal, ω_p τ ≈ 2.5), kicked
@@ -408,7 +410,8 @@ magnetoresistance) instead of the planned cut, which at these frequencies is a c
    (U4: within 2.4 % of the kinetic theory of the same metal; a square's corners spread its
    plasma resonance over a band of modes, and a fluid model misses the peak by 6–9 %) done;
    the player's supply on the field (a terminal, as the solenoid's: its strength and a
-   sine's frequency) done; **Plasma resonance** next. A ring's shielding not yet measured.
+   sine's frequency) done; **Plasma resonance** built (DEC-53). A ring's shielding not yet
+   measured; next on the field, **Polarization**, **Faraday cage**, **Receiving antenna**.
 5. **Temperatures** (a contact's temperature; then a lattice that warms cell by cell, its
    heat flowing to a bath; about a week). Tests: the model's Seebeck coefficient and
    thermal conductivity from its Boltzmann equation (derived first, Wolfram), the Kelvin

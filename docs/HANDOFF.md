@@ -1,14 +1,55 @@
-# Handoff (2026-11-27): where the work stands and what comes next
+# Handoff (2026-11-28): where the work stands and what comes next
 
 Read this instead of the previous sessions' transcripts. Project rules: `CLAUDE.md`; the
 self-field plan and its log: `docs/DARWIN.md` §4–5; the metals' plan: `docs/DRUDE.md`
-"Implementation plan"; decisions: `docs/DECISIONS.md` (DEC-50 the latest).
+"Implementation plan"; decisions: `docs/DECISIONS.md` (DEC-53 the latest).
 
 Levels are named here, not numbered: the numbers move when a level is added (the Corbino
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
 quoted (#34, #61) are a past session's list, kept as labels only.
 
-## Start here (the session of 2026-11-27: the design documents' audit resolved; testing rebuilt for the least total time; the documents consolidated; Tuned tank built)
+## Start here (the session of 2026-11-28: the uniform field validated, put on the player's supply, and Plasma resonance built)
+
+**State.** `worktree-tubes-next` is three commits past `origin/main` (`5dbcb92`, pushed by the
+owner's leave at the session's start): `eb91493` U4, `b7cce18` the field's supply, and the
+level's commit (Plasma resonance). Not pushed: a push needs the owner's leave. The heavy
+run after `b7cce18` (the engine's last change): 130 of 130 ok, every golden hash unchanged;
+the new level's own test ok (its hash reproduced twice). Before the push: `affected.py run`
+selects what the level's commit touched (the renamed levels' golden entries).
+
+1. **U4, the AC response validated** (`eb91493`; PHYSICS.md §2.11, DEC-52's history): an
+   isolated plate's `χ(ω)` against the kinetic theory of the same metal
+   (`prototypes/uniform_field/kinetic.py`: the Boltzmann equation's bulk response, the
+   specular walls unfolded by Kliewer and Fuchs' method; its checks in the file), within
+   2.4 % at nine frequencies on two metals (~10 min, `--ignored`). The hydrodynamic model
+   (`hydro_plate.py`, the first reference) is 6–9 % off at the dense metal's peak; the first
+   exploration's reading of the broad peak (wall scattering, the drive) was wrong: a square's
+   corners spread its resonance over a band of modes (main peak ω ≈ 6.1 free).
+2. **The field on the player's supply** (`b7cce18`): `UniformField::terminal`,
+   `limits.uniform_fields`, `SupplyTarget::UniformField`; the terminal drawn as a yellow arrow,
+   the field's arrows along the board's edges (legend), the sandbox's controls; pairs.py
+   `tube_uniform_supply` now over every other tube's board (it had been overwritten by the
+   makers that build a tube). Two step-1 strings with lost line continuations fixed (a
+   scripted edit's backslashes: use the Edit tool for any backslash).
+3. **Plasma resonance (128)** (DEC-53): the plate 16 × 16 of the dense metal on a board 32 × 30
+   (8 cells from the envelope, which pulls the peak from 6.1 to ≈ 5.5: 4 cells off it was
+   4.5), the goal its heat 180–400 over t = 10–50; E₀ ±1, ω 0.3–11 (log; the top lowered
+   from 30 for the field maps, whose c follows the fastest frequency allowed). Verified
+   346.0 ± 7.4 at E₀ 0.8, ω 5.5; E₀ solves on 0.59–0.855 (13.3 %), ω on 4.99–6.41 (6.9 %);
+   preview 13.6 s, verification 53.4 s, maps 1.10 units a second; capture checked (the field's
+   arrows, the terminal, the scales' ω/ω_p). Field-tuned damping, Lock-in Hall and Thermal
+   noise moved to 129–131 (files and hashes unchanged, the golden keys renamed). Not done:
+   its difficulty (`generator analyze`, too slow on metal levels: none of the recent ones has
+   it), a level document.
+
+**Next (the plan, DRUDE.md Phase 2 item 4):** on the field, **Polarization** (an
+introduction? the field's first level is now Plasma resonance, after Tuned tank's sliders),
+**Faraday cage** (a ring's shielding against ε(ω), not yet measured), **Receiving
+antenna**; then the AM waveform and Crystal radio (step 4). A kinetic reference for a plate
+inside the envelope (the box's Dirichlet Green's function in `kinetic.py`'s solver) would
+give Plasma resonance's curve independently, for a level document.
+
+## The session of 2026-11-27: the design documents' audit resolved; testing rebuilt for the least total time; the documents consolidated; Tuned tank built
 
 **State.** Pushed by the owner's leave (2026-11-27): `main`, `origin/main` and
 `worktree-tubes-next` at `b397171`, the main checkout's game and generator rebuilt,

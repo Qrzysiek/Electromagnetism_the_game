@@ -23,6 +23,7 @@ from designs.common import (
     supply,
     tube,
     tube_circuit,
+    uniform_field,
 )
 from designs.matter import pulse
 
@@ -1233,6 +1234,51 @@ def tuned_tank():
                   potentials=[potential_goal(0, "swing", 25.0, 45.0, 120.0, 190.0)],
                   metals=[metal((4, 8), (20, 12), [0, 1], seed=11, **METAL)]),
         reference=[supply(3, 10, 8.0, 0.26)])
+
+
+# Plasma resonance's metal (U4's resonant one, PHYSICS.md 2.11): dense, with a long free
+# path, so that its carriers' sloshing rings: density 8 (omega_p = 10), thermal speed 2
+# (the screening length 0.2), mean free path 4 (a quarter of the plate's width, the model's
+# limit), cores of radius 0.00125; 25 macroparticles per area (6400 on the plate).
+PLASMA_METAL = dict(density=8.0, thermal_speed=2.0, mean_free_path=4.0, core_radius=0.00125,
+                    carriers_per_area=25.0)
+
+# omega_p dt = 0.19 (the model's limit 0.2).
+PLASMA_STEP = 0.019
+
+
+def plasma_resonance():
+    # Designed with `generator tube-scan` (prototypes/plasma/field_proto.py): an isolated
+    # plate 16 x 16 of PLASMA_METAL in the board's uniform field E0 sin(w t) from the
+    # player's supply on its terminal (DEC-52), its heat over t = 10-50 the goal. Free in
+    # space the plate's response peaks at w ~ 6.1 over a band of modes (U4: the kinetic
+    # theory within 2.4 %); the board's envelope, the field's source, holds the images of the
+    # plate's charge and pulls the peak down: 4 cells from the walls it peaks at ~4.5, 12
+    # cells off at ~6; here 8 cells off. Heat at E0 = 0.5 (preview): 17, 36, 82, 135, 104,
+    # 68, 59, 53, 45 at w = 4, 4.5, ..., 8 (the peak at ~5.5, half height at ~4.8 and 6.5;
+    # above, the square's higher modes a shoulder); the verification 80.1 / 134.3 / 102.6
+    # against the preview's 82.2 / 135.2 / 104.2 at 5 / 5.5 / 6. Heat about 537 E0^2 at the
+    # peak: with the goal 180-400, E0 solves on ~0.58-0.86 at w = 5.5, w on ~5.05-6.4 at
+    # E0 = 0.75; off the band even E0 = 1 falls short (~70 at w = 4).
+    return level(
+        "Plasma resonance",
+        "A metal plate alone in a uniform electric field that your supply swings back and "
+        "forth, $E = E_0 \\sin \\omega t$, its level setting $E_0$ and its second slider "
+        "$\\omega$. The field pushes the plate's carriers to one face and back; their own "
+        "charge pulls them home, and they overshoot: they slosh at a frequency of their own, "
+        "set by their density (the plasma frequency $\\omega_p$) and the plate's shape. Swing "
+        "the field at it and each push adds to the last, and the plate takes the field's "
+        "energy as heat. Make the plate take between 180 and 400 of heat per unit time "
+        "(averaged over $t = 10$ to $50$).",
+        grid=(32, 30), c=None, t_max=52.0,
+        electrodes=[cold_electrode(1, 1)],
+        uniform_fields=slider(1.0, 0.8),
+        supply_omegas=omega_slider(0.3, 11.0, 1.0, 3.0, 5.0, 5.5, 6.0, 8.0, 10.0),
+        tube=tube(0, None, 0, 0, 0, 0, step=PLASMA_STEP, saturation=0.0,
+                  uniform_field=uniform_field(sine(0.0, 1.0), terminal=(31, 29)),
+                  heat_goals=[heat_goal(0, 180.0, 400.0, 10.0, 50.0)],
+                  metals=[metal((8, 7), (24, 23), [], seed=11, **PLASMA_METAL)]),
+        reference=[supply(31, 29, 0.8, 5.5)])
 
 
 

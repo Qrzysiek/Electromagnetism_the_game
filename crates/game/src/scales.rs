@@ -844,6 +844,15 @@ fn metals(
         .filter(|e| e.kind == ElementKind::Supply && !is_terminal(spec, e.node))
         .map(|e| e.value.abs())
         .fold(0.0, f64::max);
+    // A uniform field's amplitude (DEC-52), as the player's supply on its terminal sets it.
+    let uniform = spec.uniform_field.map_or(0.0, |u| {
+        let on = u.terminal.and_then(|n| {
+            placement
+                .iter()
+                .find(|e| e.kind == ElementKind::Supply && e.node == n)
+        });
+        u.wave(1.0, 1.0, on).peak()
+    });
     let key = |m: &level::tube::MetalSpec| {
         [
             m.density.to_bits(),
@@ -863,7 +872,7 @@ fn metals(
                 .iter()
                 .filter(|o| key(o) == key(m))
                 .map(|o| drive_field(level, spec, o, b, omega, supply, potentials))
-                .fold(0.0, f64::max);
+                .fold(uniform, f64::max);
             kinds.push((k, metal_scales(level, m, b, field)));
         }
     }
@@ -977,7 +986,9 @@ fn metals(
                      falls (hot carriers). E here is the mean field between a metal's contacts \
                      over the run so far (the largest voltage between two of them over their \
                      distance), before the run the supply over the metal's length; a swinging \
-                     solenoid's induced field at the edge. Locally it can be larger (a \
+                     solenoid's induced field at the edge; a uniform field's amplitude (an \
+                     isolated metal screens it inside, but at resonance its carriers feel \
+                     several times more). Locally it can be larger (a \
                      transistor's pinched channel by its drain). The game's strips sit at \
                      0.05-0.7.",
         },
@@ -1029,6 +1040,40 @@ fn metals(
                      it: a channel a few screening lengths thin is emptied or filled through \
                      its whole width.",
         });
+    }
+    // A uniform field swinging over the metals (DEC-52): its frequency against the carriers'
+    // plasma frequency, by which an isolated plate resonates.
+    if let (Some(u), Some(m)) = (spec.uniform_field, spec.metals.first()) {
+        let own = match u.source {
+            level::Source::Sine { omega, .. } => Some(omega),
+            _ => None,
+        };
+        let w = u
+            .terminal
+            .and_then(|n| {
+                placement
+                    .iter()
+                    .find(|e| e.kind == ElementKind::Supply && e.node == n)
+            })
+            .and_then(|e| e.omega)
+            .or(own);
+        if let Some(w) = w {
+            let wp = (4.0 * std::f64::consts::PI * m.density * m.charge_per_mass.abs()).sqrt();
+            lines.push(Scale {
+                quantity: "ω/ω_p, the field's swing against the plasma frequency",
+                here: format!("ω = {}, ω_p = {}: {}", num(w), num(wp), num(w / wp)),
+                real: "gold's ω_p ≈ 1.4e16 /s (9 eV); a gold nanoparticle resonates at 2.4 eV \
+                       (520 nm: it absorbs green, and gold colloids look red), silver's at \
+                       3.5 eV (400 nm)",
+                detail: "The plasma frequency ω_p = √(4πρ|q/m|) is how fast the carriers' \
+                         charge would oscillate in a metal with no walls. An isolated piece \
+                         sloshes slower, by its shape: a round rod at ω_p/√2, a square near \
+                         0.6 ω_p, its corners spreading the resonance over a band; electrodes \
+                         nearby, which hold its charge's images, pull it lower still. Driven \
+                         there, each swing adds to the carriers' motion and the metal absorbs \
+                         the most.",
+            });
+        }
     }
     // Thermal noise (DEC-42, DEC-44): a floating contact's kT/C, and its pace RC against the
     // carriers' collision time.

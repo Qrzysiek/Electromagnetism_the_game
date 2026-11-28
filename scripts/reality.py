@@ -1835,6 +1835,34 @@ REALITY["tuned_tank"] = R(
                 "to ground)", "strip, right end (grounded)"],
     metals=["strip (the tank's resistor)"])
 
+REALITY["plasma_resonance"] = R(
+    "A metal particle's plasma resonance (a localized surface plasmon)",
+    kept("The carriers ring",
+         "Pushed by the field, the carriers pile on one face; their charge pulls them back "
+         "and they overshoot, oscillating at a frequency set by their density (ω_p) and the "
+         "piece's shape. Driven there the plate absorbs the most, as gold and silver "
+         "nanoparticles absorb light (why gold colloids look red)."),
+    kept("The shape sets the frequency",
+         "A round piece rings at ω_p/√2; a square's corners spread its resonance over a band "
+         "of modes, as silver nanocubes show several plasmon peaks. The kinetic theory of the "
+         "same metal reproduces the plate's response within 2.4 % (PHYSICS.md, U4)."),
+    simpler("A long wave seen quasi-statically",
+            "The field is the same over the whole board and has no magnetic part: the plate "
+            "is far smaller than the wave's length, as a nanoparticle is in light (the "
+            "quasi-static limit of Mie's theory)."),
+    simpler("The walls make the field",
+            "The board's envelope holds the field's potential, like a capacitor's plates "
+            "around a sample, and holds the images of the plate's charge: here it pulls the "
+            "resonance from ω ≈ 6.1 (the plate alone) to about 5.5. A nanoparticle in light "
+            "has no walls."),
+    omitted("Radiation",
+            "The swinging charge radiates nothing here (no retardation); a real particle also "
+            "loses energy as scattered light, which broadens the resonance of particles larger "
+            "than some 50 nm."),
+    METAL_CLASSICAL, METAL_Z,
+    electrodes=[IDLE_ELECTRODE],
+    metals=["plate"])
+
 REALITY["field_tuned_damping"] = R(
     "A tuned circuit whose Q a magnetic field sets",
     kept("The field sets the damping",

@@ -132,6 +132,7 @@ from designs.components import (
     magnetoresistance,
     magnetron,
     ohms_law,
+    plasma_resonance,
     positive_carriers,
     potentiometer,
     rectifier,
@@ -403,6 +404,7 @@ ARCS.append(("AC and induction", [
     ]),
     ("Intermediate", [
         ("tuned_tank", tuned_tank),
+        ("plasma_resonance", plasma_resonance),
         ("field_tuned_damping", field_tuned_damping),
         ("lock_in_hall", lock_in_hall),
     ]),

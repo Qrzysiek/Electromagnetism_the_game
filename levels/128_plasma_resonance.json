@@ -1,0 +1,173 @@
+{
+  "format_version": 2,
+  "engine_version": "0.1.0",
+  "name": "Plasma resonance",
+  "description": "A metal plate alone in a uniform electric field that your supply swings back and forth, $E = E_0 \\sin \\omega t$, its level setting $E_0$ and its second slider $\\omega$. The field pushes the plate's carriers to one face and back; their own charge pulls them home, and they overshoot: they slosh at a frequency of their own, set by their density (the plasma frequency $\\omega_p$) and the plate's shape. Swing the field at it and each push adds to the last, and the plate takes the field's energy as heat. Make the plate take between 180 and 400 of heat per unit time (averaged over $t = 10$ to $50$).",
+  "reality": {
+    "represents": "A metal particle's plasma resonance (a localized surface plasmon)",
+    "remarks": [
+      {
+        "kind": "kept",
+        "line": "The carriers ring",
+        "detail": "Pushed by the field, the carriers pile on one face; their charge pulls them back and they overshoot, oscillating at a frequency set by their density (ω_p) and the piece's shape. Driven there the plate absorbs the most, as gold and silver nanoparticles absorb light (why gold colloids look red)."
+      },
+      {
+        "kind": "kept",
+        "line": "The shape sets the frequency",
+        "detail": "A round piece rings at ω_p/√2; a square's corners spread its resonance over a band of modes, as silver nanocubes show several plasmon peaks. The kinetic theory of the same metal reproduces the plate's response within 2.4 % (PHYSICS.md, U4)."
+      },
+      {
+        "kind": "simplified",
+        "line": "A long wave seen quasi-statically",
+        "detail": "The field is the same over the whole board and has no magnetic part: the plate is far smaller than the wave's length, as a nanoparticle is in light (the quasi-static limit of Mie's theory)."
+      },
+      {
+        "kind": "simplified",
+        "line": "The walls make the field",
+        "detail": "The board's envelope holds the field's potential, like a capacitor's plates around a sample, and holds the images of the plate's charge: here it pulls the resonance from ω ≈ 6.1 (the plate alone) to about 5.5. A nanoparticle in light has no walls."
+      },
+      {
+        "kind": "omitted",
+        "line": "Radiation",
+        "detail": "The swinging charge radiates nothing here (no retardation); a real particle also loses energy as scattered light, which broadens the resonance of particles larger than some 50 nm."
+      },
+      {
+        "kind": "simplified",
+        "line": "A classical metal, a semiconductor by its ratios",
+        "detail": "The carriers are classical particles at the lattice's temperature bouncing off fixed ion cores (the Drude model). A real metal's electrons are a degenerate quantum gas whose own ratios (plasma oscillations per collision, screening per free path) the model cannot afford; its carriers have a lightly doped semiconductor's ratios (the Scales section names which), which conducts by the same laws."
+      },
+      {
+        "kind": "simplified",
+        "line": "A conductor seen end-on",
+        "detail": "The strip is infinitely long along z, its carriers lines of charge moving as one: currents are per unit length, and the noise is larger than a real conductor's, whose carriers move independently along its length."
+      }
+    ]
+  },
+  "grid": {
+    "nx": 32,
+    "ny": 30,
+    "nz": 0,
+    "subdivision": 1
+  },
+  "physics": {
+    "c": null,
+    "charge_radius": 0.3,
+    "magnet_radius": 0.3,
+    "wire_radius": 0.1,
+    "antenna_radius": 0.3,
+    "t_max": 52.0,
+    "tolerances": {
+      "preview": 1e-10,
+      "verify": 1e-12
+    }
+  },
+  "shots": [],
+  "elements": [],
+  "coils": [],
+  "limits": {
+    "max_charges": 0,
+    "magnitudes": [],
+    "allow_positive": true,
+    "allow_negative": true,
+    "max_magnets": 0,
+    "magnet_strengths": [],
+    "uniform_fields": [
+      -1.0,
+      0.8,
+      1.0
+    ],
+    "supply_omegas": [
+      0.3,
+      1.0,
+      3.0,
+      5.0,
+      5.5,
+      6.0,
+      8.0,
+      10.0,
+      11.0
+    ]
+  },
+  "reference_solution": [
+    {
+      "node": [
+        31,
+        29,
+        0
+      ],
+      "kind": "supply",
+      "value": 0.8,
+      "omega": 5.5
+    }
+  ],
+  "electrodes": [
+    {
+      "center": [
+        1,
+        1,
+        0
+      ],
+      "length": 0.5,
+      "thickness": 0.5,
+      "height": 4.0,
+      "angle_deg": 0.0,
+      "bias": {
+        "kind": "charge",
+        "value": 0.0
+      },
+      "label": "inert electrode (floating, emits nothing; the model needs one)"
+    }
+  ],
+  "tube": {
+    "cathode": 0,
+    "charge_per_mass": -1.0,
+    "uniform_field": {
+      "source": {
+        "kind": "sine",
+        "amplitude": 0.0,
+        "omega": 1.0
+      },
+      "terminal": [
+        31,
+        29,
+        0
+      ]
+    },
+    "heat_goals": [
+      {
+        "metal": 0,
+        "min": 180.0,
+        "max": 400.0,
+        "start": 10.0,
+        "end": 50.0
+      }
+    ],
+    "step": 0.019,
+    "saturation": 0.0,
+    "metals": [
+      {
+        "corners": [
+          [
+            8,
+            7,
+            0
+          ],
+          [
+            24,
+            23,
+            0
+          ]
+        ],
+        "contacts": [],
+        "density": 8.0,
+        "charge_per_mass": -1.0,
+        "thermal_speed": 2.0,
+        "mean_free_path": 4.0,
+        "core_radius": 0.00125,
+        "carriers_per_area": 25.0,
+        "seed": 11,
+        "label": "plate"
+      }
+    ]
+  }
+}

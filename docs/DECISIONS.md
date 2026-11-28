@@ -2106,3 +2106,41 @@ Entries are numbered in order and never renumbered.
     between them); a level-wide slider outside the board (no place to click, unlike every
     other supply). Two hover and model texts from step 1 had lost their line continuations
     (runs of spaces inside the strings; a scripted edit's backslashes): fixed.
+
+## DEC-53: Plasma resonance (level 128): an isolated plate driven by the uniform field
+
+- **Status:** in use (since 2026-11-28)
+- **Area:** level design
+- **Choice:** an isolated plate 16 × 16 of a dense metal with a long free path (U4's resonant
+  metal: density 8, thermal speed 2, mean free path 4, 25 macroparticles per area; the step
+  0.019, `ω_p dt` = 0.19) in the board's uniform field `E₀ sin ωt` along x (DEC-52), from the
+  player's supply on its terminal: `E₀` on ±1, `ω` on a logarithmic slider 0.3–11. The board
+  32 × 30, the plate 8 cells from the envelope on every side; a cold floating electrode (the
+  model needs one, OP-1). The goal: the plate's heat (the field's work on its carriers) 180–400
+  per time over t = 10–50; the reference `E₀` = 0.8, `ω` = 5.5. Arc *AC and induction*,
+  after Tuned tank (its two sliders), level 128 (the later three move up one).
+- **Purpose:** DRUDE.md Phase 2 item 2's Plasma resonance, on the field built for it
+  (DEC-52): the carriers' own oscillation, set by their density and the plate's shape, found
+  by the frequency and fed by the amplitude. The plate absorbs `(ω/2)|Im χ| E₀²`: about
+  537 E₀² at the peak (ω ≈ 5.5), ~70 E₀² at ω = 4; off the band even `E₀` = 1 falls short, so
+  the two controls interact (as Tuned tank's). Measured (`generator window`, the preview):
+  `E₀` solves on 0.59–0.855 at the reference ω (13.3 % of the slider; −0.825 to −0.65 alike),
+  ω on 4.99–6.41 at the reference `E₀` (6.9 % of the logarithmic slider); verified 346.0 ±
+  7.4. Preview 13.6 s, verification 53.4 s, the field maps 1.10 units a second.
+- **Alternatives:** the board 24 × 22 (the plate 4 cells from the walls: the envelope, the
+  field's source, holds the images of the plate's charge and pulls the peak to ω ≈ 4.5, a gap
+  mode more than the plate's own) and 40 × 38 (12 cells: the peak at ≈ 6, near the plate
+  alone's 6.1; a board half again as wide on screen for little); the plate's dipole read by a
+  floating electrode as the goal (the applied field's own swing mixes into its potential
+  wherever it stands but on the axis across the field, where the dipole's field vanishes too);
+  the frequency slider to 30 (three times `ω_p`: the field maps' speed of light follows the
+  fastest frequency a level allows, `fastest_frequency`, and at 30 they ran 0.41 units a
+  second against the rule's 1; 11 still reaches past `ω_p`); the reference `E₀` = 0.75 (ω then
+  solved on 5.13–6.23 only, 4.2 % of the slider then 0.3–30); the levels' metal (overdamped:
+  no peak, U4); a disc (one sharp peak at `ω_p/√2`, but the model's metals are rectangles).
+- **Where:** `scripts/designs/components.py` (`plasma_resonance`, `PLASMA_METAL`,
+  `PLASMA_STEP`), `scripts/designs/curriculum.py`, `scripts/reality.py`,
+  `levels/128_plasma_resonance.json`, `prototypes/plasma/field_proto.py` (the design's scans),
+  `crates/game/src/scales.rs` (ω/ω_p, the field's amplitude in qEℓ/kT); docs/LEVELS.md.
+- **History:**
+  - 2026-11-28: chosen.

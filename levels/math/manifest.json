@@ -17,6 +17,12 @@
   "height_ex": 1.581,
   "baseline_ex": 0.05
  },
+ "50": {
+  "file": "1a6562590ef19d10.svg",
+  "width_ex": 2.262,
+  "height_ex": 1.557,
+  "baseline_ex": 0.05
+ },
  "60": {
   "file": "39fa9ec190eee7b6.svg",
   "width_ex": 2.262,
@@ -197,11 +203,23 @@
   "height_ex": 2.573,
   "baseline_ex": 0.687
  },
+ "E = E_0 \\sin \\omega t": {
+  "file": "8aaa131d587f4bee.svg",
+  "width_ex": 13.159,
+  "height_ex": 1.913,
+  "baseline_ex": 0.375
+ },
  "E/B": {
   "file": "0b03b9a5b279c68f.svg",
   "width_ex": 4.577,
   "height_ex": 2.262,
   "baseline_ex": 0.566
+ },
+ "E_0": {
+  "file": "535f17963fb5c472.svg",
+  "width_ex": 2.657,
+  "height_ex": 1.913,
+  "baseline_ex": 0.375
  },
  "I = V/R": {
   "file": "41892f0184ec55db.svg",
@@ -412,6 +430,12 @@
   "width_ex": 9.366,
   "height_ex": 1.889,
   "baseline_ex": 0.357
+ },
+ "\\omega_p": {
+  "file": "dc7236f880f8be15.svg",
+  "width_ex": 2.4,
+  "height_ex": 1.652,
+  "baseline_ex": 0.65
  },
  "\\omega_s = \\omega\\,\\frac{1 + \\beta\\cos\\varphi}{1 - \\beta\\cos(\\theta - \\varphi)}": {
   "file": "0b4099458c176703.svg",

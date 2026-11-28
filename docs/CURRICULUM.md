@@ -74,7 +74,7 @@ and tier):
 | 12 Inside the components: vacuum tubes (docs/TUBES.md) | Vacuum diode, Sideways (the player's solenoid), Bipolar diode | Through the cloud, Electron gun, Ion diode, Rectifier, Triode, Klystron | **Magnetron**: a strapped eight-vane magnetron, its supply and solenoid set so that the tank oscillates |
 | 13 Inside the components: metals (docs/DRUDE.md) | Ohm's law, Long and thin, Potentiometer | Hall probe, Positive carriers, Few carriers or many, Magnetoresistance, Corbino disc, Wheatstone bridge, Eddy currents, Eddy currents in silicon, Laminations | **Strength and sign**: a magnetic-field sensor of two parts in series, a Hall bar for the field's sign and a magnetoresistor for its strength |
 | 14 Inside the components: transistors | Gate, Inverter | Amplifier | none yet (Flip-flop deferred, docs/DECISIONS.md DEC-4) |
-| 15 AC and induction | Ringing tank, Self-inductance | Tuned tank (its resonance: the frequency and the amplitude together), Field-tuned damping, Lock-in Hall | none yet (planned: Crystal radio, docs/DRUDE.md Phase 4) |
+| 15 AC and induction | Ringing tank, Self-inductance | Tuned tank (its resonance: the frequency and the amplitude together), Plasma resonance (a metal plate's own oscillation, on the uniform field), Field-tuned damping, Lock-in Hall | none yet (planned: Crystal radio, docs/DRUDE.md Phase 4) |
 | 16 Heat and noise | Thermal noise (the player's capacitor, DEC-44: the noise's size set by C, its pace by RC) | none yet (planned: Hot carriers, then Seebeck, Peltier, Thermocouple, Self-heating; docs/DRUDE.md Phase 2 item 5) | none yet |
 
 Arcs 12–16 are the tube world's (a z-invariant slice with space charge, then conductors
