@@ -117,11 +117,25 @@ it works and how it is validated, `README.md` how to run it.
     momentum, angular momentum, charge);
   - the background's: translations, rotations, boosts;
   - the discrete ones (parity, time reversal, charge conjugation, their products) and the
-    model's scalings.
+    model's scalings;
+  - the structure the governing equations force on every solution, whatever its sources:
+    locality and regularity (an elliptic equation's solution is smooth away from its
+    sources, with no structure finer than the distance to them; a distant source acts only
+    through its multipoles), continuity and jump conditions, the integral laws (Gauss,
+    Stokes), superposition for a linear model, the far field.
 
-  Each is tested against the exact transformed solution with a threshold from the target
-  accuracy. `<MODEL.md>` (§ Symmetries) records how well and over what time each holds
-  (P-13).
+  Each is tested against the exact transformed solution (the last against the property
+  itself) with a threshold from the target accuracy. `<MODEL.md>` (§ Symmetries) records
+  how well and over what time each holds (P-13).
+- Displays are part of the model (P-19): whatever a view shows of a computed quantity is
+  checked against the authoritative values and against the equations' structure, on the
+  cases where it is hardest (the most sources, the largest cancellations), with a tolerance
+  from what can be seen; reduced-precision arithmetic (f32, a GPU) gets its rounding budget
+  by design and a test against f64 at the worst case.
+- Nothing seen is called physical until a test that could have shown otherwise says so
+  (P-19): predict how the effect must behave if it is real (its scaling with the
+  resolution, its locality, its symmetry) and check it; what breaks the equations'
+  structure is numerical.
 - The authoritative path is deterministic (P-12): f64 on the CPU, no fused multiply-add, a
   fixed summation order, and elementary functions from a portable library, never the
   platform's C library. The GPU is for visuals, and for any simulation where it gains

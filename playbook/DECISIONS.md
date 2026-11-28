@@ -269,8 +269,11 @@ Entries are numbered in order and never renumbered.
     - the background's (translations, rotations, boosts);
     - the discrete ones (P, T, C, their products) and the model's scalings.
 
-    Each is tested against the exact transformed solution, and the model document records
-    how well and over what time each holds.
+    - the structure the equations force on every solution (P-19): locality away from
+      sources, continuity, the integral laws, superposition, the far field.
+
+    Each is tested against the exact transformed solution (the last against the property
+    itself), and the model document records how well and over what time each holds.
   - Every number in an explanatory document is computed by its own script, independently of
     the program, and compared with the program's output. A failed comparison is fixed, not
     widened.
@@ -383,3 +386,35 @@ For an interactive simulation or educational game (this project's levels):
   case, e.g. a boundary-integral solver for steady scattering, but isolated): kept as a
   test reference where it is exact.
 - **Adapt:** as is.
+
+## P-19: Displays are part of the model; nothing seen is physics untested (the owner, 2026-11-28)
+
+- **Choice:**
+  - The validation rules (P-13) cover every computed quantity a view shows (a map, arrows,
+    a plot, a probe's reading), not only the authoritative path: each is checked against the
+    authoritative values and against the structure the governing equations force on any
+    solution (locality and regularity away from sources, continuity and jump conditions,
+    the integral laws, superposition, the far field), on the cases where it is hardest.
+    Reduced-precision arithmetic (f32 on a GPU) gets its rounding budget by design (a sum's
+    order, compensated or reference-relative sums) and a test against f64 at the worst case.
+  - The structure of the solutions joins P-13's mandatory list as a fifth class beside the
+    symmetries.
+  - Nothing seen is called physical until a test that could have shown otherwise says so:
+    predict how the effect must behave if real (its scaling with the resolution, its
+    locality, its symmetry) and check it.
+- **Why (the failure):** a level's electric-field map, a GPU sum of some five thousand f32
+  terms (a metal's carriers, then its background), speckled from pixel to pixel as much as
+  the field itself: the running sum climbed to ~1e4, its rounding (~0.02 of a potential)
+  differed between neighbouring pixels, and the field, a difference over 0.04, magnified it.
+  The agent saw the speckle in its own capture and called it the carriers' thermal noise
+  without a test. The owner pointed out what refutes that at once: far from its sources a
+  potential is smooth, and a distant charge distribution acts only through its multipoles.
+  The rules then covered "algorithms that implement physics", the maps counted as visual
+  only, and the symmetry classes (a solution against a transformed solution) cannot flag a
+  field that is rough where the equations force it smooth. Sending the carriers and the
+  background interleaved by cell cut the rounding a hundredfold.
+- **Alternatives:** leaving displays out of validation ("visual only": cheaper, and how this
+  bug lived); f64 on the GPU (unsupported or slow on most hardware; the order of the sum
+  sufficed).
+- **Adapt:** as is; the structural properties follow the model's equations (here Laplace's
+  and Maxwell's).

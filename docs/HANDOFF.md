@@ -42,6 +42,16 @@ none of 131 selected), ready to push on the owner's word.
    its difficulty (`generator analyze`, too slow on metal levels: none of the recent ones has
    it), a level document.
 
+**First: the displays under the new rule** (CLAUDE.md, the owner, 2026-11-28: displays are
+physics too; the equations' structure a fifth mandatory class). The tube maps' f32 rounding
+was found and fixed (DEC-54, test `tube_map_rounding_stays_below_what_shows`); the others
+are unchecked against the engine's f64 values and against locality, continuity and Gauss's
+law: the particle levels' potential and electric maps (point charges, clouds and the
+electrodes' panels summed in f32: cancellations where an electrode's charge meets the
+particles'), the field lines, the radiation view (`radiation.wgsl`), the magnetic and
+energy-flow maps' grid interpolation, the probe and the plots. Each: an f32-against-f64 test
+on the level where its sums are largest, and a smoothness check in vacuum.
+
 **Next (the plan, DRUDE.md Phase 2 item 4):** on the field, **Polarization** (not needed as
 Plasma resonance's introduction: Eddy currents, Tuned tank, Jackson §16.8 and Polarised
 sphere introduce its parts, DEC-53's history; the owner, 2026-11-28), **Faraday cage** (a ring's shielding against ε(ω), not yet measured), **Receiving

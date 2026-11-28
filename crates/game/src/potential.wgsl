@@ -276,7 +276,66 @@ fn panel_potential(r: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> f3
 }
 
 // The electric potential of the static sources at p (z = 0).
+// The potential of every static source: the 3D ones, a tube level's segments and line
+// charges, the uniform stray field.
 fn potential(p: vec2<f32>) -> f32 {
+    return potential_3d(p) + tube_potential(p)
+        - dot(params.uniform_field.xy, p - params.origin.xy);
+}
+
+// The tube terms' field, summed term by term (the electric map's; differencing their
+// potential over 0.04 magnified its f32 rounding: 2026-11-28): a charged segment's, the
+// derivatives of `line_segment_potential` (along it ln(s0/s1), across it
+// 2[atan(w0/v) - atan(w1/v)]), and a line charge's 2 lambda d/(d^2 + epsilon^2).
+fn tube_field(p: vec2<f32>) -> vec2<f32> {
+    var e = vec2<f32>(0.0);
+    for (var i = 0u; i < params.line_segments; i = i + 1u) {
+        let k = first_line_segment() + 2u * i;
+        let s = items[k];
+        let d = s.zw - s.xy;
+        let l = length(d);
+        let t = d / l;
+        let n = vec2<f32>(-t.y, t.x);
+        let r = p - s.xy;
+        let u = dot(r, t);
+        let v = dot(r, n);
+        let w1 = u - l;
+        let s0 = max(u * u + v * v, 1e-12);
+        let s1 = max(w1 * w1 + v * v, 1e-12);
+        var ev = 0.0;
+        if (abs(v) > 1e-9) {
+            ev = 2.0 * (atan(u / v) - atan(w1 / v));
+        }
+        e = e + items[k + 1u].x * ((log(s0) - log(s1)) * t + ev * n);
+    }
+    for (var i = 0u; i < params.line_charges; i = i + 1u) {
+        let c = items[first_line_charge() + i];
+        let d = p - c.xy;
+        e = e + c.z * 2.0 * d / (dot(d, d) + c.w);
+    }
+    return e;
+}
+
+// Tube levels: charged segments and line charges (potential -2 lambda ln r).
+fn tube_potential(p: vec2<f32>) -> f32 {
+    var phi = 0.0;
+    for (var i = 0u; i < params.line_segments; i = i + 1u) {
+        let k = first_line_segment() + 2u * i;
+        let s = items[k];
+        phi = phi + items[k + 1u].x * line_segment_potential(p, s.xy, s.zw);
+    }
+    for (var i = 0u; i < params.line_charges; i = i + 1u) {
+        let c = items[first_line_charge() + i];
+        let d = p - c.xy;
+        // Softened by w = epsilon^2 (the map shows the space charge, not each
+        // macroparticle).
+        phi = phi - c.z * log(dot(d, d) + c.w);
+    }
+    return phi;
+}
+
+// The 3D sources' potential (the particle levels').
+fn potential_3d(p: vec2<f32>) -> f32 {
     var phi = 0.0;
     // Solid charges (in the plane), clouds, induced charges (off the plane).
     for (var i = 0u; i < params.counts.x; i = i + 1u) {
@@ -324,21 +383,7 @@ fn potential(p: vec2<f32>) -> f32 {
             phi = phi + 2.0 * ta.w * tc.w * s / 3.0;
         }
     }
-    // Tube levels: charged segments and line charges (potential -2 lambda ln r).
-    for (var i = 0u; i < params.line_segments; i = i + 1u) {
-        let k = first_line_segment() + 2u * i;
-        let s = items[k];
-        phi = phi + items[k + 1u].x * line_segment_potential(p, s.xy, s.zw);
-    }
-    for (var i = 0u; i < params.line_charges; i = i + 1u) {
-        let c = items[first_line_charge() + i];
-        let d = p - c.xy;
-        // Softened by w = epsilon^2 (the map shows the space charge, not each
-        // macroparticle).
-        phi = phi - c.z * log(dot(d, d) + c.w);
-    }
-    // The uniform stray field.
-    return phi - dot(params.uniform_field.xy, p - params.origin.xy);
+    return phi;
 }
 
 fn potential_colour(p: vec2<f32>) -> vec3<f32> {
@@ -475,15 +520,21 @@ fn magnetic_colour(p: vec2<f32>) -> vec3<f32> {
     return acc / 16.0;
 }
 
-// Mode 2, electric field: |E| of the static sources (central differences of the
-// potential, h = 0.02 cells: f32 rounding of the potential gives ~1e-4 of the scale's top),
+// Mode 2, electric field: |E| of the static sources (the 3D ones by central differences of
+// their potential, h = 0.02 cells; a tube level's segments and line charges summed term by
+// term, `tube_field`, and the uniform stray field as it is: differenced, the tube terms'
+// f32 rounding, the large sums of a metal's carriers and background, speckled the map as
+// much as the field, 2026-11-28),
 // on a log scale over 1.5 decades below e_ref (2D fields fall off only as 1/r: over 2.5
 // decades the board was one colour), contours every quarter decade.
 fn electric_colour(p: vec2<f32>) -> vec3<f32> {
     let h = 0.02;
-    let ex = -(potential(p + vec2<f32>(h, 0.0)) - potential(p - vec2<f32>(h, 0.0))) / (2.0 * h);
-    let ey = -(potential(p + vec2<f32>(0.0, h)) - potential(p - vec2<f32>(0.0, h))) / (2.0 * h);
-    let e = length(vec2<f32>(ex, ey)) / max(params.e_ref, 1e-30);
+    let ex = -(potential_3d(p + vec2<f32>(h, 0.0)) - potential_3d(p - vec2<f32>(h, 0.0)))
+        / (2.0 * h);
+    let ey = -(potential_3d(p + vec2<f32>(0.0, h)) - potential_3d(p - vec2<f32>(0.0, h)))
+        / (2.0 * h);
+    let field = vec2<f32>(ex, ey) + tube_field(p) + params.uniform_field.xy;
+    let e = length(field) / max(params.e_ref, 1e-30);
     let l = log(max(e, 1e-6)) / log(10.0);
     let range = max(params.e_decades, 0.1);
     let s = clamp((l + range) / range, 0.0, 1.0);

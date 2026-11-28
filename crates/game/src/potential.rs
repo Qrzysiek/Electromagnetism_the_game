@@ -120,6 +120,10 @@ const GLOW_FULL: f32 = 4.0;
 /// and the shader sums every item at every pixel.
 const MAP_PARTICLES: usize = 1500;
 const MAP_BIN: f64 = 0.25;
+/// The cells (board cells) by which a metal's carriers and its background are sent to the
+/// map's shader together (`tube_params`): larger than the carriers' merging bins at the
+/// usual counts, so that each cell's net charge is small.
+const METAL_ORDER_CELL: f64 = 1.0;
 
 /// A frame for the map (its potential, field arrows and glow): the particles merged per
 /// species and cell when they are many (`MAP_PARTICLES`), projectiles always one by one;
@@ -332,18 +336,39 @@ pub fn tube_params(
             .any(|m| m.holds([f64::from(x[0]), f64::from(x[1])]))
     };
     let mut glowing = 0;
-    for metal in [false, true] {
-        #[allow(clippy::cast_possible_truncation)]
-        for (x, q) in frame.x.iter().zip(&frame.q) {
-            if in_metal(x) == metal {
-                items.push([x[0], x[1], *q, eps2 as f32]);
-                glowing += usize::from(!metal);
-            }
+    #[allow(clippy::cast_possible_truncation)]
+    for (x, q) in frame.x.iter().zip(&frame.q) {
+        if !in_metal(x) {
+            items.push([x[0], x[1], *q, eps2 as f32]);
+            glowing += 1;
         }
     }
-    // The metals' backgrounds (the ions' charge): fixed line charges on the cells the
-    // carriers are binned on (`map_frame`), so that a neutral metal reads neutral (a ring's
-    // walls one by one).
+    // The metals' carriers and backgrounds (the ions' charge: fixed line charges on the cells
+    // the carriers are binned on, `map_frame`, so that a neutral metal reads neutral, a
+    // ring's walls one by one), sent sorted by the cell of side `METAL_ORDER_CELL` they lie
+    // in, each cell's carriers beside the background under them. The shader sums them in
+    // f32 in this order: carriers and background apart, the running sum climbed to ~1e4
+    // (a thousand lumps of carriers' log potentials, then as many of the background's) and
+    // its rounding, ~0.02 of a potential, differed from pixel to pixel: the electric map's
+    // differences over 0.04 turned it into a speckle as large as the field (Plasma
+    // resonance, 2026-11-28). Interleaved, the sum stays near the cells' small net charges:
+    // its rounding ~1e-4, the far field within a few per cent
+    // (`prototypes/map_rounding/f32_map.py`: the shader's f32 sum against f64).
+    let mut metal_items: Vec<((i64, i64), [f32; 4])> = Vec::new();
+    #[allow(clippy::cast_possible_truncation)]
+    let cell_of = |x: f64, y: f64| {
+        (
+            (x / METAL_ORDER_CELL).floor() as i64,
+            (y / METAL_ORDER_CELL).floor() as i64,
+        )
+    };
+    #[allow(clippy::cast_possible_truncation)]
+    for (x, q) in frame.x.iter().zip(&frame.q) {
+        if in_metal(x) {
+            let key = cell_of(f64::from(x[0]), f64::from(x[1]));
+            metal_items.push((key, [x[0], x[1], *q, eps2 as f32]));
+        }
+    }
     let mut charges = frame.x.len();
     for (m, (lo, hi)) in run
         .metals
@@ -364,17 +389,19 @@ pub fn tube_params(
                 let (ax, bx) = (x0.max(lo.x), (x0 + MAP_BIN).min(hi.x));
                 let (ay, by) = (y0.max(lo.y), (y0 + MAP_BIN).min(hi.y));
                 if bx > ax && by > ay {
-                    items.push(v4(
-                        0.5 * (ax + bx),
-                        0.5 * (ay + by),
-                        m.background * (bx - ax) * (by - ay),
-                        eps2,
+                    let (cx, cy) = (0.5 * (ax + bx), 0.5 * (ay + by));
+                    metal_items.push((
+                        cell_of(cx, cy),
+                        v4(cx, cy, m.background * (bx - ax) * (by - ay), eps2),
                     ));
                     charges += 1;
                 }
             }
         }
     }
+    // A stable sort: within a cell, its carriers first, then its background.
+    metal_items.sort_by_key(|(key, _)| *key);
+    items.extend(metal_items.into_iter().map(|(_, item)| item));
     // The glow's scale per species (see `GLOW_FULL`), from the particles one by one.
     let (full_neg, full_pos) = glow_full(raw);
     let inv = |f: f32| if f > 0.0 { 1.0 / f } else { 0.0 };
@@ -609,4 +636,154 @@ pub fn tube_field_params(
         (decades as f32).to_bits(),
     );
     (params, items)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The tube map's rounding (CLAUDE.md: displays are physics too): Plasma resonance's
+    /// frame, its 6400 heavy carriers and their background summed as the shader sums the line
+    /// charges, in f32 in `tube_params`' order, against the same items in f64, at points in
+    /// vacuum and in the plate and their neighbouring pixels (0.003 apart). Required (set
+    /// before measuring, from what shows): the potential within 2e-3 (~1e-4 of its colour
+    /// range, unseen at 1.5 decades of gain), the electric map's field within 10 % of the
+    /// f64 field (a few per cent of its log scale). The carriers sent before their background
+    /// (the order until 2026-11-28) put the potential ~0.02 off and the field in vacuum,
+    /// differenced over 0.04 as the shader then did, off by about its size
+    /// (`prototypes/map_rounding/f32_map.py`); interleaved, the difference was still 11 % off
+    /// a weak far field, so the shader sums the field term by term (`tube_field`), as here.
+    #[test]
+    fn tube_map_rounding_stays_below_what_shows() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../levels/128_plasma_resonance.json"
+        );
+        let level = level::Level::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let run = level.tube_run(&level.reference_solution, 1, 0.1);
+        let raw = run.frames.last().unwrap();
+        let binned = map_frame(raw);
+        let spec = level.tube.as_ref().unwrap();
+        let (params, items) = tube_params(
+            &run,
+            &binned,
+            raw,
+            spec.cathode,
+            -1.0,
+            false,
+            1.0,
+            1.0,
+            1.5,
+            true,
+        );
+        let first = 2 * params.line_segments as usize;
+        let charges = &items[first..first + params.line_charges as usize];
+        let phi32 = |x: f32, y: f32| {
+            let mut s = 0.0_f32;
+            for c in charges {
+                let (dx, dy) = (x - c[0], y - c[1]);
+                s -= c[2] * libm::logf(dx * dx + dy * dy + c[3]);
+            }
+            s
+        };
+        let phi64 = |x: f64, y: f64| {
+            charges
+                .iter()
+                .map(|c| {
+                    let (dx, dy) = (x - f64::from(c[0]), y - f64::from(c[1]));
+                    -f64::from(c[2]) * libm::log(dx * dx + dy * dy + f64::from(c[3]))
+                })
+                .sum::<f64>()
+        };
+        let field32 = |x: f32, y: f32| {
+            let (mut ex, mut ey) = (0.0_f32, 0.0_f32);
+            for c in charges {
+                let (dx, dy) = (x - c[0], y - c[1]);
+                let w = c[2] * 2.0 / (dx * dx + dy * dy + c[3]);
+                ex += w * dx;
+                ey += w * dy;
+            }
+            (ex, ey)
+        };
+        let field64 = |x: f64, y: f64| {
+            charges.iter().fold((0.0, 0.0), |(ex, ey), c| {
+                let (dx, dy) = (x - f64::from(c[0]), y - f64::from(c[1]));
+                let w = f64::from(c[2]) * 2.0 / (dx * dx + dy * dy + f64::from(c[3]));
+                (ex + w * dx, ey + w * dy)
+            })
+        };
+        let (mut worst_phi, mut worst_e) = (0.0_f64, 0.0_f64);
+        // In vacuum around the plate (8..24 by 7..23) and inside it.
+        for (x0, y0) in [
+            (2.0, 15.0),
+            (4.0, 3.0),
+            (30.0, 28.0),
+            (16.0, 27.0),
+            (16.0, 15.0),
+            (12.0, 10.0),
+        ] {
+            for k in 0..4 {
+                let x = x0 + 0.003 * f64::from(k);
+                #[allow(clippy::cast_possible_truncation)]
+                let (xf, yf) = (x as f32, y0 as f32);
+                worst_phi = worst_phi.max((f64::from(phi32(xf, yf)) - phi64(x, y0)).abs());
+                let (a, b) = (field32(xf, yf), field64(x, y0));
+                let off = (f64::from(a.0) - b.0).hypot(f64::from(a.1) - b.1);
+                worst_e = worst_e.max(off / b.0.hypot(b.1).max(0.05));
+            }
+        }
+        println!(
+            "the map's f32 potential off by at most {worst_phi:.2e}, its field by {:.2} %",
+            100.0 * worst_e
+        );
+        assert!(worst_phi < 2e-3, "the potential's rounding {worst_phi:.2e}");
+        assert!(
+            worst_e < 0.1,
+            "the field's rounding {:.1} %",
+            100.0 * worst_e
+        );
+    }
+
+    /// The segments' field in `tube_field` (potential.wgsl): the derivatives of
+    /// `line_segment_potential`'s closed form, `E_u = ln(s0/s1)` along the segment and
+    /// `E_v = 2[atan(w0/v) - atan(w1/v)]` across it, against the potential's central
+    /// differences (in f64), at points around a slanted segment.
+    #[test]
+    fn segment_field_is_the_potentials_gradient() {
+        let (a, b) = ((1.0_f64, 2.0_f64), (4.0_f64, 3.5_f64));
+        let frame = |p: (f64, f64)| {
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let l = dx.hypot(dy);
+            let t = (dx / l, dy / l);
+            let n = (-t.1, t.0);
+            let r = (p.0 - a.0, p.1 - a.1);
+            (r.0 * t.0 + r.1 * t.1, r.0 * n.0 + r.1 * n.1, l, t, n)
+        };
+        let g =
+            |w: f64, v: f64| w * libm::log(w * w + v * v) - 2.0 * w + 2.0 * v * libm::atan(w / v);
+        let phi = |p: (f64, f64)| {
+            let (u, v, l, _, _) = frame(p);
+            -(g(u, v) - g(u - l, v))
+        };
+        let field = |p: (f64, f64)| {
+            let (u, v, l, t, n) = frame(p);
+            let w1 = u - l;
+            let eu = libm::log(u * u + v * v) - libm::log(w1 * w1 + v * v);
+            let ev = 2.0 * (libm::atan(u / v) - libm::atan(w1 / v));
+            (eu * t.0 + ev * n.0, eu * t.1 + ev * n.1)
+        };
+        let h = 1e-5;
+        for p in [(0.0, 0.0), (2.5, 4.0), (6.0, 1.0), (2.0, 2.2), (-3.0, 5.0)] {
+            let numeric = (
+                -(phi((p.0 + h, p.1)) - phi((p.0 - h, p.1))) / (2.0 * h),
+                -(phi((p.0, p.1 + h)) - phi((p.0, p.1 - h))) / (2.0 * h),
+            );
+            let e = field(p);
+            let off = (e.0 - numeric.0).hypot(e.1 - numeric.1);
+            assert!(
+                off < 1e-6 * (1.0 + e.0.hypot(e.1)),
+                "at {p:?}: {e:?} against {numeric:?}"
+            );
+        }
+    }
 }

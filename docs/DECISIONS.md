@@ -1997,6 +1997,18 @@ Entries are numbered in order and never renumbered.
     named its levels by number, and the two renumbered on 2026-11-05 (Laminations, Inverter)
     matched no test (`--exact` with no match runs nothing and passes), unchecked on Linux
     since.
+  - 2026-11-28: a bug escaped every check: the tube maps' f32 rounding (DEC-54), a speckle
+    as large as the field on Plasma resonance's electric map, seen by the owner. No check
+    looked at the displays (the rules covered "algorithms that implement physics", and the
+    maps counted as visual only), and the agent's capture review took the speckle for the
+    carriers' noise. The rules now hold displays to the physics rules, add the equations'
+    structure (locality, continuity, Gauss's law) as a fifth mandatory class, and forbid
+    calling anything physical before a test that could refute it (CLAUDE.md; playbook
+    P-19). The check added, in the game's fast tier: `tube_map_rounding_stays_below_what_
+    shows` (milliseconds; it fails on the old order). The full heavy run the escape rule
+    asks for was not made: the heavy tests fly levels and never touch the maps, so it
+    could find nothing of this class (the rule's purpose, finding what else escaped, is the
+    audit of the other displays under the new rule, HANDOFF.md, not a rerun).
 
 ## DEC-51: Tuned tank (level 127): Ringing tank's circuit driven at its resonance
 
@@ -2153,3 +2165,33 @@ Entries are numbered in order and never renumbered.
     carriers bound by their own charge); Polarised sphere (16) separates a neutral conductor's
     charges in a field. The description now names Eddy currents and Tuned tank; no
     Polarization level before it.
+
+## DEC-54: The tube maps' f32 sums: a metal's charges interleaved, the electric field summed directly
+
+- **Status:** in use (since 2026-11-28)
+- **Area:** display (numerics)
+- **Choice:** the tube map's shader sums its items in f32. A metal's carriers (merged per
+  bin, `map_frame`) and its background cells are sent interleaved, sorted by the 1 × 1 cell
+  they lie in (`potential::tube_params`, `METAL_ORDER_CELL`), so that the running sum stays
+  near the cells' small net charges; the electric map sums a tube level's segments' and line
+  charges' field term by term (`tube_field` in potential.wgsl: `2λd/(d² + ε²)`, and a
+  segment's derivatives of its potential's closed form) instead of differencing their
+  potential; the 3D sources keep their differences.
+- **Purpose:** the maps must obey the field equations' structure (CLAUDE.md: displays are
+  physics too): smooth away from the sources. Sent apart, the carriers' and the background's
+  sums climbed to ~1e4 at a pixel and cancelled; the rounding (~0.02) differed from pixel to
+  pixel, and the electric map's difference over 0.04 turned it into a speckle as large as
+  the field everywhere, in vacuum too (Plasma resonance; the owner's report, 2026-11-28).
+  Measured (`tube_map_rounding_stays_below_what_shows`): the potential within 1.0e-4 (2.8e-2
+  before), the field 0.00 % (interleaving alone left a weak far field 11 % off, over the
+  10 % set from what shows).
+- **Alternatives:** compensated (Kahan) summation in the shader (a GPU compiler may
+  reassociate it away); f64 in the shader (unsupported or slow on most GPUs); merging each
+  cell's carriers and background into one net item on the CPU (fewer items, but the cell's
+  dipole lost, and the field still differenced); a larger softening (hides the rounding's
+  scale, not its size).
+- **Where:** `crates/game/src/potential.rs` (`tube_params`, tests), `potential.wgsl`
+  (`tube_field`, `tube_potential`, `potential_3d`, `electric_colour`),
+  `prototypes/map_rounding/f32_map.py`; PHYSICS.md §2.11 (*Display*).
+- **History:**
+  - 2026-11-28: chosen.
