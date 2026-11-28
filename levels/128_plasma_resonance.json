@@ -2,7 +2,7 @@
   "format_version": 2,
   "engine_version": "0.1.0",
   "name": "Plasma resonance",
-  "description": "A metal plate alone in a uniform electric field that your supply swings back and forth, $E = E_0 \\sin \\omega t$, its level setting $E_0$ and its second slider $\\omega$. The field pushes the plate's carriers to one face and back; their own charge pulls them home, and they overshoot: they slosh at a frequency of their own, set by their density (the plasma frequency $\\omega_p$) and the plate's shape. Swing the field at it and each push adds to the last, and the plate takes the field's energy as heat. Make the plate take between 180 and 400 of heat per unit time (averaged over $t = 10$ to $50$).",
+  "description": "A metal plate alone, as in Eddy currents, but the field your supply swings is now electric: uniform over the board, $E = E_0 \\sin \\omega t$. Its terminal sits in the corner like the solenoid's, and the supply's two sliders set $E_0$ and $\\omega$ as in Tuned tank. The field pushes the plate's carriers to one face and back; their own charge pulls them home, and they overshoot: they slosh at a frequency of their own, set by their density (the plasma frequency $\\omega_p$) and the plate's shape. Swing the field at it and each push adds to the last, and the plate takes the field's energy as heat. Make the plate take between 180 and 400 of heat per unit time (averaged over $t = 10$ to $50$).",
   "reality": {
     "represents": "A metal particle's plasma resonance (a localized surface plasmon)",
     "remarks": [

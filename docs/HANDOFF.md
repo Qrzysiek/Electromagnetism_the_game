@@ -42,9 +42,9 @@ none of 131 selected), ready to push on the owner's word.
    its difficulty (`generator analyze`, too slow on metal levels: none of the recent ones has
    it), a level document.
 
-**Next (the plan, DRUDE.md Phase 2 item 4):** on the field, **Polarization** (an
-introduction? the field's first level is now Plasma resonance, after Tuned tank's sliders),
-**Faraday cage** (a ring's shielding against ε(ω), not yet measured), **Receiving
+**Next (the plan, DRUDE.md Phase 2 item 4):** on the field, **Polarization** (not needed as
+Plasma resonance's introduction: Eddy currents, Tuned tank, Jackson §16.8 and Polarised
+sphere introduce its parts, DEC-53's history; the owner, 2026-11-28), **Faraday cage** (a ring's shielding against ε(ω), not yet measured), **Receiving
 antenna**; then the AM waveform and Crystal radio (step 4). A kinetic reference for a plate
 inside the envelope (the box's Dirichlet Green's function in `kinetic.py`'s solver) would
 give Plasma resonance's curve independently, for a level document.

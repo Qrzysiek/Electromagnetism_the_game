@@ -1259,12 +1259,16 @@ def plasma_resonance():
     # above, the square's higher modes a shoulder); the verification 80.1 / 134.3 / 102.6
     # against the preview's 82.2 / 135.2 / 104.2 at 5 / 5.5 / 6. Heat about 537 E0^2 at the
     # peak: with the goal 180-400, E0 solves on ~0.58-0.86 at w = 5.5, w on ~5.05-6.4 at
-    # E0 = 0.75; off the band even E0 = 1 falls short (~70 at w = 4).
+    # E0 = 0.75; off the band even E0 = 1 falls short (~70 at w = 4). Its introductions
+    # (DEC-53's history): Eddy currents (the same level with a magnetic field), Tuned tank (the
+    # two sliders driving a resonance), Jackson 16.8 (a bound charge's resonance), Polarised
+    # sphere (a conductor's charges separating).
     return level(
         "Plasma resonance",
-        "A metal plate alone in a uniform electric field that your supply swings back and "
-        "forth, $E = E_0 \\sin \\omega t$, its level setting $E_0$ and its second slider "
-        "$\\omega$. The field pushes the plate's carriers to one face and back; their own "
+        "A metal plate alone, as in Eddy currents, but the field your supply swings is now "
+        "electric: uniform over the board, $E = E_0 \\sin \\omega t$. Its terminal sits in the "
+        "corner like the solenoid's, and the supply's two sliders set $E_0$ and $\\omega$ as "
+        "in Tuned tank. The field pushes the plate's carriers to one face and back; their own "
         "charge pulls them home, and they overshoot: they slosh at a frequency of their own, "
         "set by their density (the plasma frequency $\\omega_p$) and the plate's shape. Swing "
         "the field at it and each push adds to the last, and the plate takes the field's "

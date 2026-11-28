@@ -2144,3 +2144,12 @@ Entries are numbered in order and never renumbered.
   `crates/game/src/scales.rs` (ω/ω_p, the field's amplitude in qEℓ/kT); docs/LEVELS.md.
 - **History:**
   - 2026-11-28: chosen.
+  - 2026-11-28: its introductions named (the owner asked whether an earlier level introduces
+    it, else to make one): no level introduces the electric field's terminal alone, but each
+    part of the level has one. Eddy currents (118) is the same level with a magnetic field (a
+    plate alone in a field the player swings from a terminal in the corner, its heat the
+    goal); Tuned tank (127), just before, drives a resonance with the same two sliders;
+    Jackson §16.8: resonance (86) drives a bound charge at its natural frequency (the plasmon's
+    carriers bound by their own charge); Polarised sphere (16) separates a neutral conductor's
+    charges in a field. The description now names Eddy currents and Tuned tank; no
+    Polarization level before it.
