@@ -11,11 +11,11 @@ quoted (#34, #61) are a past session's list, kept as labels only.
 ## Start here (the session of 2026-11-28: the uniform field validated, put on the player's supply, and Plasma resonance built)
 
 **State.** `worktree-tubes-next` is three commits past `origin/main` (`5dbcb92`, pushed by the
-owner's leave at the session's start): `eb91493` U4, `b7cce18` the field's supply, and the
-level's commit (Plasma resonance). Not pushed: a push needs the owner's leave. The heavy
-run after `b7cce18` (the engine's last change): 130 of 130 ok, every golden hash unchanged;
-the new level's own test ok (its hash reproduced twice). Before the push: `affected.py run`
-selects what the level's commit touched (the renamed levels' golden entries).
+owner's leave at the session's start): `eb91493` U4, `bf78797` the field's supply, `9094bc6`
+Plasma resonance. Not pushed: a push needs the owner's leave. The heavy
+run after `bf78797` (the engine's last change): 130 of 130 ok, every golden hash unchanged;
+the new level's own test ok (its hash reproduced twice): nothing outstanding (`affected.py`:
+none of 131 selected), ready to push on the owner's word.
 
 1. **U4, the AC response validated** (`eb91493`; PHYSICS.md §2.11, DEC-52's history): an
    isolated plate's `χ(ω)` against the kinetic theory of the same metal
@@ -25,7 +25,7 @@ selects what the level's commit touched (the renamed levels' golden entries).
    (`hydro_plate.py`, the first reference) is 6–9 % off at the dense metal's peak; the first
    exploration's reading of the broad peak (wall scattering, the drive) was wrong: a square's
    corners spread its resonance over a band of modes (main peak ω ≈ 6.1 free).
-2. **The field on the player's supply** (`b7cce18`): `UniformField::terminal`,
+2. **The field on the player's supply** (`bf78797`): `UniformField::terminal`,
    `limits.uniform_fields`, `SupplyTarget::UniformField`; the terminal drawn as a yellow arrow,
    the field's arrows along the board's edges (legend), the sandbox's controls; pairs.py
    `tube_uniform_supply` now over every other tube's board (it had been overwritten by the
