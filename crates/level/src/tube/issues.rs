@@ -493,6 +493,13 @@ impl Level {
         if spec.solenoid.is_some_and(|n| !self.grid.contains(n)) {
             out.push("Tube: the solenoid's terminal must be on the board.".into());
         }
+        if spec
+            .uniform_field
+            .and_then(|u| u.terminal)
+            .is_some_and(|n| !self.grid.contains(n))
+        {
+            out.push("Tube: the uniform field's terminal must be on the board.".into());
+        }
         if !(spec.b_z.is_finite() && spec.step.is_finite() && spec.step > 0.0) {
             out.push("Tube: B_z must be finite and the step positive.".into());
         }

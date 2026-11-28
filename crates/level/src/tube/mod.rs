@@ -149,15 +149,28 @@ pub struct UniformField {
     /// Its direction in the plane, degrees from +x.
     #[serde(default, skip_serializing_if = "crate::is_zero")]
     pub angle_deg: f64,
+    /// The terminal node of a field the player powers: a power supply there sets the source's
+    /// level (from `limits.uniform_fields`: a DC value, a sine's amplitude, a pulse's high)
+    /// and a sine's frequency (`limits.supply_omegas`); off, the source as written, at rest
+    /// (DEC-12). None: the source drives the field alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<Node>,
 }
 
 impl UniformField {
-    /// The field over the board `width × height` (its potential 0 at the centre).
+    /// The field over the board `width × height` (its potential 0 at the centre), its source
+    /// as the player's `supply` on the terminal sets it.
     #[must_use]
-    pub fn wave(&self, width: f64, height: f64) -> physics::tube::UniformWave {
+    pub fn wave(
+        &self,
+        width: f64,
+        height: f64,
+        supply: Option<&Element>,
+    ) -> physics::tube::UniformWave {
         let a = self.angle_deg * (std::f64::consts::PI / 180.0);
+        let source = supply.map_or(self.source, |e| self.source.supplied(e));
         physics::tube::UniformWave {
-            waveform: self.source.waveform(),
+            waveform: source.waveform(),
             direction: DVec3::new(libm::cos(a), libm::sin(a), 0.0),
             origin: DVec3::new(0.5 * width, 0.5 * height, 0.0),
         }

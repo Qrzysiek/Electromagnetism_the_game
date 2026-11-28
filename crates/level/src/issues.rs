@@ -452,7 +452,7 @@ impl Level {
         }
         let targets: Vec<Node> = self.supply_targets().iter().map(|t| t.0).collect();
         if (1..targets.len()).any(|i| targets[..i].contains(&targets[i])) {
-            out.push("two tunable electrodes or coils share a centre node".into());
+            out.push("two tunable electrodes, coils or terminals share a node".into());
         }
         let tunable = |driven: bool| {
             self.coils
@@ -482,7 +482,8 @@ impl Level {
                 .any(|&(_, t)| self.supply_frequencies(t).is_some())
         {
             out.push(
-                "supply frequencies need a tunable electrode, coil or solenoid driven by a sine"
+                "supply frequencies need a tunable electrode, coil, solenoid or uniform field \
+                 driven by a sine"
                     .into(),
             );
         }
@@ -496,6 +497,16 @@ impl Level {
                  drive"
                     .into(),
             );
+        }
+        // A player's uniform field needs strengths to set (its source is at rest: DEC-12).
+        if self
+            .tube
+            .as_ref()
+            .and_then(|t| t.uniform_field)
+            .is_some_and(|u| u.terminal.is_some())
+            && self.limits.uniform_fields.is_empty()
+        {
+            out.push("a player's uniform field needs uniform field strengths".into());
         }
         // Its sine's own frequency is where the slider starts: on it.
         for (_, t) in self.supply_targets() {

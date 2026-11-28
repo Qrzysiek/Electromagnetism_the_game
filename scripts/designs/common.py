@@ -247,10 +247,13 @@ def guessable_capacitance(c, lo, hi):
 def supply_sine_omega(lvl, node):
     """The frequency of the sine the supply on `node` drives (`Level::supply_source`): a
     tube circuit's on a tunable electrode, an electrode's or a driven coil's drive, a
-    swinging solenoid's; None if no sine."""
+    swinging solenoid's, a powered uniform field's; None if no sine."""
     tube = lvl.get("tube") or {}
+    field = tube.get("uniform_field") or {}
     if tube.get("solenoid") == node:
         source = tube.get("solenoid_drive")
+    elif field.get("terminal") == node:
+        source = field["source"]
     else:
         source = None
         for i, e in enumerate(lvl.get("electrodes", [])):
@@ -271,13 +274,15 @@ def supply_sine_omega(lvl, node):
 def slider_problems(lvl):
     """The slider rules (see `slider`) on a built level: each list symmetric about 0, and
     no reference value at a guessable point of its own slider (a plate's potentials, or
-    what its power supply operates: an electrode's potentials, a coil's ramp rates)."""
+    what its power supply operates: an electrode's potentials, a coil's ramp rates, a
+    solenoid's or a uniform field's strengths)."""
     out = []
     limits = lvl["limits"]
     lists = {"supply voltages": limits.get("supply_voltages", []),
              "coil rates": limits.get("coil_rates", []),
              "plate voltages": limits.get("plate_voltages", []),
-             "solenoid fields": limits.get("solenoid_fields", [])}
+             "solenoid fields": limits.get("solenoid_fields", []),
+             "uniform fields": limits.get("uniform_fields", [])}
     for what, vals in lists.items():
         if vals and min(vals) != -max(vals):
             out.append(f"{what} slider [{min(vals)}, {max(vals)}] not symmetric about 0")
@@ -291,6 +296,9 @@ def slider_problems(lvl):
             vals = lists["plate voltages"]
         elif e["kind"] == "supply" and e["node"] == lvl.get("tube", {}).get("solenoid"):
             vals = lists["solenoid fields"]
+        elif e["kind"] == "supply" and e["node"] == ((lvl.get("tube") or {}).get(
+                "uniform_field") or {}).get("terminal"):
+            vals = lists["uniform fields"]
         elif e["kind"] == "supply":
             vals = lists["coil rates" if e["node"] in coil_centres else "supply voltages"]
         else:
@@ -349,7 +357,7 @@ def tube(cathode, electrode, lo, hi, start, end, emit_toward_deg=None, q_over_m=
          saturation=None, projectiles=(), b_z=0.0, solenoid=None, circuits=(),
          potentials=(), goals=(), ions=None, step=None, particle_rate=None, particles=None,
          emitter_mesh=None, output=None, metals=(), solenoid_drive=None, heat_goals=(),
-         speed_of_light=None, self_field_cell=None):
+         speed_of_light=None, self_field_cell=None, uniform_field=None):
     """A tube level (z-invariant, docs/TUBES.md): electrode `cathode` emits electrons
     (from its faces toward `emit_toward_deg` only, if given; at most `saturation` per unit
     length of its surface, if given: a temperature-limited cathode); the goal is the
@@ -364,8 +372,11 @@ def tube(cathode, electrode, lo, hi, start, end, emit_toward_deg=None, q_over_m=
     field circulating about the board's centre. `heat_goals`: goals on a metal's mean heat
     (`heat_goal`). `speed_of_light`: the carriers' own magnetic field at this c (PHYSICS.md
     2.12, the Darwin limit: inductance, transformers); `self_field_cell`: its grid's cell
-    (default 0.25; finer for metals coupled through it in a dense metal, DEC-36)."""
+    (default 0.25; finer for metals coupled through it in a dense metal, DEC-36).
+    `uniform_field`: a uniform electric field over the board (`uniform_field`, DEC-52)."""
     t = {"cathode": cathode, "charge_per_mass": q_over_m}
+    if uniform_field is not None:
+        t["uniform_field"] = uniform_field
     if speed_of_light is not None:
         t["speed_of_light"] = speed_of_light
     if self_field_cell is not None:
@@ -410,6 +421,20 @@ def tube(cathode, electrode, lo, hi, start, end, emit_toward_deg=None, q_over_m=
         t["metals"] = list(metals)
     return t
 
+
+
+def uniform_field(source, angle_deg=0.0, terminal=None):
+    """A uniform electric field over a tube level's board (DEC-52): `source` its strength over
+    time (`dc`, `sine`), along `angle_deg` from +x; `terminal` = (x, y): the node of the
+    player's supply, which sets the source's level (over `level(uniform_fields=...)`) and a
+    sine's frequency (`supply_omegas`). A powered field's source is at rest (its level 0:
+    DEC-12)."""
+    u = {"source": source}
+    if angle_deg:
+        u["angle_deg"] = angle_deg
+    if terminal is not None:
+        u["terminal"] = [terminal[0], terminal[1], 0]
+    return u
 
 
 def metal(lo, hi, contacts, density, thermal_speed, mean_free_path, core_radius,
@@ -585,7 +610,7 @@ def level(name, desc, grid=(30, 20), shots=(), elements=(), coils=(), max_charge
           beam_interaction=False, gates=(), clouds=(), free_particles=(), max_free=0,
           free_charges=(), free_speeds=(), free_mass=1.0, free_radius=0.3, dielectrics=(),
           coil_rates=(), ferrites=(), tube=None, solenoid_fields=(), max_cuts=0,
-          supply_omegas=(), capacitances=()):
+          supply_omegas=(), capacitances=(), uniform_fields=()):
     limits = {"max_charges": max_charges, "magnitudes": list(magnitudes),
               "allow_positive": signs[0], "allow_negative": signs[1],
               "max_magnets": max_magnets, "magnet_strengths": list(strengths)}
@@ -607,6 +632,8 @@ def level(name, desc, grid=(30, 20), shots=(), elements=(), coils=(), max_charge
         limits["coil_rates"] = list(coil_rates)
     if solenoid_fields:
         limits["solenoid_fields"] = list(solenoid_fields)
+    if uniform_fields:
+        limits["uniform_fields"] = list(uniform_fields)
     if supply_omegas:
         limits["supply_omegas"] = list(supply_omegas)
     if capacitances:

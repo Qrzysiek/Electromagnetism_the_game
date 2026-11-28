@@ -260,6 +260,11 @@ impl Level {
                 _ => None,
             },
             SupplyTarget::Solenoid => self.tube.as_ref().and_then(|t| t.solenoid_drive),
+            SupplyTarget::UniformField => self
+                .tube
+                .as_ref()
+                .and_then(|t| t.uniform_field)
+                .map(|u| u.source),
         }
     }
 
@@ -283,7 +288,8 @@ impl Level {
     }
 
     /// What the player's power supplies operate: the tunable electrodes, each at its
-    /// centre, and the tunable circular coils, each at its terminal (`Coil::supply_node`).
+    /// centre, the tunable circular coils, each at its terminal (`Coil::supply_node`), and a
+    /// tube level's solenoid and uniform field, each at its terminal.
     pub fn supply_targets(&self) -> Vec<(Node, SupplyTarget)> {
         let electrodes = self
             .electrodes
@@ -301,12 +307,22 @@ impl Level {
             .as_ref()
             .and_then(|t| t.solenoid)
             .map(|n| (n, SupplyTarget::Solenoid));
-        electrodes.chain(coils).chain(solenoid).collect()
+        let field = self
+            .tube
+            .as_ref()
+            .and_then(|t| t.uniform_field)
+            .and_then(|u| u.terminal)
+            .map(|n| (n, SupplyTarget::UniformField));
+        electrodes
+            .chain(coils)
+            .chain(solenoid)
+            .chain(field)
+            .collect()
     }
 
     /// The electrodes a supply drives: its tunable electrode and those linked to it through
     /// its tube circuit (a grid's wires, a buncher's second plate, a gun's Wehnelt). None
-    /// for a coil or a solenoid.
+    /// for a coil, a solenoid or a uniform field.
     pub fn supply_electrodes(&self, target: SupplyTarget) -> Vec<usize> {
         let SupplyTarget::Electrode(i) = target else {
             return Vec::new();
@@ -321,13 +337,14 @@ impl Level {
     }
 
     /// The slider list of a supply's target: a voltage (an electrode's potential, or the
-    /// source of a circuit driving a coil: a voltage source too) or a ramp rate (an
-    /// undriven coil's).
+    /// source of a circuit driving a coil: a voltage source too), a ramp rate (an undriven
+    /// coil's) or a field (a solenoid's B, a uniform field's E).
     pub fn supply_list(&self, target: SupplyTarget) -> &[f64] {
         match target {
             SupplyTarget::Coil(i) if !self.coils[i].is_driven() => &self.limits.coil_rates,
             SupplyTarget::Electrode(_) | SupplyTarget::Coil(_) => &self.limits.supply_voltages,
             SupplyTarget::Solenoid => &self.limits.solenoid_fields,
+            SupplyTarget::UniformField => &self.limits.uniform_fields,
         }
     }
 

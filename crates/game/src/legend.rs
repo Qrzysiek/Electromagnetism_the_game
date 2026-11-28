@@ -367,6 +367,17 @@ fn tube_rows(ui: &mut egui::Ui, game: &Game) {
              field that swings flips them, and they fade as it passes through zero.",
         );
     }
+    if game.tube_e_field_now().is_some() {
+        row(
+            ui,
+            Swatch::Arrow(rgb(0.85, 0.75, 1.0)),
+            "uniform field E",
+            "The uniform electric field over the board (a long wave, the same everywhere): \
+             arrows along the edges point the way it pushes a positive charge at the time \
+             shown. A field that swings turns them round, and they fade as it passes through \
+             zero.",
+        );
+    }
     let non_metal_dots = match game.tube_particles {
         crate::TubeParticles::Dots => true,
         crate::TubeParticles::Density => !map_on,

@@ -170,6 +170,7 @@ pub fn empty_level() -> Level {
             supply_voltages: vec![],
             coil_rates: vec![],
             solenoid_fields: vec![],
+            uniform_fields: vec![],
             supply_omegas: vec![],
             capacitances: vec![],
             max_free: 0,
@@ -208,6 +209,7 @@ fn sync_texts(game: &mut Game) {
     game.sandbox.texts.supply_voltages = list_to_text(&limits.supply_voltages);
     game.sandbox.texts.coil_rates = list_to_text(&limits.coil_rates);
     game.sandbox.texts.solenoid_fields = list_to_text(&limits.solenoid_fields);
+    game.sandbox.texts.uniform_fields = list_to_text(&limits.uniform_fields);
     game.sandbox.texts.supply_omegas = list_to_text(&limits.supply_omegas);
     game.sandbox.texts.capacitances = list_to_text(&limits.capacitances);
     game.sandbox.texts.free_charges = list_to_text(&limits.free_charges);

@@ -179,9 +179,9 @@ pub(super) fn supplies(ui: &mut egui::Ui, game: &mut Game, level: &level::Level)
     }
     ui.label(egui::RichText::new("Power supplies").strong())
         .on_hover_text(
-            "Click a tunable electrode (yellow frame) or a tunable coil's ring (yellow inner \
-             ring) to switch its supply on or to step it; S flips it, right click switches it \
-             off.",
+            "Click a tunable electrode (yellow frame), a tunable coil's ring (yellow inner \
+             ring) or a terminal (a solenoid's coil symbol, a field's arrow) to switch its \
+             supply on or to step it; S flips it, right click switches it off.",
         );
     let focus = game.focused_supply();
     for (k, (centre, target)) in targets.into_iter().enumerate() {
@@ -223,6 +223,10 @@ pub(super) fn supplies(ui: &mut egui::Ui, game: &mut Game, level: &level::Level)
                     format!("off, B = {} (out of the board positive)", fmt_si(own)),
                 )
             }
+            level::SupplyTarget::UniformField => (
+                "Field E:".to_string(),
+                "off, no field (positive along its arrow)".to_string(),
+            ),
         };
         let list = level.supply_list(target).to_vec();
         let current = game.editor.supply(centre);

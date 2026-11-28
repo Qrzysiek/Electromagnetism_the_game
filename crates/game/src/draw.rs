@@ -800,6 +800,51 @@ pub fn draw(
         }
     }
 
+    // A tube level's uniform electric field (DEC-52): its terminal, where the player's supply
+    // goes (a yellow arrow along the field's positive direction between two plates' bars),
+    // and, while it is on, its direction at the time shown: arrows along the board's edges,
+    // turning with its sign and fading through zero.
+    if let Some(u) = level.tube.as_ref().and_then(|t| t.uniform_field) {
+        #[allow(clippy::cast_possible_truncation)]
+        let dir = Vec2::from_angle(u.angle_deg.to_radians() as f32);
+        if let Some(n) = u.terminal {
+            let p = to_vec2(grid.position(n));
+            let yellow = Color::srgb(1.0, 0.85, 0.3);
+            gizmos
+                .arrow_2d(p - 0.3 * dir, p + 0.3 * dir, yellow)
+                .with_tip_length(0.2);
+            let across = dir.perp() * 0.25;
+            for end in [p - 0.42 * dir, p + 0.42 * dir] {
+                gizmos.line_2d(end - across, end + across, yellow);
+            }
+        }
+        if let Some((e, peak)) = game.tube_e_field_now().filter(|(e, _)| e.length() > 0.0) {
+            let bounds = level.bounds();
+            let (lo, hi) = (to_vec2(bounds.min), to_vec2(bounds.max));
+            #[allow(clippy::cast_possible_truncation)]
+            let (size, along) = (e.length(), Vec2::new(e.x as f32, e.y as f32).normalize());
+            #[allow(clippy::cast_possible_truncation)]
+            let alpha = 0.8 * ((size / peak.max(1e-300)).min(1.0) as f32).sqrt();
+            let color = Color::srgba(0.85, 0.75, 1.0, alpha.max(0.15));
+            let marks = 6;
+            for k in 0..=marks {
+                #[allow(clippy::cast_precision_loss)]
+                let f = (k as f32 + 0.5) / (marks as f32 + 1.0);
+                // Just inside the board's frame, on all four sides.
+                for q in [
+                    Vec2::new(lo.x + (hi.x - lo.x) * f, hi.y - 0.6),
+                    Vec2::new(lo.x + (hi.x - lo.x) * f, lo.y + 0.6),
+                    Vec2::new(lo.x + 0.6, lo.y + (hi.y - lo.y) * f),
+                    Vec2::new(hi.x - 0.6, lo.y + (hi.y - lo.y) * f),
+                ] {
+                    gizmos
+                        .arrow_2d(q - 0.3 * along, q + 0.3 * along, color)
+                        .with_tip_length(0.2);
+                }
+            }
+        }
+    }
+
     // Charge clouds: penetrable, so no solid fill: faint rings in the sign's colour
     // (red positive, blue negative), and a dashed rim.
     for c in &level.clouds {

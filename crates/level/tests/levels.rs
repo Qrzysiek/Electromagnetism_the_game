@@ -271,6 +271,19 @@ fn switched_off_supplies_drive_nothing() {
         if let Some(t) = level.tube.as_ref().filter(|t| t.solenoid.is_some()) {
             assert!(t.b_z == 0.0, "{name}: the solenoid off at B = {}", t.b_z);
         }
+        // A uniform field the player powers: its source at rest (DEC-52).
+        if let Some(u) = level
+            .tube
+            .as_ref()
+            .and_then(|t| t.uniform_field)
+            .filter(|u| u.terminal.is_some())
+        {
+            assert!(
+                idle(&u.source, false),
+                "{name}: the uniform field {:?} with its supply off",
+                u.source
+            );
+        }
     }
 }
 

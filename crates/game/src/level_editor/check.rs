@@ -63,8 +63,14 @@ pub fn check_editable(level: &Level) -> Result<(), String> {
         let angle = |a: &Option<f64>| a.is_none_or(|a| (-360.0..=360.0).contains(&a));
         let drive_ok = solenoid_drive.is_none_or(|s| s.is_valid())
             && uniform_field.is_none_or(|u| {
-                let UniformField { source, angle_deg } = u;
-                source.is_valid() && (-360.0..=360.0).contains(&angle_deg)
+                let UniformField {
+                    source,
+                    angle_deg,
+                    terminal,
+                } = u;
+                source.is_valid()
+                    && (-360.0..=360.0).contains(&angle_deg)
+                    && terminal.is_none_or(|n| grid.contains(n))
             });
         let ratio_ok = (MIN_POSITIVE..=MAX_POSITIVE).contains(&charge_per_mass.abs())
             && (1.0..=MAX_POSITIVE).contains(particle_rate)
@@ -655,6 +661,7 @@ pub fn check_editable(level: &Level) -> Result<(), String> {
         supply_voltages,
         coil_rates,
         solenoid_fields,
+        uniform_fields,
         supply_omegas,
         capacitances,
         max_free,
@@ -684,6 +691,7 @@ pub fn check_editable(level: &Level) -> Result<(), String> {
             .chain(supply_voltages)
             .chain(coil_rates)
             .chain(solenoid_fields)
+            .chain(uniform_fields)
             .all(|v| v.is_finite())
     {
         return fail("plate limits outside the editor's range");

@@ -326,10 +326,16 @@ pub(super) fn edit_tube(
     let mut uniform = uniform_field.is_some();
     ui.checkbox(&mut uniform, "Uniform electric field")
         .on_hover_text(
-            "A uniform field over the board along a direction, following this source: a long              wave, its potential 0 at the board's centre. The electrodes answer it; an isolated              metal polarizes. An isolated metal needs every electrode floating.",
+            "A uniform field over the board along a direction, following this source: a long \
+             wave, its potential 0 at the board's centre. The electrodes answer it; an isolated \
+             metal polarizes. An isolated metal needs every electrode floating.",
         );
     if uniform {
-        let UniformField { source, angle_deg } = uniform_field.get_or_insert(UniformField {
+        let UniformField {
+            source,
+            angle_deg,
+            terminal,
+        } = uniform_field.get_or_insert(UniformField {
             source: Source::Sine {
                 offset: 0.0,
                 amplitude: 1.0,
@@ -337,6 +343,7 @@ pub(super) fn edit_tube(
                 phase: 0.0,
             },
             angle_deg: 0.0,
+            terminal: None,
         });
         focus |= edit_source(ui, ("uniform_field", 0), source);
         ui.horizontal(|ui| {
@@ -346,6 +353,23 @@ pub(super) fn edit_tube(
                 .on_hover_text("From +x, counterclockwise")
                 .has_focus();
         });
+        let mut powered = terminal.is_some();
+        ui.checkbox(&mut powered, "  player's supply (sets E)")
+            .on_hover_text(
+                "The player powers the field: a supply on its terminal node sets the source's \
+                 level (a sine's amplitude) over the limits' uniform fields, and a sine's \
+                 frequency over the supply ω values. Off, the source as written: keep its \
+                 level at 0, so that the field is off with the supply.",
+            );
+        if powered {
+            let n = terminal.get_or_insert([0, 0, 0]);
+            ui.horizontal(|ui| {
+                ui.label("    terminal");
+                focus |= node(ui, n, grid);
+            });
+        } else {
+            *terminal = None;
+        }
     } else {
         *uniform_field = None;
     }

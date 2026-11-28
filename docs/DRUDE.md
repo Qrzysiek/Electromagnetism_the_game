@@ -407,8 +407,8 @@ magnetoresistance) instead of the planned cut, which at these frequencies is a c
    isolated plate's static polarization (U2) and its AC response through its resonances
    (U4: within 2.4 % of the kinetic theory of the same metal; a square's corners spread its
    plasma resonance over a band of modes, and a fluid model misses the peak by 6–9 %) done;
-   the player's supply on the field (a terminal, as the solenoid's) next, then **Plasma
-   resonance**. A ring's shielding not yet measured.
+   the player's supply on the field (a terminal, as the solenoid's: its strength and a
+   sine's frequency) done; **Plasma resonance** next. A ring's shielding not yet measured.
 5. **Temperatures** (a contact's temperature; then a lattice that warms cell by cell, its
    heat flowing to a bath; about a week). Tests: the model's Seebeck coefficient and
    thermal conductivity from its Boltzmann equation (derived first, Wolfram), the Kelvin

@@ -224,6 +224,22 @@ def make_tube_uniform(lv, pl, p, o, w):
                                    "angle_deg": 45.0}
 
 
+def make_tube_uniform_supply(lv, pl, p, o, w):
+    """A uniform field the player powers (its terminal in the board's corner): the source a
+    sine at rest, the supply setting its amplitude and frequency (`limits.uniform_fields`,
+    `supply_omegas`), as `make_tube_uniform`'s field. Over the tube an earlier element made
+    (it comes after every other tube in `ELEMENTS`: the metals', the circuits', the
+    solenoid's boards get the field), else over `make_tube`'s."""
+    if "tube" not in lv:
+        make_tube(lv, pl, p, o, w)
+    lv["tube"]["uniform_field"] = {"source": {"kind": "sine", "amplitude": 0.0, "omega": 0.7},
+                                   "angle_deg": 45.0, "terminal": [0, 0, 0]}
+    omegas = lv["limits"].get("supply_omegas") or [0.1, 2.0]
+    lv["limits"].update({"uniform_fields": [-0.04, 0.04],
+                         "supply_omegas": [min(omegas + [0.1]), max(omegas + [2.0])]})
+    pl.append({"node": [0, 0, 0], "kind": "supply", "value": 0.02, "omega": 0.9})
+
+
 def make_tube_frequency_only(lv, pl, p, o, w):
     """A tube level (`make_tube`) whose player's solenoid swings at its own amplitude, its
     supply setting only the frequency (`Level::frequency_only`: the level lists frequencies
@@ -488,6 +504,7 @@ ELEMENTS = {
     "tube_capacitor": make_tube_capacitor,
     "tube_ring": make_tube_ring,
     "tube_corbino": make_tube_corbino,
+    "tube_uniform_supply": make_tube_uniform_supply,
     "player_charge": player(lambda p, o, w: {"node": node(p), "kind": "charge", "value": -1.0}),
     "player_magnet": player(lambda p, o, w: {"node": node(p), "kind": "magnet", "value": 2.0}),
     "player_antenna": player(lambda p, o, w: {"node": node(p), "kind": "antenna", "value": 1.0,

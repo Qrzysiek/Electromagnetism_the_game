@@ -2093,3 +2093,16 @@ Entries are numbered in order and never renumbered.
     do. The first exploration's reading of that metal's broad peak (wall scattering, the
     strong drive; `driven_plate.rs`) was wrong: a square's corners spread its resonance over a
     band of modes, and the response is linear.
+  - 2026-11-28: the player's control: `UniformField::terminal`, a node where the player's
+    power supply sets the source's level (`limits.uniform_fields`, a sine's amplitude) and a
+    sine's frequency (`limits.supply_omegas`), as the solenoid's terminal does
+    (`SupplyTarget::UniformField`); off, the source as written, at rest (DEC-12; test
+    `switched_off_supplies_drive_nothing`); a supplied field's run bit for bit the written
+    one's (`a_supply_powers_the_uniform_field`). On the board: the terminal a yellow arrow
+    between two plates' bars along the field's direction (hover: its inspection), and while
+    the field is on, arrows along the board's edges with its direction and size at the time
+    shown (a legend row). Alternatives: a tunable electrode pair making the field (a
+    capacitor: the board's electrodes would have to make room, and its field is uniform only
+    between them); a level-wide slider outside the board (no place to click, unlike every
+    other supply). Two hover and model texts from step 1 had lost their line continuations
+    (runs of spaces inside the strings; a scripted edit's backslashes): fixed.

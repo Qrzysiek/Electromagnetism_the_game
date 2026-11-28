@@ -86,6 +86,7 @@ fn sample_level() -> Level {
             supply_voltages: vec![-1e4, 1e4],
             coil_rates: vec![],
             solenoid_fields: vec![],
+            uniform_fields: vec![],
             supply_omegas: vec![],
             capacitances: vec![],
             max_free: 2,

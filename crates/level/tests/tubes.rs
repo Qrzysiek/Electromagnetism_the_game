@@ -1908,6 +1908,7 @@ fn a_uniform_field_reaches_the_board_and_polarizes_a_plate() {
         t.uniform_field = Some(level::tube::UniformField {
             source: level::Source::Dc { value: e },
             angle_deg: angle,
+            terminal: None,
         });
         level.limits.supply_omegas.clear();
         level.reference_solution.clear();
@@ -1950,4 +1951,98 @@ fn a_uniform_field_reaches_the_board_and_polarizes_a_plate() {
         );
         assert!(on > 0.0 && on > 3.0 * across.abs(), "the response {r:?}");
     }
+}
+
+/// A uniform field the player powers (`UniformField::terminal`, DEC-52): a supply on its
+/// terminal sets its sine's amplitude and frequency, the run bit for bit that of the field
+/// written with them; switched off, its source at rest drives nothing (DEC-12). On
+/// `a_uniform_field_reaches_the_board_and_polarizes_a_plate`'s board, over t = 2.
+#[test]
+fn a_supply_powers_the_uniform_field() {
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../levels/126_self_inductance.json"),
+    )
+    .unwrap();
+    let mut base = Level::from_json(&text).unwrap();
+    let t = base.tube.as_mut().unwrap();
+    t.speed_of_light = None;
+    t.solenoid = None;
+    t.solenoid_drive = None;
+    t.step = 0.035;
+    for m in &mut t.metals {
+        m.density = 2.0;
+        m.carriers_per_area = 50.0;
+        m.corners = [[8, 8, 0], [16, 16, 0]];
+        m.hole = None;
+    }
+    for g in &mut t.heat_goals {
+        (g.min, g.max, g.start, g.end) = (-1e9, 1e9, 0.5, 2.0);
+    }
+    base.limits.supply_omegas = vec![0.1, 3.0];
+    base.limits.uniform_fields = vec![-2.0, 2.0];
+    base.reference_solution.clear();
+    let with_field = |source: level::Source, terminal: Option<level::Node>| {
+        let mut l = base.clone();
+        l.tube.as_mut().unwrap().uniform_field = Some(level::tube::UniformField {
+            source,
+            angle_deg: 30.0,
+            terminal,
+        });
+        l
+    };
+    let sine = |amplitude: f64, omega: f64| level::Source::Sine {
+        offset: 0.0,
+        amplitude,
+        omega,
+        phase: 0.0,
+    };
+    let terminal = [2, 2, 0];
+    let powered = with_field(sine(0.0, 1.0), Some(terminal));
+    let supply = level::Element {
+        omega: Some(0.7),
+        ..level::Element::supply(terminal, 1.3)
+    };
+    assert!(
+        powered
+            .supply_targets()
+            .contains(&(terminal, level::SupplyTarget::UniformField)),
+        "{:?}",
+        powered.supply_targets()
+    );
+    assert!(
+        powered.setup_issues(&[supply]).is_empty(),
+        "{:?}",
+        powered.setup_issues(&[supply])
+    );
+    let on = powered.tube_run(&[supply], 1, 2.0);
+    let written = with_field(sine(1.3, 0.7), None).tube_run(&[], 1, 2.0);
+    assert_eq!(on.frames.len(), written.frames.len());
+    for (a, b) in on.frames.iter().zip(&written.frames) {
+        let bits = |f: &level::tube::TubeFrame| {
+            f.x.iter()
+                .flat_map(|x| [x[0].to_bits(), x[1].to_bits()])
+                .chain(f.potentials.iter().map(|v| v.to_bits()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(bits(a), bits(b), "the supplied field's run at t = {}", a.t);
+    }
+    // Off: the source as written, at rest.
+    let off = powered.tube_run(&[], 1, 2.0);
+    assert_eq!(off.e_wave.map(|w| w.peak()), Some(0.0));
+    // Without strengths to set, a powered field is not a valid level.
+    assert!(
+        powered.model_issues().is_empty(),
+        "{:?}",
+        powered.model_issues()
+    );
+    let mut bare = powered.clone();
+    bare.limits.uniform_fields.clear();
+    assert!(
+        bare.model_issues()
+            .iter()
+            .any(|m| m.contains("uniform field strengths")),
+        "{:?}",
+        bare.model_issues()
+    );
 }

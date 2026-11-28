@@ -105,6 +105,7 @@ pub(super) fn edit_limits(
         supply_voltages,
         coil_rates,
         solenoid_fields,
+        uniform_fields,
         supply_omegas,
         capacitances,
         max_free,
@@ -210,6 +211,19 @@ pub(super) fn edit_limits(
         }
         r.on_hover_text("Fields B along z of a tube level's solenoid supply (signed)")
             .has_focus()
+    });
+    focus |= row(ui, "Uniform fields E", |ui| {
+        let r =
+            ui.add(egui::TextEdit::singleline(&mut texts.uniform_fields).desired_width(LIST_WIDTH));
+        if r.lost_focus() {
+            *uniform_fields = parse_signed_list(&texts.uniform_fields);
+            texts.uniform_fields = list_to_text(uniform_fields);
+        }
+        r.on_hover_text(
+            "Strengths of a tube level's uniform field its supply may set (signed: positive \
+             along its direction): the level of its source, a sine's amplitude",
+        )
+        .has_focus()
     });
     focus |= row(ui, "Supply ω values", |ui| {
         let r =

@@ -507,7 +507,7 @@ fn tubes(level: &Level, spec: &level::tube::TubeSpec, placement: &[Element]) -> 
     // The largest potential: the player's supplies and the level's held electrodes.
     let potential = placement
         .iter()
-        .filter(|e| e.kind == ElementKind::Supply && Some(e.node) != spec.solenoid)
+        .filter(|e| e.kind == ElementKind::Supply && !is_terminal(spec, e.node))
         .map(|e| e.value.abs())
         .chain(level.electrodes.iter().map(|e| match e.bias {
             level::ConductorBias::Potential(v) => v.abs(),
@@ -707,6 +707,12 @@ struct MetalScales {
     like: Option<Resemblance>,
 }
 
+/// Whether `node` is a terminal (the solenoid's, the uniform field's): its supply sets a
+/// field, not a potential.
+fn is_terminal(spec: &level::tube::TubeSpec, node: level::Node) -> bool {
+    Some(node) == spec.solenoid || Some(node) == spec.uniform_field.and_then(|u| u.terminal)
+}
+
 /// The solenoid's swing frequency: the player's supply's if it sets one (DEC-30), else the
 /// level's sine's; 0 for no sine.
 fn swing_omega(spec: &level::tube::TubeSpec, placement: &[Element]) -> f64 {
@@ -835,7 +841,7 @@ fn metals(
     let omega = swing_omega(spec, placement);
     let supply = placement
         .iter()
-        .filter(|e| e.kind == ElementKind::Supply && Some(e.node) != spec.solenoid)
+        .filter(|e| e.kind == ElementKind::Supply && !is_terminal(spec, e.node))
         .map(|e| e.value.abs())
         .fold(0.0, f64::max);
     let key = |m: &level::tube::MetalSpec| {

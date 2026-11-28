@@ -1137,11 +1137,16 @@ pub struct Limits {
     /// (`tube::TubeSpec::solenoid`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub solenoid_fields: Vec<f64>,
+    /// Strengths of a tube level's uniform electric field its power supply may be set to
+    /// (signed: positive along the field's direction): a slider over the range of the list
+    /// (`tube::UniformField::terminal`; the level of its source, a sine's amplitude).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uniform_fields: Vec<f64>,
     /// Angular frequencies ω a power supply may give the sine it drives (positive): a
     /// logarithmic slider over the range of the list (`Level::supply_frequencies`), on every
     /// supply whose target a sine drives (a tube circuit, an electrode's or a coil's drive, a
-    /// swinging solenoid); the listed values are what the solver tries. Empty: the sines keep
-    /// their own ω.
+    /// swinging solenoid, a uniform field); the listed values are what the solver tries.
+    /// Empty: the sines keep their own ω.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub supply_omegas: Vec<f64>,
     /// Capacitances the player's capacitor on a tube contact may have (positive, per unit
@@ -1330,6 +1335,8 @@ pub enum SupplyTarget {
     Coil(usize),
     /// A tube level's solenoid (B along z).
     Solenoid,
+    /// A tube level's uniform electric field (`tube::UniformField::terminal`).
+    UniformField,
 }
 
 /// A box of grid nodes, inclusive.

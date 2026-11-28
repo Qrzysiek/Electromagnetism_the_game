@@ -387,6 +387,38 @@ impl Game {
         (b != 0.0 && spec.solenoid_drive.is_none()).then_some((b, b.abs()))
     }
 
+    /// A tube level's uniform electric field (DEC-52) at the time shown, with its largest
+    /// size over the run: the run's, else, for a steady field, its source as the player's
+    /// supply on its terminal sets it. None without a field (or before a changing field's
+    /// run).
+    pub fn tube_e_field_now(&self) -> Option<(physics::DVec3, f64)> {
+        let level = &self.editor.level;
+        let u = level.tube.as_ref()?.uniform_field?;
+        if let Some(w) = self
+            .tube_preview
+            .as_ref()
+            .and_then(|v| v.run.e_wave.map(|w| (v, w)))
+        {
+            let (v, w) = w;
+            let t = if self.animate {
+                self.anim_time
+            } else {
+                v.run.frames.last().map_or(0.0, |f| f.t)
+            };
+            return Some((w.field(t), w.peak()));
+        }
+        let supply = u.terminal.and_then(|n| {
+            self.editor
+                .placement
+                .iter()
+                .find(|e| e.kind == level::ElementKind::Supply && e.node == n)
+        });
+        let w = u.wave(1.0, 1.0, supply);
+        matches!(w.waveform, physics::circuit::Waveform::Dc(_))
+            .then(|| (w.field(0.0), w.peak()))
+            .filter(|(_, peak)| *peak != 0.0)
+    }
+
     /// The electrode a plot's chip outlines now, with its colour.
     pub fn focused_electrode(&self) -> Option<(usize, [u8; 3])> {
         self.plot_focus

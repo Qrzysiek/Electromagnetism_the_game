@@ -517,14 +517,14 @@ impl Editor {
                     }
             })
             .map(|((e, _), _)| e.center);
-        // A tube level's solenoid: its terminal node.
-        let solenoid = self
-            .level
-            .tube
-            .as_ref()
-            .and_then(|t| t.solenoid)
-            .filter(|n| (p - self.level.grid.position(*n)).length() <= PICK_MARGIN);
-        electrode.or(solenoid).or_else(|| {
+        // A tube level's solenoid or uniform field: its terminal node.
+        let terminal = self.level.tube.as_ref().and_then(|t| {
+            [t.solenoid, t.uniform_field.and_then(|u| u.terminal)]
+                .into_iter()
+                .flatten()
+                .find(|n| (p - self.level.grid.position(*n)).length() <= PICK_MARGIN)
+        });
+        electrode.or(terminal).or_else(|| {
             let cell = 1.0 / f64::from(self.level.grid.subdivision.max(1));
             self.level.coils.iter().find_map(|c| match c {
                 level::Coil::Circle { center, radius, .. } => {
@@ -553,7 +553,8 @@ impl Editor {
     }
 
     /// Switches on the power supply of the tunable electrode or coil centred at `centre`,
-    /// at the electrode's own bias or the coil's own ramp rate (within the supply's range).
+    /// at the electrode's own bias or the coil's own ramp rate (within the supply's range);
+    /// a terminal's at the solenoid's own B, a uniform field's at 0 (its source at rest).
     fn add_supply(&mut self, centre: Node) -> Result<(), PlacementError> {
         let electrode = self.level.electrodes.iter().find(|e| e.center == centre);
         let solenoid = self

@@ -167,6 +167,30 @@ pub fn inspect_at(level: &Level, placement: &[Element], at: DVec3) -> Option<Ins
                     }),
             );
         }
+        if let Some(u) = t.uniform_field
+            && let Some(n) = u.terminal
+            && near(n, POINT_RADIUS)
+        {
+            let supply = placement
+                .iter()
+                .find(|e| e.kind == ElementKind::Supply && e.node == n);
+            return Some(
+                Inspection::new("Uniform electric field (its terminal)")
+                    .line(format!(
+                        "a uniform field E over the board, positive along {}° (the arrow)",
+                        fmt_num(u.angle_deg)
+                    ))
+                    .line(match (supply, u.source) {
+                        (Some(s), Source::Sine { omega, .. }) => format!(
+                            "your supply: E = {} sin ωt, ω = {}",
+                            fmt_num(s.value),
+                            fmt_num(s.omega.unwrap_or(omega))
+                        ),
+                        (Some(s), _) => format!("your supply: E = {}", fmt_num(s.value)),
+                        (None, _) => "off: no field".to_string(),
+                    }),
+            );
+        }
     }
     // Spheres and clouds.
     for (k, c) in level.conductors.iter().enumerate() {
