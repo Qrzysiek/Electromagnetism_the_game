@@ -110,32 +110,37 @@ it works and how it is validated, `README.md` how to run it.
   the target accuracy before measuring. If a threshold must change, document why; never
   loosen one just to make a test pass (P-13).
 - Symmetry and conservation tests are mandatory for every algorithm that implements the
-  model:
+  model (examples of the next rule that must always hold, not the whole of it):
   - the system's symmetries (a symmetric setup gives a symmetric solution; any breaking is
     explained);
   - those of the equations of motion and the conservation laws they imply (energy,
     momentum, angular momentum, charge);
   - the background's: translations, rotations, boosts;
   - the discrete ones (parity, time reversal, charge conjugation, their products) and the
-    model's scalings;
-  - the structure the governing equations force on every solution, whatever its sources:
-    locality and regularity (an elliptic equation's solution is smooth away from its
-    sources, with no structure finer than the distance to them; a distant source acts only
-    through its multipoles), continuity and jump conditions, the integral laws (Gauss,
-    Stokes), superposition for a linear model, the far field.
+    model's scalings.
 
-  Each is tested against the exact transformed solution (the last against the property
-  itself) with a threshold from the target accuracy. `<MODEL.md>` (§ Symmetries) records
-  how well and over what time each holds (P-13).
-- Displays are part of the model (P-19): whatever a view shows of a computed quantity is
-  checked against the authoritative values and against the equations' structure, on the
-  cases where it is hardest (the most sources, the largest cancellations), with a tolerance
-  from what can be seen; reduced-precision arithmetic (f32, a GPU) gets its rounding budget
-  by design and a test against f64 at the worst case.
-- Nothing seen is called physical until a test that could have shown otherwise says so
-  (P-19): predict how the effect must behave if it is real (its scaling with the
-  resolution, its locality, its symmetry) and check it; what breaks the equations'
-  structure is numerical.
+  Each is tested against the exact transformed solution with a threshold from the target
+  accuracy. `<MODEL.md>` (§ Symmetries) records how well and over what time each holds
+  (P-13).
+- Agreement with what is known independently, an approach rather than a checklist (P-19):
+  every computed result, whether it decides an outcome or is only shown (a display, a
+  plot, a document's number), must agree with what can be known about the system without
+  the method that produced it. Beyond the exact symmetries, the main source is tractable
+  approximations: the simpler models of the same system in some regime (a parameter's
+  limit, coarse-graining or a continuum limit, linear response, a static or quasi-static
+  limit, a lumped model, the far field). Check against each where it holds: quantitatively
+  where it is controlled, otherwise qualitatively (sign, shape, smoothness, scaling, where
+  the behaviour changes). An approximation that discards physics the result depends on
+  cannot judge it: then take a set of approximations whose domains together cover the
+  system as far as possible. A disagreement is resolved, never explained away: name what
+  the approximation neglects, predict how that would show, test the prediction; if it
+  fails, the result is wrong.
+- New guides from failures (P-19): when an error escapes the checks or a guide is shown
+  wrong or incomplete, generalize instead of patching: find the independent knowledge that
+  would have exposed the error and why the guides did not; widen from the instance to its
+  class and to every other place where the class can occur; write the class as an approach
+  with the instance as its example where it belongs, amending what the counterexample
+  showed wrong; apply it to those places; log the escape and the change.
 - The authoritative path is deterministic (P-12): f64 on the CPU, no fused multiply-add, a
   fixed summation order, and elementary functions from a portable library, never the
   platform's C library. The GPU is for visuals, and for any simulation where it gains

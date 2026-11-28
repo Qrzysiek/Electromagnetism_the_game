@@ -2009,6 +2009,15 @@ Entries are numbered in order and never renumbered.
     asks for was not made: the heavy tests fly levels and never touch the maps, so it
     could find nothing of this class (the rule's purpose, finding what else escaped, is the
     audit of the other displays under the new rule, HANDOFF.md, not a rerun).
+  - 2026-11-28, later: the owner judged those rules too specific to catch the next error of
+    the kind ("more about approach than a table of rules"; the symmetries, too, are examples
+    that must hold, not an exhaustive list). Rewritten as an approach: every computed
+    result, shown or deciding, agrees with what is known independently, chiefly a set of
+    tractable approximations whose domains together cover the system, a disagreement
+    resolved by predicting what each neglects; and a rule for generating new guides from
+    failures (generalize the instance to its class and to every place it can occur, then
+    apply it there). CLAUDE.md, playbook P-19; the audit in HANDOFF.md widened from the
+    displays to every result checked only by the method that made it.
 
 ## DEC-51: Tuned tank (level 127): Ringing tank's circuit driven at its resonance
 
@@ -2177,8 +2186,8 @@ Entries are numbered in order and never renumbered.
   charges' field term by term (`tube_field` in potential.wgsl: `2λd/(d² + ε²)`, and a
   segment's derivatives of its potential's closed form) instead of differencing their
   potential; the 3D sources keep their differences.
-- **Purpose:** the maps must obey the field equations' structure (CLAUDE.md: displays are
-  physics too): smooth away from the sources. Sent apart, the carriers' and the background's
+- **Purpose:** the maps must agree with what is known independently (CLAUDE.md): far from
+  its sources a field is the coarse-grained source's, its multipoles, and smooth. Sent apart, the carriers' and the background's
   sums climbed to ~1e4 at a pixel and cancelled; the rounding (~0.02) differed from pixel to
   pixel, and the electric map's difference over 0.04 turned it into a speckle as large as
   the field everywhere, in vacuum too (Plasma resonance; the owner's report, 2026-11-28).

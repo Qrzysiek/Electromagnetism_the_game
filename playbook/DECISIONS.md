@@ -269,11 +269,10 @@ Entries are numbered in order and never renumbered.
     - the background's (translations, rotations, boosts);
     - the discrete ones (P, T, C, their products) and the model's scalings.
 
-    - the structure the equations force on every solution (P-19): locality away from
-      sources, continuity, the integral laws, superposition, the far field.
 
-    Each is tested against the exact transformed solution (the last against the property
-    itself), and the model document records how well and over what time each holds.
+    Each is tested against the exact transformed solution, and the model document records
+    how well and over what time each holds. They are examples of P-19's approach that must
+    always hold, not the whole of it.
   - Every number in an explanatory document is computed by its own script, independently of
     the program, and compared with the program's output. A failed comparison is fixed, not
     widened.
@@ -387,34 +386,50 @@ For an interactive simulation or educational game (this project's levels):
   test reference where it is exact.
 - **Adapt:** as is.
 
-## P-19: Displays are part of the model; nothing seen is physics untested (the owner, 2026-11-28)
+## P-19: Agreement with what is known independently; new guides from failures (the owner, 2026-11-28)
 
 - **Choice:**
-  - The validation rules (P-13) cover every computed quantity a view shows (a map, arrows,
-    a plot, a probe's reading), not only the authoritative path: each is checked against the
-    authoritative values and against the structure the governing equations force on any
-    solution (locality and regularity away from sources, continuity and jump conditions,
-    the integral laws, superposition, the far field), on the cases where it is hardest.
-    Reduced-precision arithmetic (f32 on a GPU) gets its rounding budget by design (a sum's
-    order, compensated or reference-relative sums) and a test against f64 at the worst case.
-  - The structure of the solutions joins P-13's mandatory list as a fifth class beside the
-    symmetries.
-  - Nothing seen is called physical until a test that could have shown otherwise says so:
-    predict how the effect must behave if real (its scaling with the resolution, its
-    locality, its symmetry) and check it.
-- **Why (the failure):** a level's electric-field map, a GPU sum of some five thousand f32
-  terms (a metal's carriers, then its background), speckled from pixel to pixel as much as
-  the field itself: the running sum climbed to ~1e4, its rounding (~0.02 of a potential)
-  differed between neighbouring pixels, and the field, a difference over 0.04, magnified it.
-  The agent saw the speckle in its own capture and called it the carriers' thermal noise
-  without a test. The owner pointed out what refutes that at once: far from its sources a
-  potential is smooth, and a distant charge distribution acts only through its multipoles.
-  The rules then covered "algorithms that implement physics", the maps counted as visual
-  only, and the symmetry classes (a solution against a transformed solution) cannot flag a
-  field that is rough where the equations force it smooth. Sending the carriers and the
-  background interleaved by cell cut the rounding a hundredfold.
-- **Alternatives:** leaving displays out of validation ("visual only": cheaper, and how this
-  bug lived); f64 on the GPU (unsupported or slow on most hardware; the order of the sum
-  sufficed).
-- **Adapt:** as is; the structural properties follow the model's equations (here Laplace's
-  and Maxwell's).
+  - An approach, not a checklist. Every computed result, whether it decides an outcome or
+    is only shown, must agree with what can be known about the system without the method
+    that produced it. The symmetries and conservation laws (P-13) are examples that must
+    always hold; the main further source is tractable approximations, the simpler models of
+    the same system in some regime (a parameter's limit, coarse-graining or a continuum
+    limit, linear response, a static or quasi-static limit, a lumped model, the far field).
+    Each is checked where it holds, quantitatively where controlled, otherwise
+    qualitatively (sign, shape, smoothness, scaling, where the behaviour changes). An
+    approximation that discards physics the result depends on cannot judge it; then a set
+    of approximations whose domains together cover the system as far as possible. A
+    disagreement is resolved, never explained away: name what the approximation neglects,
+    predict how that would show (how the gap scales with size, resolution or a parameter),
+    test the prediction; if it fails, the result is wrong.
+  - New guides from failures. When an error escapes the checks, or a guide is shown wrong
+    or incomplete (a counterexample, an argument, another source), generalize instead of
+    patching: find the independent knowledge that would have exposed the error; find why
+    the guides did not (outside their scope, a kind of check they do not name, named but
+    not applied); widen from the instance to the class of failures and to every other place
+    where that class can occur; write the class as an approach with the instance as its
+    example where it belongs, amending or replacing what the counterexample showed wrong;
+    apply it to those places; log the escape and the change.
+- **Why (the failures):**
+  - A level's electric-field map, a GPU sum of some five thousand f32 terms (a metal's
+    carriers, then its background), speckled from pixel to pixel as much as the field: the
+    running sum climbed to about 1e4 and its rounding differed between neighbouring pixels.
+    The agent called the speckle the carriers' thermal noise without a test; the owner
+    refuted it from a tractable approximation that keeps the relevant physics: far from
+    its sources a field is the coarse-grained source's (its multipoles) and must be smooth.
+    The rules then covered "algorithms that implement physics", the maps counted as visual
+    only, and the symmetry classes compare a solution with a transformed one, so nothing
+    applied.
+  - In the same week the covering set showed its worth on the physics itself: a metal
+    plate's AC response against a one-pole (lumped) model missed the square's band of
+    modes; against a fluid model it missed the surface's kinetics by 6 to 9 % at the peak;
+    only the kinetic theory covered every regime, and each gap was explained by what that
+    model neglects, not by tuning.
+  - The first rules written after the map bug named its particulars (harmonic potentials,
+    f32 budgets, displays): the owner judged them too specific to catch the next error of
+    the kind, and asked for the approach, and for the rule that generates such guides.
+- **Alternatives:** a growing list of specific rules, one per failure (each catches its
+  instance and little else, and the list hides the principle); leaving displays out of
+  validation ("visual only": how the map bug lived).
+- **Adapt:** as is; the approximations follow the domain (here Laplace's and Maxwell's
+  equations, the Boltzmann equation, circuits).

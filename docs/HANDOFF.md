@@ -42,15 +42,22 @@ none of 131 selected), ready to push on the owner's word.
    its difficulty (`generator analyze`, too slow on metal levels: none of the recent ones has
    it), a level document.
 
-**First: the displays under the new rule** (CLAUDE.md, the owner, 2026-11-28: displays are
-physics too; the equations' structure a fifth mandatory class). The tube maps' f32 rounding
-was found and fixed (DEC-54, test `tube_map_rounding_stays_below_what_shows`); the others
-are unchecked against the engine's f64 values and against locality, continuity and Gauss's
-law: the particle levels' potential and electric maps (point charges, clouds and the
-electrodes' panels summed in f32: cancellations where an electrode's charge meets the
-particles'), the field lines, the radiation view (`radiation.wgsl`), the magnetic and
-energy-flow maps' grid interpolation, the probe and the plots. Each: an f32-against-f64 test
-on the level where its sums are largest, and a smoothness check in vacuum.
+**First: the audit the new rules ask for** (CLAUDE.md, the owner, 2026-11-28: agreement
+with what is known independently; new guides from failures). The class the map bug belongs
+to: a result checked only by the method that produced it. The tube maps' f32 rounding is
+found and fixed (DEC-54, test `tube_map_rounding_stays_below_what_shows`). The other places
+the class can occur, each to be held to a covering set of tractable approximations where
+they hold:
+- the other displays: the particle levels' potential and electric maps (f32 sums of point
+  charges, clouds and the electrodes' panels: the far field must be the multipoles', smooth),
+  the field lines, the radiation view (`radiation.wgsl`: the near field the static one's, the
+  far field 1/R with the dipole's pattern), the magnetic and energy-flow maps (their grids'
+  interpolation; the quasi-static limit of the FDTD field);
+- the numbers shown beside them: the probe, the plots, the scales panel's estimates (its
+  qEℓ/kT and ω/ω_p against the run's own fields), the reality remarks' and level texts'
+  figures, the level documents' numbers not yet compared with the game's;
+- the physics tests whose reference is a single model: the covering set asks for a second
+  regime where one model cannot judge (as U4 needed the kinetic theory beside the fluid's).
 
 **Next (the plan, DRUDE.md Phase 2 item 4):** on the field, **Polarization** (not needed as
 Plasma resonance's introduction: Eddy currents, Tuned tank, Jackson §16.8 and Polarised

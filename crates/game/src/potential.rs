@@ -642,7 +642,8 @@ pub fn tube_field_params(
 mod tests {
     use super::*;
 
-    /// The tube map's rounding (CLAUDE.md: displays are physics too): Plasma resonance's
+    /// The tube map's rounding (CLAUDE.md, agreement with what is known independently: far
+    /// from its sources a field is the coarse-grained source's, smooth): Plasma resonance's
     /// frame, its 6400 heavy carriers and their background summed as the shader sums the line
     /// charges, in f32 in `tube_params`' order, against the same items in f64, at points in
     /// vacuum and in the plate and their neighbouring pixels (0.003 apart). Required (set
