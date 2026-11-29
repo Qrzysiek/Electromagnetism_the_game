@@ -100,9 +100,18 @@ impl Panel {
             let r_plus = (r - q).length();
             let r0_sq = p0 * p0 + h * h;
             // f = ln((R+ + l+)/(R- + l-)); for points on the edge line beyond an end
-            // the arguments vanish together: use the equivalent form with R − l.
+            // the arguments vanish together: use the equivalent form with R − l. Beside
+            // the edge between its ends (R⁰ ≲ 1e-6) R- + l- cancels to nothing: there the
+            // identity (R- + l-)(R- − l-) = (R⁰)² gives it without cancellation (∞ on the
+            // edge itself). Where the first form held, it is kept bit for bit.
             let f = if l_minus > 0.0 || r_minus + l_minus > 1e-12 * r_minus.max(1e-300) {
                 libm::log((r_plus + l_plus) / (r_minus + l_minus))
+            } else if l_plus > 0.0 {
+                if r0_sq > 0.0 {
+                    libm::log((r_plus + l_plus) * (r_minus - l_minus) / r0_sq)
+                } else {
+                    f64::INFINITY
+                }
             } else {
                 libm::log((r_minus - l_minus) / (r_plus - l_plus))
             };
@@ -112,7 +121,14 @@ impl Panel {
             } else {
                 0.0
             };
-            pot += p0 * f;
+            // On the edge itself (P⁰ = h = 0 between its ends, or at a vertex) f diverges
+            // while P⁰ f → 0: the potential is continuous there (0 · ∞ gave NaN on an
+            // electrode's surface, the map test, 2026-11-29; at a vertex P⁰ is a rounding's
+            // 1e-17, not 0). The in-plane field diverges like f, as a charged sheet's does
+            // at its edge.
+            if f.is_finite() {
+                pot += p0 * f;
+            }
             beta_sum += beta;
             grad -= m * f;
         }
@@ -247,5 +263,29 @@ mod tests {
         assert!((p1 - p2).abs() < 1e-7);
         let jump = (g2 - g1).dot(n);
         assert!((jump - 4.0 * std::f64::consts::PI).abs() < 1e-6, "{jump}");
+    }
+
+    /// The potential is continuous on the triangle's edges and at its vertices: there it
+    /// equals its limit from points beside them (the term P⁰ f is 0 · ∞ on the edge's
+    /// line). Points a distance d away differ by O(d ln d): within 1e-6 at d = 1e-9.
+    #[test]
+    fn potential_is_continuous_on_the_edges() {
+        let t = tri();
+        let n = t.normal();
+        let inward = |p: DVec3| (t.centroid() - p).normalize();
+        for p in [
+            (t.a + t.b) * 0.5,
+            t.b * 0.3 + t.c * 0.7,
+            (t.c + t.a) * 0.5,
+            t.a,
+            t.c,
+        ] {
+            let on = t.integrals(p).0;
+            assert!(on.is_finite(), "{p}: {on}");
+            for d in [inward(p) * 1e-9, -inward(p) * 1e-9, n * 1e-9] {
+                let near = t.integrals(p + d).0;
+                assert!((on - near).abs() < 1e-6, "{p} {d}: {on} vs {near}");
+            }
+        }
     }
 }
