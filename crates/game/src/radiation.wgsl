@@ -29,8 +29,15 @@ struct Params {
     // The bodies (after the waves in `items`), and the total view's coils after them: the
     // bodies' number, the loops', the segments', 0.
     bodies: vec4<u32>,
-    // The total view's charges and magnets after the coils: their numbers, 0, 0.
+    // The total view's charges and magnets after the coils, then its electrode panels and
+    // its ferrite panels: their numbers.
     points: vec4<u32>,
+    // The distance beyond which an electrode or ferrite panel is summed as a point source
+    // at its centroid, 0, 0, 0.
+    panels: vec4<f32>,
+    // The total view's charges induced on conducting spheres after the panels: their
+    // number, 0, 0, 0.
+    induced: vec4<u32>,
 };
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> params: Params;
@@ -50,11 +57,15 @@ struct Params {
 // frequency group); then the bodies, three vec4 each (radiation.rs `body_items`); then the
 // total view's coils: loops (cx, cy, radius, κ), segments (ax, ay, bx, by), (κ, 0, 0, 0)
 // (radiation.rs `coil_items`); then its charges (x, y, q, cloud radius) and magnets (x, y,
-// m_z, 0) (radiation.rs `point_items`).
+// m_z, 0) (radiation.rs `point_items`); then its electrode panels and its ferrite panels,
+// four vec4 each: (centroid, σ area), (a, σ), (b, size), (c, area) (radiation.rs
+// `panel_items`); then the charges induced on its conducting spheres (x, y, q, z)
+// (radiation.rs `induced_items`).
 @group(#{MATERIAL_BIND_GROUP}) @binding(2) var<storage, read> items: array<vec4<f32>>;
 // Static field on a grid of texel centres: (Ex, Ey, Bz, 0); inside a body the field at its
-// surface (radiation.rs `outside`); the coils' B_z, the charges and the magnets are left out
-// (summed exactly, `coils_bz`, `points_field`).
+// surface (radiation.rs `outside`); the coils' B_z, the charges, the magnets, the
+// electrodes, the ferrites and the spheres' induced charges are left out (summed exactly,
+// `coils_bz`, `points_field`, `panels_field`, `ferrites_bz`, `induced_field`).
 @group(#{MATERIAL_BIND_GROUP}) @binding(3) var<storage, read> statics: array<vec4<f32>>;
 
 // The vec4 items each moving charge takes.
@@ -828,7 +839,6 @@ fn antennas(p: vec2<f32>) -> Charges {
 // The antennas of frequency group `group` (all for −1), their phases advanced by `dph`
 // (π/2: a quarter period later, for the average over a period).
 fn antennas_at(p: vec2<f32>, dph: f32, group: i32) -> Charges {
-    let c = params.scales.x;
     let base = CHARGE_ITEMS * params.grid.w;
     var f = Field(vec2<f32>(0.0), 0.0);
     for (var k = 0u; k < params.counts.x; k = k + 1u) {
@@ -842,28 +852,36 @@ fn antennas_at(p: vec2<f32>, dph: f32, group: i32) -> Charges {
         if (group >= 0 && i32(a1.w + 0.5) != group) {
             continue;
         }
-        let n = d / r;
-        let w = a1.x;
-        var ph = a1.y + dph;
-        if (c > 0.0) {
-            ph = ph - w * r / c;
-        }
-        let p0 = a0.zw;
-        let pm = p0 * cos(ph);
-        let pd = p0 * (-w * sin(ph));
-        let pdd = p0 * (-w * w * cos(ph));
-        var e = (n * (3.0 * dot(n, pm)) - pm) / (r * r * r);
-        var bz = 0.0;
-        if (c > 0.0) {
-            e = e + (n * (3.0 * dot(n, pd)) - pd) / (c * r * r);
-            // n × (n × p̈) = n (n·p̈) − p̈
-            e = e + (n * dot(n, pdd) - pdd) / (c * c * r);
-            bz = (cross_z(pd, n) / (r * r) + cross_z(pdd, n) / (c * r)) / (c * c);
-        }
-        f.e = f.e + e;
-        f.bz = f.bz + bz;
+        let a = antenna_field(a0, a1, d, r, dph);
+        f.e = f.e + a.e;
+        f.bz = f.bz + a.bz;
     }
     return Charges(f, true);
+}
+
+// The field of one antenna (its items a0, a1) at the offset d from it, r = |d| beyond its
+// radius, its phase advanced by `dph`.
+fn antenna_field(a0: vec4<f32>, a1: vec4<f32>, d: vec2<f32>, r: f32, dph: f32) -> Field {
+    let c = params.scales.x;
+    let n = d / r;
+    let w = a1.x;
+    var ph = a1.y + dph;
+    if (c > 0.0) {
+        ph = ph - w * r / c;
+    }
+    let p0 = a0.zw;
+    let pm = p0 * cos(ph);
+    let pd = p0 * (-w * sin(ph));
+    let pdd = p0 * (-w * w * cos(ph));
+    var e = (n * (3.0 * dot(n, pm)) - pm) / (r * r * r);
+    var bz = 0.0;
+    if (c > 0.0) {
+        e = e + (n * (3.0 * dot(n, pd)) - pd) / (c * r * r);
+        // n × (n × p̈) = n (n·p̈) − p̈
+        e = e + (n * dot(n, pdd) - pdd) / (c * c * r);
+        bz = (cross_z(pd, n) / (r * r) + cross_z(pdd, n) / (c * r)) / (c * c);
+    }
+    return Field(e, bz);
 }
 
 // Plane waves E = E0 ê cos(ω (t − k̂·x/c) + φ), B = k̂ × E / c.
@@ -873,7 +891,6 @@ fn waves(p: vec2<f32>) -> Field {
 
 // The waves of frequency group `group` (all for −1), their phases advanced by `dph`.
 fn waves_at(p: vec2<f32>, dph: f32, group: i32) -> Field {
-    let c = params.scales.x;
     let base = CHARGE_ITEMS * params.grid.w + 2u * params.counts.x;
     var f = Field(vec2<f32>(0.0), 0.0);
     for (var k = 0u; k < params.counts.y; k = k + 1u) {
@@ -882,17 +899,26 @@ fn waves_at(p: vec2<f32>, dph: f32, group: i32) -> Field {
         if (group >= 0 && i32(w1.w + 0.5) != group) {
             continue;
         }
-        var ph = w1.z + dph;
-        if (c > 0.0) {
-            ph = ph - w1.y * dot(w0.xy, p) / c;
-        }
-        let e = w0.zw * (w1.x * cos(ph));
-        f.e = f.e + e;
-        if (c > 0.0) {
-            f.bz = f.bz + cross_z(w0.xy, e) / c;
-        }
+        let wf = wave_field(w0, w1, p, dph);
+        f.e = f.e + wf.e;
+        f.bz = f.bz + wf.bz;
     }
     return f;
+}
+
+// The field of one plane wave (its items w0, w1) at p, its phase advanced by `dph`.
+fn wave_field(w0: vec4<f32>, w1: vec4<f32>, p: vec2<f32>, dph: f32) -> Field {
+    let c = params.scales.x;
+    var ph = w1.z + dph;
+    if (c > 0.0) {
+        ph = ph - w1.y * dot(w0.xy, p) / c;
+    }
+    let e = w0.zw * (w1.x * cos(ph));
+    var bz = 0.0;
+    if (c > 0.0) {
+        bz = cross_z(w0.xy, e) / c;
+    }
+    return Field(e, bz);
 }
 
 // The signed distance of body k (radiation.rs `body_items`, physics' `Shape`) at p, in the
@@ -1009,6 +1035,154 @@ fn points_field(p: vec2<f32>) -> Field {
     return f;
 }
 
+// The gradient of the potential of a uniformly charged triangle (unit density) at r
+// (Wilton et al. 1984, as physics::panel's `integrals`): −Σ m f − n sign(h) β over the
+// edges, with f written without cancellation for f32 as potential.wgsl's `panel_potential`
+// (from (R+ + l+)(R+ − l+) = R0² = (R− + l−)(R− − l−)); no term from an edge's line, where
+// f diverges (on the panel's own edge: inside a body, not drawn).
+fn panel_gradient(r: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> vec3<f32> {
+    let n = normalize(cross(b - a, c - a));
+    let h = dot(n, r - a);
+    let abs_h = abs(h);
+    let rho = r - n * h;
+    var g = vec3<f32>(0.0);
+    var beta_sum = 0.0;
+    for (var e = 0; e < 3; e = e + 1) {
+        var p = a;
+        var q = b;
+        if (e == 1) {
+            p = b;
+            q = c;
+        } else if (e == 2) {
+            p = c;
+            q = a;
+        }
+        let l = normalize(q - p);
+        let m = cross(l, n);
+        let p0 = dot(p - rho, m);
+        let l_minus = dot(p - rho, l);
+        let l_plus = dot(q - rho, l);
+        let r_minus = length(r - p);
+        let r_plus = length(r - q);
+        let r0_sq = p0 * p0 + h * h;
+        if (r0_sq > 1e-12 * (r_minus * r_minus + r_plus * r_plus)) {
+            var f = 0.0;
+            if (l_minus >= 0.0) {
+                f = log((r_plus + l_plus) / (r_minus + l_minus));
+            } else if (l_plus <= 0.0) {
+                f = log((r_minus - l_minus) / (r_plus - l_plus));
+            } else {
+                f = log((r_plus + l_plus) * (r_minus - l_minus) / r0_sq);
+            }
+            g = g - m * f;
+            beta_sum = beta_sum + atan(p0 * l_plus / (r0_sq + abs_h * r_plus))
+                - atan(p0 * l_minus / (r0_sq + abs_h * r_minus));
+        }
+    }
+    return g - n * (sign(h) * beta_sum);
+}
+
+// E of the total view's electrode panels and their mirror images at p (z = 0), where the
+// image doubles the panel's in-plane field, −2σ ∇I: exactly within two panel sizes, by the
+// three-point rule to `params.panels.x`, as a point charge at the centroid beyond (the
+// rules of potential.wgsl's map; the CPU's field, `Electrodes::picture_sample`, takes the
+// three-point rule beyond too). On the grid a plate's ends and corners, where the field
+// has its edge singularity, were up to 2.1 colour steps off (Beam pipe's energy flow; the
+// display audit, 2026-11-30).
+fn panels_field(p: vec2<f32>) -> vec2<f32> {
+    let base = CHARGE_ITEMS * params.grid.w + 2u * params.counts.x + 2u * params.counts.y
+        + 3u * params.bodies.x + params.bodies.y + 2u * params.bodies.z + params.points.x
+        + params.points.y;
+    let r3 = vec3<f32>(p, 0.0);
+    var e = vec2<f32>(0.0);
+    for (var i = 0u; i < params.points.z; i = i + 1u) {
+        let k = base + 4u * i;
+        let cq = items[k];
+        let d = r3 - cq.xyz;
+        let dc = length(d);
+        if (dc > params.panels.x) {
+            e = e + d.xy * (2.0 * cq.w / (dc * dc * dc));
+            continue;
+        }
+        let ta = items[k + 1u];
+        let tb = items[k + 2u];
+        let tc = items[k + 3u];
+        if (dc < 2.0 * tb.w) {
+            e = e - 2.0 * ta.w * panel_gradient(r3, ta.xyz, tb.xyz, tc.xyz).xy;
+        } else {
+            let d1 = r3 - (4.0 * ta.xyz + tb.xyz + tc.xyz) / 6.0;
+            let d2 = r3 - (ta.xyz + 4.0 * tb.xyz + tc.xyz) / 6.0;
+            let d3 = r3 - (ta.xyz + tb.xyz + 4.0 * tc.xyz) / 6.0;
+            let l1 = length(d1);
+            let l2 = length(d2);
+            let l3 = length(d3);
+            let s = d1.xy / (l1 * l1 * l1) + d2.xy / (l2 * l2 * l2) + d3.xy / (l3 * l3 * l3);
+            e = e + s * (2.0 * ta.w * tc.w / 3.0);
+        }
+    }
+    return e;
+}
+
+// B_z of the total view's ferrites at p (z = 0): each panel with magnetic surface charge σ
+// and its mirror with −σ give B = −σ ∇(I − I_mirror), in the plane (0, 0, −2σ ∂I/∂z)
+// (physics::bem::Ferrites::field); exactly within two panel sizes, by the three-point rule
+// to `params.panels.x`, as a point source at the centroid beyond (potential.wgsl's
+// `ferrite_field`). On the grid B_z along a ferrite's faces was up to 80 colour steps off:
+// where the charge of the panels above the plane meets its mirror's, opposite, the field
+// has a logarithmic singularity (Ferrite shield; the display audit, 2026-11-30).
+fn ferrites_bz(p: vec2<f32>) -> f32 {
+    let base = CHARGE_ITEMS * params.grid.w + 2u * params.counts.x + 2u * params.counts.y
+        + 3u * params.bodies.x + params.bodies.y + 2u * params.bodies.z + params.points.x
+        + params.points.y + 4u * params.points.z;
+    let r3 = vec3<f32>(p, 0.0);
+    var bz = 0.0;
+    for (var i = 0u; i < params.points.w; i = i + 1u) {
+        let k = base + 4u * i;
+        let cq = items[k];
+        let d = r3 - cq.xyz;
+        let dc = length(d);
+        // ∂/∂z (1/R) at z = 0: y_z / R³.
+        if (dc > params.panels.x) {
+            bz = bz - 2.0 * cq.w * cq.z / (dc * dc * dc);
+            continue;
+        }
+        let ta = items[k + 1u];
+        let tb = items[k + 2u];
+        let tc = items[k + 3u];
+        if (dc < 2.0 * tb.w) {
+            bz = bz - 2.0 * ta.w * panel_gradient(r3, ta.xyz, tb.xyz, tc.xyz).z;
+        } else {
+            let y1 = (4.0 * ta.xyz + tb.xyz + tc.xyz) / 6.0;
+            let y2 = (ta.xyz + 4.0 * tb.xyz + tc.xyz) / 6.0;
+            let y3 = (ta.xyz + tb.xyz + 4.0 * tc.xyz) / 6.0;
+            let d1 = distance(r3, y1);
+            let d2 = distance(r3, y2);
+            let d3 = distance(r3, y3);
+            let s = y1.z / (d1 * d1 * d1) + y2.z / (d2 * d2 * d2) + y3.z / (d3 * d3 * d3);
+            bz = bz - 2.0 * ta.w * tc.w * s / 3.0;
+        }
+    }
+    return bz;
+}
+
+// E of the charges induced on the total view's conducting spheres at p (z = 0): point
+// charges inside the spheres, some off the plane (physics::conductor::Conductors). On the
+// grid the sphere's smooth field was a step off beside a null of |E| (Image charge; the
+// display audit, 2026-11-30).
+fn induced_field(p: vec2<f32>) -> vec2<f32> {
+    let base = CHARGE_ITEMS * params.grid.w + 2u * params.counts.x + 2u * params.counts.y
+        + 3u * params.bodies.x + params.bodies.y + 2u * params.bodies.z + params.points.x
+        + params.points.y + 4u * params.points.z + 4u * params.points.w;
+    var e = vec2<f32>(0.0);
+    for (var i = 0u; i < params.induced.x; i = i + 1u) {
+        let c = items[base + i];
+        let d = vec3<f32>(p - c.xy, -c.w);
+        let r = length(d);
+        e = e + d.xy * (c.z / (r * r * r));
+    }
+    return e;
+}
+
 // Catmull-Rom weights of the four texels about a point at fraction t between the middle two.
 fn catmull_rom(t: f32) -> vec4<f32> {
     let t2 = t * t;
@@ -1022,8 +1196,8 @@ fn catmull_rom(t: f32) -> vec4<f32> {
 }
 
 // Static field, bicubic (Catmull-Rom) between grid points (bilinear left 3 colour steps
-// in Real einzel lens's gap, the display audit 2026-11-30), with the coils, the charges and
-// the magnets exact.
+// in Real einzel lens's gap, the display audit 2026-11-30), with the coils, the charges,
+// the magnets, the electrodes, the ferrites and the spheres' induced charges exact.
 fn static_field(p: vec2<f32>) -> Charges {
     let w = i32(params.grid.x);
     let h = i32(params.grid.y);
@@ -1046,7 +1220,8 @@ fn static_field(p: vec2<f32>) -> Charges {
         s = s + row * wv[b];
     }
     let pf = points_field(p);
-    return Charges(Field(s.xy + pf.e, s.z + coils_bz(p) + pf.bz), true);
+    let bz = s.z + coils_bz(p) + pf.bz + ferrites_bz(p);
+    return Charges(Field(s.xy + pf.e + panels_field(p) + induced_field(p), bz), true);
 }
 
 // The length of v without leaving f32's range in its squares: one view holds a particle's
@@ -1074,15 +1249,60 @@ fn flow_of(e: vec2<f32>, b: f32) -> vec2<f32> {
 // The energy flow of the antennas and waves averaged over a period (without c²/4π): per
 // frequency group ½ (S + S⊥), S⊥ a quarter period later (exact for one frequency; the cross
 // terms of different frequencies average out); static antennas (group 255) as they are.
+// An antenna's own part in closed form: in its near field its E (∝ p) and B (∝ ṗ) are in
+// quadrature, and ½ (S + S⊥) of them cancelled to the radiated remainder, ~(kr)³ of each
+// term (at kr ≈ 0.02 a 1 % noise in f32, growing towards the dipole's axis, where the
+// average vanishes as sin²θ: Jackson's resonance's energy flow a pixel ~2 colour steps
+// bright on the axis, the display audit of 2026-11-30). Its average is exactly the
+// radiated ½ ω⁴ [n (n·p₀) − p₀] (p₀ × n)_z / (c⁵ r²) (the near and induction terms average
+// out analytically). The products of different sources are summed pair by pair through
+// running sums, E_s × B_before + E_before × B_s, never through a total's own products.
 fn averaged_oscillators(p: vec2<f32>) -> vec2<f32> {
     let n_groups = (params.counts.w >> 8u) & 255u;
+    let c = params.scales.x;
+    let base_a = CHARGE_ITEMS * params.grid.w;
+    let base_w = base_a + 2u * params.counts.x;
     var s = vec2<f32>(0.0);
     for (var g = 0u; g < n_groups; g = g + 1u) {
-        let a0 = antennas_at(p, 0.0, i32(g)).f;
-        let w0 = waves_at(p, 0.0, i32(g));
-        let a1 = antennas_at(p, 1.5707963, i32(g)).f;
-        let w1 = waves_at(p, 1.5707963, i32(g));
-        s = s + 0.5 * (flow_of(a0.e + w0.e, a0.bz + w0.bz) + flow_of(a1.e + w1.e, a1.bz + w1.bz));
+        for (var h = 0; h < 2; h = h + 1) {
+            let dph = f32(h) * 1.5707963;
+            var e_before = vec2<f32>(0.0);
+            var b_before = 0.0;
+            for (var k = 0u; k < params.counts.x; k = k + 1u) {
+                let a0 = items[base_a + 2u * k];
+                let a1 = items[base_a + 2u * k + 1u];
+                if (i32(a1.w + 0.5) != i32(g)) {
+                    continue;
+                }
+                let d = p - a0.xy;
+                let r = length(d);
+                let f = antenna_field(a0, a1, d, r, dph);
+                s = s + 0.5 * (flow_of(f.e, b_before) + flow_of(e_before, f.bz));
+                e_before = e_before + f.e;
+                b_before = b_before + f.bz;
+                if (h == 0 && c > 0.0) {
+                    // Its own average: ½ E_rad × B_rad at their amplitudes, in phase.
+                    let n = d / r;
+                    let p0 = a0.zw;
+                    let k2 = a1.x * a1.x / (c * c * r);
+                    let e_rad = (n * dot(n, p0) - p0) * k2;
+                    let b_rad = cross_z(p0, n) * (k2 / c);
+                    s = s + 0.5 * flow_of(e_rad, b_rad);
+                }
+            }
+            for (var k = 0u; k < params.counts.y; k = k + 1u) {
+                let w0 = items[base_w + 2u * k];
+                let w1 = items[base_w + 2u * k + 1u];
+                if (i32(w1.w + 0.5) != i32(g)) {
+                    continue;
+                }
+                let f = wave_field(w0, w1, p, dph);
+                s = s + 0.5
+                    * (flow_of(f.e, b_before) + flow_of(e_before, f.bz) + flow_of(f.e, f.bz));
+                e_before = e_before + f.e;
+                b_before = b_before + f.bz;
+            }
+        }
     }
     return s;
 }
@@ -1116,6 +1336,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         return vec4<f32>(0.0);
     }
     let p = in.world_position.xy;
+    // Nothing is drawn inside a body.
+    if (inside_body(p)) {
+        return vec4<f32>(0.0);
+    }
     var f = Field(vec2<f32>(0.0), 0.0);
     var ok = true;
     var st = Field(vec2<f32>(0.0), 0.0);
@@ -1124,7 +1348,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         st = s.f;
         f = s.f;
     }
-    ok = ok && !inside_body(p);
     let a = antennas(p);
     f.e = f.e + a.f.e;
     f.bz = f.bz + a.f.bz;

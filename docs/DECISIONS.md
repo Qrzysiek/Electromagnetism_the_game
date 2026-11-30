@@ -2050,6 +2050,25 @@ Entries are numbered in order and never renumbered.
     shaders (the tube maps' |S| and |E| now divided before their squares); the potential and
     tube maps' readback is the next item (HANDOFF.md). No heavy run: no engine or level
     change.
+  - 2026-11-30, night: an escape from that check itself. The display audit sampled ~20 000
+    of a view's ~560 000 uncovered pixels (3 %). Moving the electrodes off the total view's
+    grid near their panels (DEC-58's history) passed it at 140 000 pixels, but the two
+    pictures, grid and exact panels, differed by up to 4 steps: checked at every pixel, the
+    grid's version had 86 over the range (Beam pipe's |E|, beside nulls of |E| 3–4 cells
+    from the plates, where the grid's error, ~1e-4 of the electrodes' field, is large
+    against the total on the logarithmic scale), of which the sample had met one. Why the
+    guides missed it: they named what to compare and in which arithmetic, not where; a
+    sample finds what is spread, and this defect is confined to a few pixels. The class: a
+    result checked at a sample where its defects can be local (a null on a logarithmic
+    scale, an edge, a seam between two methods). The guide amended (CLAUDE.md's agreement
+    rule, playbook P-19): checked wherever it shows, a full check made cheap without
+    changing its verdict rather than thinned. Applied: the audit checks every uncovered
+    pixel, the footprint evaluated only where the shown pixel is more than a step from its
+    centre's colour (the same verdict: the range always holds the centre); the other places
+    of the class are the maps' f32 emulations on 50 × 50 points
+    (`particle_maps_agree_with_the_physics`, `tube_maps_agree_with_the_run`; the tube
+    levels' electric map is logarithmic too), whose readback at every pixel is the audit's
+    next item (HANDOFF.md).
 
 ## DEC-51: Tuned tank (level 127): Ringing tank's circuit driven at its resonance
 
@@ -2509,14 +2528,17 @@ Entries are numbered in order and never renumbered.
   line). A cancellation-free form: near the present the true world line is the last Hermite
   interval's polynomials, so the differences of their Taylor coefficients and the continued
   past's can be formed in f64 on the CPU each frame and the field's difference linearised in
-  them; or the CPU's f64 in a disc around each particle. (2) The electrodes' field next to a
+  them; or the CPU's f64 in a disc around each particle. (2) resolved (the history,
+  2026-11-30, night: the panels summed in the shader at every pixel): the electrodes' field next to a
   plate's ends and corners (its edge singularity) on the grid: 19 views of electrode levels
   with 1 to 14 of ~16 000 pixels over, at most 2.1 steps (Beam pipe's flow; bilinear: fewer
   pixels, at most 3.4 steps in Real einzel lens's); their panels' field in the shader (the
   potential map sums their potential, DEC-55; the field needs the panel integrals'
   gradients). (3) The potential and tube maps (`potential.wgsl`) are checked only
-  by their f32 emulations: their readback is the class's next place (HANDOFF.md). (4)
-  One pixel in each of Jackson's resonance's three energy-flow views, in every sweep: the
+  by their f32 emulations: their readback is the class's next place (HANDOFF.md), at every
+  pixel (the history, 2026-11-30, night). (4) resolved (the history, 2026-11-30, night: the
+  period-averaged flow's f32 cancellation on a dipole's axis): one pixel in each of
+  Jackson's resonance's three energy-flow views, in every sweep: the
   GPU's colour up to 0.9 steps beyond the range where the CPU's spans ~75 steps inside the
   pixel; not yet classified (added 2026-11-30, later).
 - **Cost:** the audit ~2.5 s a view; in the game nothing when not auditing (the view keeps
@@ -2585,3 +2607,89 @@ Entries are numbered in order and never renumbered.
     switches the shown result between models pixel by pixel) has no other instance in the
     shaders: their other branches (series or closed form, multipoles or direct sums, this
     bound) switch between forms both accurate at the switch.
+  - 2026-11-30, night: open items (2) and (4) resolved, and the audit made to check every
+    pixel. (2) The electrodes leave the total view's grid: their panels (the flight's preview
+    mesh, at their densities at the time shown, `panel_items`) are summed in the shader
+    (`panels_field`, the gradient of the panel integrals, `panel_gradient`): exactly within
+    two panel sizes, by the three-point rule to eight of the largest panel's sizes, as a
+    point charge at the centroid beyond, the potential map's rules (DEC-55); test
+    `static_parts_sum_to_the_field` now with the panels. The 33 total views of the 11
+    electrode levels at every pixel: none over the range (19 views had 1 to 14 of ~16 000
+    before, up to 2.1 steps). GPU a frame at 1400 × 860, by the 3D engine's busy share of
+    the run's own process over its frame rate (the owner's game shared the GPU): Real einzel
+    lens 2.85 ms against 0.41 (1296 panels), Beam pipe 2.2 against 0.38, Microscope column
+    1.46 against 0.38, Pulse sorter 1.35 against 0.37; the potential map, which sums the same
+    panels (accepted at that cost, DEC-55), 2.29, 1.82, 1.42, 1.28. Alternatives measured:
+    the grid kept away from the panels, the panels summed only where the bicubic stencil
+    holds a texel within a distance of one (exact point-to-triangle distance; 2.4–8 % of
+    the texels at a quarter or half a cell): 2.12 ms on Real einzel lens at one cell (the
+    near band costs most of the sum: a warp pays for its nearest pixel), and at a quarter
+    cell its sampled audit passed (one pixel 0.02 steps over at 140 000), but the two
+    pictures differed by up to 4 steps, and at every pixel the grid's version had 86 over
+    the range (Beam pipe's |E|, worst 0.72 beyond, 3–4 cells from the plates beside nulls of
+    |E|: the grid's error, ~1e-4 of the electrodes' field, is large against the total there
+    on the logarithmic scale), the panels' none. Estimated, not built: a cluster tree of the
+    panels (monopole and dipole about each cluster's centre, opened within eight of its
+    sizes as a panel is: on boards of 30 cells most clusters would be opened, ~2× at best).
+    (4) The flow averaged over a
+    period on Jackson's resonance's antenna axis (kr ≈ 0.02 at 0.7 cells): ½ (S + S⊥) of
+    the antenna's own near E (∝ p) and B (∝ ṗ), in quadrature, cancelled to the radiated
+    remainder, ~(kr)³ ≈ 5e-6 of each term, so f32 left ~1 % of the average as noise, growing
+    as 1/sin θ towards the axis where the average vanishes as sin²θ: the GPU's pixel on the
+    axis up to 1.9 steps brighter than the CPU's anywhere in it (the CPU's f64 noise is 1e-9
+    of it). Each antenna's own average is now the radiated term in closed form, ½ ω⁴
+    [n (n·p₀) − p₀] (p₀ × n)_z / (c⁵ r²) (the near and induction terms average out
+    analytically), and the products of different sources of a group are summed through
+    running sums (E_s × B_before + E_before × B_s, so no total's own products); the
+    resonance's ten views at every pixel: none over. The audit (DEC-50's history: an escape
+    of the sample itself): every uncovered pixel is checked (`EM_AUDIT_PIXELS` samples
+    fewer), the footprint evaluated only where the shown pixel is more than a step from its
+    centre's colour (the same verdict: the range always holds the centre). Cost: the
+    comparison of a view at every pixel took 274 s on Tune the lens's |E| with the
+    footprint everywhere, now 6.1 s (Real einzel lens's three total views 6–12 s, most
+    views under 1 s); the sweep about 18 min at 4 at a time, as the sample's (the game's
+    start and the flight dominate).
+    The first sweep at every pixel (645 views, 342 million pixels: 19 views with 1030 pixels
+    over the range) found two more instances of the class (a field on the grid beside a
+    variation it cannot follow) and a gap in the audit's own range:
+    - the ferrites on the grid: Ferrite shield's B_z along the ferrite's long faces up to 80
+      steps (572 pixels; its |S| 33, 432), in the two pixel rows next to the faces, which the
+      sample's stride of six rows had stepped over in every earlier sweep. The ferrite's
+      magnetic surface charge is odd under the mirror z → −z, so on each side face the
+      panels above the plane and their mirrors below carry opposite constant densities that
+      meet in the plane: B_z there has a logarithmic singularity at the face (the
+      discretization's: the true density vanishes linearly at z = 0), on a scale below the
+      grid's spacing. Now the ferrite panels are summed in the shader (`ferrites_bz`, the z
+      part of `panel_gradient`, the potential map's rules, `ferrite_field`); the grid keeps
+      none;
+    - the conducting spheres on the grid: Image charge's |E| 1.1 steps (2 pixels) beside a
+      null of |E| near the board's top edge, a smooth bias of the grid's ~1e-4 relative
+      error on the logarithmic scale (the GPU 1–1.5 steps darker over the pixels around).
+      Now the spheres' induced charges (Kelvin images and the remainder's equivalent charges,
+      some off the plane; `induced_items`, `induced_field`) are summed in the shader; the
+      seven sphere levels' total views at every pixel: none over;
+    - what the grid keeps is the uniform stray fields (a constant, reproduced exactly by the
+      interpolation) and a changing coil's induced field `−A` per unit rate (smooth);
+    - the audit's range missed a magnitude's zeros: |E| and the flow vanish at isolated
+      points (the nulls of their vectors), where the logarithmic colour dips to the undrawn
+      one within a fraction of a pixel; the 4 × 4 points pass by them, so a pixel holding a
+      null could be shown darker than every point evaluated (1 to 5 pixels in 16 flow views,
+      up to 4.4 steps; the CPU's colour spanned 38 to 189 in green inside Synchrotron
+      light's worst). For a signed value the zero was already added where its sign changes;
+      a vector's null needs both components to vanish. Now, for a pixel still beyond the
+      range, Newton's method on the CPU's vector (the Jacobian from the least-squares plane
+      through the 17 points, from the centre, at most six steps) looks for the null, and the
+      CPU's colours at its steps within the footprint join the range (`null_steps`). Each
+      such colour is the CPU's f64 field at a point inside the pixel, so the range stays the
+      range over the pixel, only estimated better; the 24 such pixels of that sweep then lay within it,
+      the Newton point's colour as dark as the GPU's. The report counts them
+      (`within_by_a_null`). Alternatives: adding the undrawn colour wherever both components
+      change sign among the points (a null is possible, not shown to be inside the pixel);
+      a finer footprint (8 × 8: four times the cost, and a null still passes between).
+    The sweep with these (18.6 min): none of 645 views over the range at any of its 342
+    million pixels; 24 pixels within it only through a null inside them (16 flow views);
+    where both draw, the colours' 99th percentile at most 0.61 steps (rounding alone ~0.5).
+    GPU a frame (the flow, the total view, 1400 × 860, measured as above): Ferrite shield
+    0.95 ms against 0.39 (680 frames a second), Image charge and High-voltage dome 0.71
+    against 0.40, Two spheres 1.11 against 0.41 (610 frames a second); below the
+    electrodes' 2.85 ms accepted above.

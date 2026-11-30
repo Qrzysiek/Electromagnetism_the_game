@@ -140,7 +140,11 @@ it works and how it is validated, `README.md` how to run it.
   fraction that sounds small; disclosing a gap does not resolve it. The result checked is
   the one produced, in its own arithmetic: a check that redoes the method in another (a
   GPU shader emulated on the CPU) misses that arithmetic's failures (denormals flushed to
-  zero, less exact elementary functions), so a picture is checked as drawn, read back.
+  zero, less exact elementary functions), so a picture is checked as drawn, read back. It
+  is checked wherever it shows: a sample finds what is spread, not a defect confined to a
+  few pixels or points (a null on a logarithmic scale, an edge, a seam between two
+  methods), so check every pixel, making the check cheap without changing its verdict
+  rather than thin.
 - New guides from failures (P-19): when an error escapes the checks or a guide is shown
   wrong or incomplete, generalize instead of patching: find the independent knowledge that
   would have exposed the error and why the guides did not; widen from the instance to its

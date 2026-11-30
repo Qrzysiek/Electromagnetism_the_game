@@ -47,15 +47,21 @@ are in.
 of what shows (`crates/game/src/audit.rs`). Once the capture has settled it takes three
 screenshots of the same state: the view's quad in an opaque probe colour (the pixels nothing
 else covers; repeated until the shader's pipeline has compiled), the view as shown (saved to
-`EM_CAPTURE`), and the view not drawn (what lies under it). At a sample of the uncovered
-pixels (`EM_AUDIT_PIXELS`, 20 000) the CPU's colour (`radiation::shown_colour`: `sample` or
+`EM_CAPTURE`), and the view not drawn (what lies under it). At every uncovered pixel
+(`EM_AUDIT_PIXELS=<n>` only about n of them: a sample misses a defect confined to a few
+pixels, DEC-58's history) the CPU's colour (`radiation::shown_colour`: `sample` or
 `flow_at`, the colour scale and the shader's last lines in f64) is blended over what lies
-under as the GPU blends (linear light into the 8-bit sRGB target), at the pixel's centre and
-a 4 × 4 grid of points within 0.45 pixels of it (the undrawn colour added where the signed
-value changes sign among them); the shown pixel must lie within one step of their range (the
-rounding, half a step, and the GPU's blend and encoding). The report counts the pixels beyond
+under as the GPU blends (linear light into the 8-bit sRGB target), at the pixel's centre and,
+unless the shown pixel is within a step of that, a 4 × 4 grid of points within 0.45 pixels
+of it (the undrawn colour added where the signed value changes sign among them); the shown
+pixel must lie within one step of their range (the rounding, half a step, and the GPU's blend
+and encoding). A magnitude (|E|, the flow) vanishes at isolated points the grid passes by,
+where its logarithmic colour dips to the undrawn one: for a pixel still beyond the range,
+Newton's method on the CPU's vector looks for its null inside the pixel, and the colours at
+its steps within 0.45 pixels join the range. The report counts the pixels beyond
 by kind (the colour; drawn where the CPU draws nothing; undrawn where it draws) with the worst
-of each, the bias and spread of the colours where both draw, and `<report>.png` marks those
+of each, the pixels within the range only through a null (`within_by_a_null`), the bias and
+spread of the colours where both draw, and `<report>.png` marks those
 pixels over the dimmed view (red, yellow, blue). `EM_AUDIT_KEEP=1` keeps the other two
 screenshots and every checked pixel (`<report>.csv`).
 
@@ -63,7 +69,8 @@ screenshots and every checked pixel (`<report>.csv`).
 particle level's views (each map with B_z, |E| and, at finite c, the energy flow; the
 radiation alone; a beam's part left out by the model), through `runner.py` (job
 `display-audit`; a rerun after a change runs only the views whose game or level changed),
-about 2.5 s a view, ~650 views; `display_audit.py report [--all]` summarises the reports in
+2 to 9 s a view (an electrode level's total view about 20), ~650 views in about 18 min at 4
+at a time; `display_audit.py report [--all]` summarises the reports in
 `target/display_audit/`. Run it after a change to `radiation.rs` or `radiation.wgsl`.
 
 `python scripts/pairs.py [--gui] [--only <element>] [--separations 1 2]` puts every element

@@ -233,7 +233,7 @@ fn count(n: usize) -> u32 {
 /// nearer). From the map test (`particle_maps_agree_with_the_physics`): beyond 8 panel
 /// sizes the potential map stays within 0.31 of what shows on every electrode level (12:
 /// 0.13, 6: 0.54); it costs the GPU about the display mesh's map with 2.5 times the panels.
-const PANEL_FAR: f64 = 8.0;
+pub(crate) const PANEL_FAR: f64 = 8.0;
 
 /// Field for which the shot's particle circles with this gyroradius (cells): the unit of
 /// the magnetic map.

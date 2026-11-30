@@ -5,15 +5,19 @@ GPU, read back from its window and compared pixel by pixel with the CPU's f64 fi
 (`EM_AUDIT`, `crates/game/src/audit.rs`), in 8-bit steps of what shows.
 
     python scripts/display_audit.py run [--only PATTERN] [--jobs N] [--time T] [--pixels N]
+        (every uncovered pixel of each view; `--pixels N` only about N of them)
         builds the release game if needed, runs one capture per (level, view) through
         `runner.py` (job `display-audit`: a rerun after a change runs again only the items
         whose game or level changed), then prints the report below
     python scripts/display_audit.py report [--all]
         the reports in target/display_audit/: per view the pixels over the allowed range by
         kind (the colour; drawn where the CPU draws nothing; undrawn where it draws) and the
-        worst excess; `--all` lists the views without any too
+        worst excess; `--all` lists the views without any too; the totals, with the pixels
+        within the range only through a null of |E| or of the flow inside them
 
-Each capture takes about 2.5 s; the whole sweep (~600 views) about 10 min at 4 at a time.
+Each capture takes 2 to 9 s (an electrode level's total view about 20: the comparison sums
+its panels at every pixel on the CPU); the whole sweep (~650 views) about 18 min at 4 at a
+time.
 Every report has a picture beside it (`<id>.json.png`: the pixels over the range marked).
 """
 import argparse
@@ -96,10 +100,11 @@ def record(key: str, value: str) -> None:
 
 def summarize(show_all: bool) -> int:
     """Prints the reports and records the sweep's totals for the documents (the views, the
-    pixels checked, the views and pixels over the range, the largest 99th percentile of the
-    colours' difference where both draw); returns how many views have pixels over the range."""
+    pixels checked, the views and pixels over the range, the pixels within it only through a
+    null inside them, the largest 99th percentile of the colours' difference where both
+    draw); returns how many views have pixels over the range."""
     rows = []
-    checked = over = 0
+    checked = over = nulls = 0
     q99 = 0.0
     for path in sorted(glob.glob(os.path.join(OUT, "*.json"))):
         ident = os.path.basename(path)[:-5]
@@ -115,6 +120,7 @@ def summarize(show_all: bool) -> int:
         q = r["diff_quantiles"]
         checked += r["checked"]
         over += r["over"]
+        nulls += r.get("within_by_a_null", 0)
         q99 = max(q99, q["99"])
         line = (f"{r['over']:5d} of {r['checked']:5d} over (colour {kinds['colour']}, drawn in "
                 f"a mask {kinds['drawn_in_mask']}, undrawn {kinds['masked_in_field']}), worst "
@@ -126,9 +132,11 @@ def summarize(show_all: bool) -> int:
     for worst, ident, line in rows if show_all else bad:
         print(f"{ident:60s} {line}")
     print(f"{len(bad)} of {len(rows)} views have pixels over the range ({over} of {checked} "
-          f"pixels); the colours' 99th percentile at most {q99:.2f} steps")
+          f"pixels); {nulls} within it only through a null inside them; the colours' 99th "
+          f"percentile at most {q99:.2f} steps")
     for key, value in (("display_audit_views", str(len(rows))), ("display_audit_bad", str(len(bad))),
                        ("display_audit_pixels", str(checked)), ("display_audit_over", str(over)),
+                       ("display_audit_nulls", str(nulls)),
                        ("display_audit_q99", f"{q99:.2f}")):
         record(key, value)
     return len(bad)
@@ -141,7 +149,9 @@ def main() -> int:
     r.add_argument("--only")
     r.add_argument("--jobs", type=int, default=4)
     r.add_argument("--time", type=float, default=2.0)
-    r.add_argument("--pixels", type=int, default=20000)
+    # 0: every uncovered pixel (a sample of 20 000, ~3 % of a view, met one of the 86 pixels
+    # a field's null put over the range: DEC-58's history, 2026-11-30).
+    r.add_argument("--pixels", type=int, default=0)
     p = sub.add_parser("report")
     p.add_argument("--all", action="store_true")
     a = ap.parse_args()
@@ -150,7 +160,7 @@ def main() -> int:
         return 0
     subprocess.run(["cargo", "build", "--release", "-p", "game"], cwd=ROOT, check=True)
     its = items(a.only, a.time, a.pixels)
-    print(f"{len(its)} views, about {len(its) * 2.5 / a.jobs / 60:.0f} min at {a.jobs} at a time")
+    print(f"{len(its)} views, about {len(its) * 6.5 / a.jobs / 60:.0f} min at {a.jobs} at a time")
     runner.Runner("display-audit", its, jobs=a.jobs, job_inputs=[GAME], min_timeout=60.0).run()
     summarize(False)
     return 0

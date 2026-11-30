@@ -141,8 +141,14 @@ pub struct FieldParams {
     /// the segments', 0.
     pub bodies: UVec4,
     /// The total view's point sources after the coils (`point_items`): the charges' number,
-    /// the magnets', 0, 0.
+    /// the magnets', then its electrode panels' and its ferrite panels' (`panel_items`).
     pub points: UVec4,
+    /// The distance beyond which an electrode or ferrite panel is summed as a point source
+    /// at its centroid (`panel_items`), 0, 0, 0.
+    pub panels: Vec4,
+    /// The total view's charges induced on conducting spheres after the panels
+    /// (`induced_items`): their number, 0, 0, 0.
+    pub induced: UVec4,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -760,7 +766,7 @@ pub fn update(
         // The static part of the total field on a grid, once per setup, split into the
         // parts that a circuit or a ramp scales in time (summed at the time shown, below).
         // Nothing is drawn inside the bodies (the shader's exact mask, `body_items`); a
-        // texel there holds the field just outside the body's surface, so that the bilinear
+        // texel there holds the field just outside the body's surface, so that the
         // interpolation near it does not fall towards a value of the inside.
         view.static_parts.clear();
         view.static_time = f64::NAN;
@@ -803,8 +809,10 @@ pub fn update(
         }
         if std::env::var("EM_CAPTURE").is_ok() {
             eprintln!(
-                "radiation scales: B {:.3e}, E {:.3e}",
-                view.b_sat, view.e_sat
+                "radiation scales: B {:.3e}, E {:.3e}; {} electrode panels",
+                view.b_sat,
+                view.e_sat,
+                view.static_field.electrodes.panels().count()
             );
         }
     }
@@ -977,16 +985,27 @@ pub fn update(
         items.extend(bodies);
         n as u32
     };
-    // The total view's coils, charges and magnets, exact (`coil_items`, `point_items`; the
-    // grid leaves them out).
-    let (n_loops, n_segments, n_charges, n_magnets) = if mode == MapMode::Total {
-        let (coils, loops, segments) = coil_items(&view.static_field, t);
-        items.extend(coils);
-        let (points, charges, magnets) = point_items(&view.static_field);
-        items.extend(points);
-        (loops, segments, charges, magnets)
+    // The total view's coils, charges, magnets, electrode and ferrite panels, exact
+    // (`coil_items`, `point_items`, `panel_items`; the grid leaves them out).
+    let (n_loops, n_segments, n_charges, n_magnets, (n_panels, n_ferrites), panel_far) =
+        if mode == MapMode::Total {
+            let (coils, loops, segments) = coil_items(&view.static_field, t);
+            items.extend(coils);
+            let (points, charges, magnets) = point_items(&view.static_field);
+            items.extend(points);
+            let (panels, n, far) = panel_items(&view.static_field, t);
+            items.extend(panels);
+            (loops, segments, charges, magnets, n, far)
+        } else {
+            (0, 0, 0, 0, (0, 0), 0.0)
+        };
+    let n_induced = if mode == MapMode::Total {
+        let induced = induced_items(&view.static_field);
+        let n = induced.len() as u32;
+        items.extend(induced);
+        n
     } else {
-        (0, 0, 0, 0)
+        0
     };
     if let Some(mut b) = buffers.get_mut(&samples_h) {
         *b = buffer(samples);
@@ -1029,7 +1048,9 @@ pub fn update(
         m.params.grid.w = shown_sources.len() as u32;
         m.params.counts = UVec4::new(field.antennas.len() as u32, n_waves, flags, flow_bits);
         m.params.bodies = UVec4::new(n_bodies, n_loops, n_segments, 0);
-        m.params.points = UVec4::new(n_charges, n_magnets, 0, 0);
+        m.params.points = UVec4::new(n_charges, n_magnets, n_panels, n_ferrites);
+        m.params.panels = Vec4::new(panel_far, 0.0, 0.0, 0.0);
+        m.params.induced = UVec4::new(n_induced, 0, 0, 0);
         // The flow's saturation, with the constant c²/4π (the GPU forms E × B_z), its factors
         // E and B_z in units of their scales (f32 would underflow in the game's units).
         let unit = |s: f64| if s > 0.0 { s } else { 1.0 };
@@ -1275,25 +1296,96 @@ fn static_parts(still: &LevelField) -> Vec<(StaticPart, LevelField)> {
 }
 
 /// The parts the total view's grid holds: `static_parts` without the coils' magnetic field,
-/// the fixed charges and the magnets, which the shader sums exactly (`coil_items`,
-/// `point_items`): they vary on the scale of a wire's radius (0.1 cells) or as 1/r² and
-/// 1/r³, below the grid's spacing near them, and the interpolation put the energy flow next
-/// to a coil's wire up to 6 colour steps off, two cells from a magnet 5 (the display audit,
-/// 2026-11-30). The coils' induced fields (−A per unit rate) stay on the grid: smooth
-/// (logarithmic) at the wire.
+/// the fixed charges, the magnets, the electrodes, the ferrites and the conducting spheres'
+/// induced charges, which the shader sums exactly (`coil_items`, `point_items`,
+/// `panel_items`, `induced_items`): they vary on the scale of a wire's
+/// radius (0.1 cells), as 1/r² and 1/r³, or as a panel's edge singularity, below the grid's
+/// spacing near them, and the interpolation put the energy flow next to a coil's wire up to
+/// 6 colour steps off, two cells from a magnet 5, beside a plate's ends and corners 2.1,
+/// and B_z along a ferrite's faces up to 80 (where the magnetic charge of the panels above
+/// the plane meets its mirror's, opposite, a logarithmic singularity; the display audit,
+/// 2026-11-30); a sphere's field is smooth outside it, but the grid's small error showed
+/// beside a null of |E| on the logarithmic scale (Image charge, 1.1 steps). The coils' induced fields (−A per unit rate) stay on the
+/// grid: smooth (logarithmic) at the wire.
 fn grid_parts(still: &LevelField) -> Vec<(StaticPart, LevelField)> {
     static_parts(still)
         .into_iter()
-        .filter(|(p, _)| !matches!(p, StaticPart::LoopKappa(_) | StaticPart::PolygonKappa(_)))
+        .filter(|(p, _)| {
+            !matches!(
+                p,
+                StaticPart::LoopKappa(_) | StaticPart::PolygonKappa(_) | StaticPart::Electrode(_)
+            )
+        })
         .map(|(p, mut f)| {
             if p == StaticPart::Fixed {
                 f.loops.clear();
                 f.polygons.clear();
                 f.coulomb = physics::field::Coulomb::default();
                 f.dipoles.clear();
+                f.electrodes = physics::bem::Electrodes::default();
+                f.ferrites = physics::bem::Ferrites::default();
+                f.conductors = physics::conductor::Conductors::default();
             }
             (p, f)
         })
+        .collect()
+}
+
+/// The electrodes' potential shifts at flight time `t`: a circuit's electrodes at their
+/// potentials then (as `LevelField::sample` and `part_coefficient` take them).
+fn electrode_shifts(still: &LevelField, t: f64) -> Vec<(usize, f64)> {
+    still
+        .drives
+        .as_ref()
+        .map(|d| d.electrode_shifts(t + still.time_offset))
+        .unwrap_or_default()
+}
+
+/// The total view's electrode panels (upper halves) at flight time `t`, then its ferrite
+/// panels (upper halves), for the shader (`radiation.wgsl` `panels_field`, `ferrites_bz`,
+/// as potential.wgsl's), each with its surface charge (an electrode's then,
+/// `Electrodes::panels_shifted`; a ferrite's magnetic one, fixed): `(centroid, σ area)`,
+/// `(a, σ)`, `(b, size)`, `(c, area)`; with their numbers and the distance beyond which the
+/// shader sums a panel as a point source at its centroid (`PANEL_FAR` of the largest panel
+/// size). Within `PICTURE_NEAR` of a panel's size it integrates the panel exactly, between
+/// the two by the three-point rule, as the CPU's field it is shown beside
+/// (`Electrodes::picture_sample`; `Ferrites::field` integrates every panel exactly).
+#[allow(clippy::cast_possible_truncation)]
+fn panel_items(still: &LevelField, t: f64) -> (Vec<[f32; 4]>, (u32, u32), f32) {
+    let v = |x: DVec3, w: f64| [x.x as f32, x.y as f32, x.z as f32, w as f32];
+    let shifts = electrode_shifts(still, t);
+    let mut out = Vec::new();
+    let mut largest = 0.0_f64;
+    for (p, s) in still
+        .electrodes
+        .panels_shifted(&shifts)
+        .chain(still.ferrites.panels())
+    {
+        out.push(v(p.centroid(), s * p.area()));
+        out.push(v(p.a, s));
+        out.push(v(p.b, p.size()));
+        out.push(v(p.c, p.area()));
+        largest = largest.max(p.size());
+    }
+    let n = (out.len() / 4) as u32;
+    let n_ferrites = still.ferrites.panels().count() as u32;
+    (
+        out,
+        (n - n_ferrites, n_ferrites),
+        (crate::potential::PANEL_FAR * largest) as f32,
+    )
+}
+
+/// The total view's charges induced on conducting spheres for the shader (`radiation.wgsl`
+/// `induced_field`): each `(x, y, q, z)`, Kelvin images and the remainder's equivalent
+/// charges (`Conductors::induced`), point charges inside the spheres, some off the plane.
+#[allow(clippy::cast_possible_truncation)]
+fn induced_items(still: &LevelField) -> Vec<[f32; 4]> {
+    still
+        .conductors
+        .induced
+        .charges()
+        .map(|(p, q)| [p.x as f32, p.y as f32, q as f32, p.z as f32])
         .collect()
 }
 
@@ -1605,12 +1697,23 @@ fn sample(
     }
 }
 
+/// The colour a view shows at a point by the CPU's f64 field (`shown_colour`).
+pub(crate) struct ShownColour {
+    /// Linear RGB.
+    pub rgb: [f64; 3],
+    pub alpha: f64,
+    /// The signed colour value (−1 to 1).
+    pub value: f64,
+    /// For a magnitude (|E|, the energy flow) the vector whose length it shows, in the
+    /// plane (its nulls are the magnitude's zeros); none for B_z (signed: `value`).
+    pub vector: Option<[f64; 2]>,
+}
+
 /// The colour the view shows at `x` by the CPU's f64 field (the display audit's reference,
-/// `audit.rs`): the fragment shader's last lines (`radiation.wgsl`), linear RGB and alpha;
-/// `None` where nothing is drawn (inside a body or an antenna, at a charge); with the signed
-/// colour value (−1 to 1). The field is what the view's arrows and scales take (`sample`,
-/// `flow_at`) at the time drawn.
-pub(crate) fn shown_colour(view: &RadiationView, x: DVec3) -> Option<([f64; 3], f64, f64)> {
+/// `audit.rs`): the fragment shader's last lines (`radiation.wgsl`); `None` where nothing is
+/// drawn (inside a body or an antenna, at a charge). The field is what the view's arrows
+/// and scales take (`sample`, `flow_at`) at the time drawn.
+pub(crate) fn shown_colour(view: &RadiationView, x: DVec3) -> Option<ShownColour> {
     let s = view.shown.as_ref()?;
     let (mode, field, t, c) = (s.mode, &s.field, s.t, s.c);
     // The particle-field view masks the bodies as the total view does (the static grid's
@@ -1618,11 +1721,12 @@ pub(crate) fn shown_colour(view: &RadiationView, x: DVec3) -> Option<([f64; 3], 
     if mode == MapMode::ParticleField && view.obstacles.iter().any(|o| o.signed_distance(x) < 0.0) {
         return None;
     }
-    let (v, col) = if s.flow {
+    let (v, col, vector) = if s.flow {
         let (flow, _) = flow_at(view, field, mode, x, t, c, s.part)?;
         (
             colour_value(flow.length(), view.s_sat[s.part.index()], s.linear, s.range),
             [0.55, 1.0, 0.62],
+            Some([flow.x, flow.y]),
         )
     } else {
         let (e, bz) = sample(view, field, mode, x, t, c)?;
@@ -1630,6 +1734,7 @@ pub(crate) fn shown_colour(view: &RadiationView, x: DVec3) -> Option<([f64; 3], 
             (
                 colour_value(e.length(), view.e_sat, s.linear, s.range),
                 [1.0, 0.92, 0.55],
+                Some([e.x, e.y]),
             )
         } else {
             let v = colour_value(bz, view.b_sat, s.linear, s.range);
@@ -1640,10 +1745,16 @@ pub(crate) fn shown_colour(view: &RadiationView, x: DVec3) -> Option<([f64; 3], 
                 } else {
                     [0.16, 0.75, 1.0]
                 },
+                None,
             )
         }
     };
-    Some((col.map(|k: f64| k.powf(2.2)), v.abs().powf(0.8) * 0.9, v))
+    Some(ShownColour {
+        rgb: col.map(|k: f64| k.powf(2.2)),
+        alpha: v.abs().powf(0.8) * 0.9,
+        value: v,
+        vector,
+    })
 }
 
 /// What the view drew at its last frame, in words (the display audit's report).
@@ -2051,12 +2162,16 @@ mod tests {
     use super::*;
 
     /// The Total view's static grid, split by what changes it in time (`static_parts`, the
-    /// coils' magnetic field, the charges and the magnets taken out, `grid_parts`) and summed
-    /// with the coefficients at the time shown (`part_coefficient`), plus the coils at their
-    /// strengths then, the charges and the magnets (`coil_items`, `point_items`, here in
-    /// f64), is the field the flight flies in (`LevelField::sample` at that time, f64): on
-    /// every shipped particle level with a coil, a charge, a magnet, a circuit or a ramped
-    /// coil, at the launch, a quarter and half of `t_max`, at points over the board. Required: within 1e-9
+    /// coils' magnetic field, the charges, the magnets, the electrodes, the ferrites and
+    /// the conducting spheres taken out, `grid_parts`) and summed with the coefficients at the time shown
+    /// (`part_coefficient`), plus the coils at their strengths then, the charges, the
+    /// magnets, the electrode panels at their densities then, the ferrites' and the
+    /// spheres' induced charges (`coil_items`, `point_items`, `panel_items`,
+    /// `induced_items`, here in f64 and exact), is the field the flight flies in
+    /// (`LevelField::sample` at that time, f64): on every shipped particle level with a
+    /// coil, a charge, a magnet, an electrode, a ferrite, a conducting sphere, a circuit or
+    /// a ramped coil, at the launch, a
+    /// quarter and half of `t_max`, at points over the board. Required: within 1e-9
     /// of the field's size there (the sum is exact but for rounding; the parts' grid is f32
     /// on the GPU, 1e-7).
     #[test]
@@ -2087,6 +2202,9 @@ mod tests {
                     && still.polygons.is_empty()
                     && still.dipoles.is_empty()
                     && still.coulomb.sources().next().is_none()
+                    && still.electrodes.panels().next().is_none()
+                    && still.ferrites.is_empty()
+                    && still.conductors.induced.charges().next().is_none()
                 {
                     continue;
                 }
@@ -2140,7 +2258,21 @@ mod tests {
                             }
                             let points = still.coulomb.sample(x, t).e;
                             let magnets: f64 = still.dipoles.iter().map(|d| d.field(x).z).sum();
-                            let mut sum = [points.x, points.y, coils(x, t) + magnets];
+                            let ferrites = still.ferrites.field(x).z;
+                            let induced = still.conductors.induced.sample(x, t).e;
+                            let mut sum = [
+                                points.x + induced.x,
+                                points.y + induced.y,
+                                coils(x, t) + magnets + ferrites,
+                            ];
+                            // The panels at their densities then (`panel_items`) and their
+                            // mirror images: in the plane, twice the panel's in-plane field.
+                            let shifts = electrode_shifts(&still, t);
+                            for (p, s) in still.electrodes.panels_shifted(&shifts) {
+                                let (_, g) = p.integrals(x);
+                                sum[0] -= 2.0 * s * g.x;
+                                sum[1] -= 2.0 * s * g.y;
+                            }
                             for (part, f) in &parts {
                                 let c = part_coefficient(*part, &still, t);
                                 let s = part_sample(*part, f, &still, x);

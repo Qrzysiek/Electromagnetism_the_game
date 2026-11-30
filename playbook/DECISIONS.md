@@ -441,6 +441,13 @@ For an interactive simulation or educational game (this project's levels):
     the GPU flushes to zero and a CPU's f32 keeps. Only a check of the picture as drawn
     (the screen read back and compared with the f64 field, pixel by pixel) found it. Hence:
     the result checked is the one produced, in its own arithmetic.
+  - That check sampled 3 % of each picture's pixels. A grid's error relative to a field,
+    small everywhere, showed only beside the field's nulls on a logarithmic colour scale:
+    86 pixels of 560 000, of which the sample met one. Hence: a result is checked wherever
+    it shows; a sample finds what is spread, not what is confined to a few pixels, and a
+    full check is made cheap without changing its verdict (here: a pixel within a step of
+    its centre's expected colour passes, so the footprint around it is evaluated only for
+    the others), not thinned.
 - **Alternatives:** a growing list of specific rules, one per failure (each catches its
   instance and little else, and the list hides the principle); leaving displays out of
   validation ("visual only": how the map bug lived).

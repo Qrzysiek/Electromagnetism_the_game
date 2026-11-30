@@ -1,4 +1,4 @@
-# Handoff (2026-11-30): where the work stands and what comes next
+# Handoff (2026-12-01): where the work stands and what comes next
 
 Read this instead of the previous sessions' transcripts. Project rules: `CLAUDE.md`; the
 self-field plan and its log: `docs/DARWIN.md` §4–5; the metals' plan: `docs/DRUDE.md`
@@ -8,7 +8,56 @@ Levels are named here, not numbered: the numbers move when a level is added (the
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
 quoted (#34, #61) are a past session's list, kept as labels only.
 
-## Start here (2026-11-30, night: the part left out by the model, drawn as computed)
+## Start here (2026-12-01: the field views checked at every pixel; the panels, ferrites and spheres exact)
+
+**State.** Committed on `worktree-tubes-next` after `6851822`, not pushed (the owner pushes
+or gives leave): three commits past `origin/main` (`1b3b78a` DEC-58, `6851822` the part
+left out by the model, and this one). Game crate, scripts and documents only;
+`affected.py` selects no heavy test (no engine or level change).
+
+**Done (DEC-58's open items 2 and 4, and the audit made to check every pixel; DEC-58's
+history, 2026-11-30, night).**
+- The total view's grid now holds only the uniform stray fields and a changing coil's
+  induced field (−A per unit rate). The shader sums the rest exactly, as the potential
+  map does (DEC-55): the electrodes' panels at their densities at the time shown
+  (`panel_items`, `panels_field`, the gradient of the panel integrals), the ferrites'
+  panels (`ferrites_bz`) and the conducting spheres' induced charges (`induced_items`,
+  `induced_field`). On the grid: a plate's corners 2.1 steps, a ferrite's faces 80
+  (Ferrite shield: the odd magnetic charge meets its mirror's in the plane, a log
+  singularity), a sphere's field 1.1 beside a null of |E| (Image charge). Test
+  `static_parts_sum_to_the_field` now includes all three.
+- Jackson's resonance: an antenna's own period-averaged flow cancelled in f32 to its
+  radiated remainder near the antenna; now that remainder in closed form, the cross terms
+  through running sums.
+- The audit checks every uncovered pixel (`EM_AUDIT_PIXELS` samples fewer): the 3 % sample
+  had stepped over Ferrite shield's two pixel rows in every earlier sweep (the guide
+  amended, CLAUDE.md's agreement rule and playbook P-19: check wherever it shows, a full
+  check made cheap rather than thinned). The 4 × 4 footprint is evaluated only where the
+  centre's colour fails (same verdict); for |E| and the flow, a pixel still beyond the range
+  gets Newton's method on the CPU's vector to find a null inside it (`null_steps`: the 4 × 4
+  points pass the nulls by, where the log colour dips to the undrawn one; 24 pixels in 16
+  flow views pass only through it, each at the CPU's own colour at its null).
+- The sweep (18.6 min): **0 of 645 views over the range at any of 342 million pixels**; the
+  colours' 99th percentile at most 0.61 steps.
+- GPU a frame (flow, total view, 1400 × 860): Real einzel lens 2.85 ms against 0.41 (1296
+  panels), Ferrite shield 0.95 against 0.39, the sphere levels 0.71–1.11 against 0.40;
+  every level above 600 frames a second.
+
+**Checks before committing:** fmt, clippy, the game's fast tier (30 passed), mypy and
+pytest; the full sweep with the final binary (only the audit's module comment changed after
+it).
+
+**Next:** DEC-58's open item 3, the class's next place: the potential and tube maps
+(`potential.wgsl`) are checked only by f32 emulations on 50 × 50 points
+(`particle_maps_agree_with_the_physics`, `tube_maps_agree_with_the_run`); read them back at
+every pixel as the radiation views are. Their contours are drawn with `fwidth`, so compare a
+contour's displacement in pixels (as `shows` does) rather than a colour; a first step is the
+GPU's raw values, which the meter already writes per pixel into f32 storage textures
+(`average.rs`), read back with Bevy's `Readback`. Then the rest of the audit list (the
+session of 2026-11-29 below: the tube magnetic and energy-flow maps, the numbers shown,
+single-reference physics tests).
+
+## The session of 2026-11-30, night: the part left out by the model, drawn as computed
 
 **State.** Committed on `worktree-tubes-next` after `1b3b78a` (DEC-58), neither pushed (the
 owner pushes or gives leave). Game crate and documents only; `affected.py` selects no heavy
