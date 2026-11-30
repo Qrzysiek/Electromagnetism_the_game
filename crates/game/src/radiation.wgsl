@@ -34,13 +34,17 @@ struct Params {
 };
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> params: Params;
-// World-line samples, two per sample: (τ, x, y, vx), (vy, ax, ay, 0).
+// World-line samples, two per sample: (τ, x', y', v'x), (v'y, ax, ay, 0), the position and
+// velocity as their drift from the charge's uniform motion now (radiation.rs: x' = x − x_now
+// − v_now (t_i − t), v' = v − v_now; `Line`).
 @group(#{MATERIAL_BIND_GROUP}) @binding(1) var<storage, read> samples: array<vec4<f32>>;
-// Items: charges, seven vec4 each: (offset, count, q, has_end), (τ_end, x_end, y_end,
-// 1 if its charge stays where it was absorbed, 0 if drained), (magnetic moment, fade rate
-// in a screening cup (0: none), 0, 0), and the quasi-static interaction's continued past
-// (its motion in the fields it feels now, field_motion.rs): (U₀, ω²), (Λ U₀, 1 if valid),
-// (Λ² U₀, 0), and the jerk of their change along its path (Δȧ, T, 0);
+// Items: charges, nine vec4 each (`CHARGE_ITEMS`): (offset, count, q, has_end), (τ_end,
+// x_end, y_end, 1 if its charge stays where it was absorbed, 0 if drained), (magnetic moment,
+// fade rate in a screening cup (0: none), origin x, y), and the quasi-static interaction's
+// continued past (its motion in the fields it feels now, field_motion.rs): (U₀, ω²), (Λ U₀,
+// 1 if valid), (Λ² U₀, 0), and the jerk of their change along its path (Δȧ, T, 0); then its
+// position now relative to the origin and its velocity now, (x_now − origin, v_now); then
+// the continued past's drift from that uniform motion, (n₁, n₂) (`fm_drift`);
 // then antennas, two vec4 each: (x, y, p0x, p0y), (ω, phase now, radius, frequency group
 // (255: static)); then waves, two vec4 each: (k̂x, k̂y, êx, êy), (E0, ω, phase now at x = 0,
 // frequency group); then the bodies, three vec4 each (radiation.rs `body_items`); then the
@@ -53,30 +57,64 @@ struct Params {
 // (summed exactly, `coils_bz`, `points_field`).
 @group(#{MATERIAL_BIND_GROUP}) @binding(3) var<storage, read> statics: array<vec4<f32>>;
 
+// The vec4 items each moving charge takes.
+const CHARGE_ITEMS: u32 = 9u;
+
 struct State {
     x: vec2<f32>,
     v: vec2<f32>,
     a: vec2<f32>,
 };
 
-fn sample_t(o: u32, i: u32) -> f32 {
-    return samples[2u * (o + i)].x;
+// A charge's world line: its samples (offset, count) and its uniform motion now (position
+// relative to its origin, velocity). Positions are relative to the origin, the pixel's too
+// (`charges`): near the charge f32 keeps the distance's relative precision (in the arena's
+// coordinates, ~1e-6 cells, the continued past's Newton test failed on that noise within
+// about a cell of a charge and the pixel fell back to the tapered acceleration: the
+// left-out view's speckle, the display audit of 2026-11-30). The samples hold the drift
+// from the uniform motion, which the difference of two world lines near the present needs
+// (`left_out`); the Hermite interpolation reproduces the uniform part exactly, so the
+// world line is the same either way.
+struct Line {
+    o: u32,
+    n: u32,
+    x_now: vec2<f32>,
+    v_now: vec2<f32>,
+};
+
+fn line_of(k: u32) -> Line {
+    let head = items[CHARGE_ITEMS * k];
+    let now = items[CHARGE_ITEMS * k + 7u];
+    return Line(u32(head.x), u32(head.y), now.xy, now.zw);
 }
 
-fn sample_state(o: u32, i: u32) -> State {
-    let p = samples[2u * (o + i)];
-    let q = samples[2u * (o + i) + 1u];
+fn sample_t(l: Line, i: u32) -> f32 {
+    return samples[2u * (l.o + i)].x;
+}
+
+// The drift (x', v', a) at sample i.
+fn sample_drift(l: Line, i: u32) -> State {
+    let p = samples[2u * (l.o + i)];
+    let q = samples[2u * (l.o + i) + 1u];
     return State(p.yz, vec2<f32>(p.w, q.x), q.yz);
 }
 
-// State of the world line at τ: cubic Hermite position, linear velocity and acceleration
-// between samples; uniform motion before the first and after the last (as the CPU's
-// SampledWorldline). `i` is the interval index (τ_i ≤ τ ≤ τ_{i+1}).
-fn state_in(o: u32, i: u32, tau: f32) -> State {
-    let s0 = sample_state(o, i);
-    let s1 = sample_state(o, i + 1u);
-    let t0 = sample_t(o, i);
-    let h = sample_t(o, i + 1u) - t0;
+// The state at τ from its drift there.
+fn lift(l: Line, tau: f32, d: State) -> State {
+    return State(l.x_now + l.v_now * tau + d.x, l.v_now + d.v, d.a);
+}
+
+fn sample_state(l: Line, i: u32) -> State {
+    return lift(l, sample_t(l, i), sample_drift(l, i));
+}
+
+// The drift at τ in interval i (τ_i ≤ τ ≤ τ_{i+1}): cubic Hermite position, linear velocity
+// and acceleration between samples (as the CPU's SampledWorldline).
+fn drift_in(l: Line, i: u32, tau: f32) -> State {
+    let s0 = sample_drift(l, i);
+    let s1 = sample_drift(l, i + 1u);
+    let t0 = sample_t(l, i);
+    let h = sample_t(l, i + 1u) - t0;
     let s = clamp((tau - t0) / h, 0.0, 1.0);
     let h00 = (1.0 + 2.0 * s) * (1.0 - s) * (1.0 - s);
     let h10 = s * (1.0 - s) * (1.0 - s);
@@ -86,44 +124,109 @@ fn state_in(o: u32, i: u32, tau: f32) -> State {
     return State(x, mix(s0.v, s1.v, s), mix(s0.a, s1.a, s));
 }
 
-fn uniform_from(s: State, t0: f32, tau: f32) -> State {
-    return State(s.x + s.v * (tau - t0), s.v, vec2<f32>(0.0));
+fn state_in(l: Line, i: u32, tau: f32) -> State {
+    return lift(l, tau, drift_in(l, i, tau));
 }
 
-// Retarded time of charge `k` for the point `p` (now, τ = 0): the root of
+// Uniform motion from sample i's drift (before the first sample and after the last).
+fn drift_uniform(l: Line, i: u32, tau: f32) -> State {
+    let d = sample_drift(l, i);
+    return State(d.x + d.v * (tau - sample_t(l, i)), d.v, vec2<f32>(0.0));
+}
+
+fn uniform_from(l: Line, i: u32, tau: f32) -> State {
+    return lift(l, tau, drift_uniform(l, i, tau));
+}
+
+// The drift at τ anywhere on the world line.
+fn drift_at(l: Line, tau: f32) -> State {
+    return drift_and_rate(l, tau).d;
+}
+
+// The drift at τ and its rates there, d/dτ of its position, velocity and acceleration (the
+// Hermite position's derivative, the slopes of the velocity and acceleration between their
+// samples; in the uniform motion before the first sample and after the last, v' and 0).
+struct DriftRate {
+    d: State,
+    rate: State,
+};
+
+fn drift_and_rate(l: Line, tau: f32) -> DriftRate {
+    let t_first = sample_t(l, 0u);
+    if (l.n == 1u || tau <= t_first) {
+        let d = drift_uniform(l, 0u, tau);
+        return DriftRate(d, State(d.v, vec2<f32>(0.0), vec2<f32>(0.0)));
+    }
+    let t_last = sample_t(l, l.n - 1u);
+    if (tau >= t_last) {
+        let d = drift_uniform(l, l.n - 1u, tau);
+        return DriftRate(d, State(d.v, vec2<f32>(0.0), vec2<f32>(0.0)));
+    }
+    var lo = 0u;
+    var hi = l.n - 1u;
+    loop {
+        if (hi - lo <= 1u) {
+            break;
+        }
+        let mid = (lo + hi) / 2u;
+        if (sample_t(l, mid) <= tau) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let s0 = sample_drift(l, lo);
+    let s1 = sample_drift(l, lo + 1u);
+    let t0 = sample_t(l, lo);
+    let h = sample_t(l, lo + 1u) - t0;
+    let s = clamp((tau - t0) / h, 0.0, 1.0);
+    // The Hermite basis's derivatives in s.
+    let g00 = 6.0 * s * (s - 1.0);
+    let g10 = (3.0 * s - 1.0) * (s - 1.0);
+    let g11 = s * (3.0 * s - 2.0);
+    let rate = State(
+        ((s0.x - s1.x) * g00 + s0.v * (g10 * h) + s1.v * (g11 * h)) / h,
+        (s1.v - s0.v) / h,
+        (s1.a - s0.a) / h,
+    );
+    return DriftRate(drift_in(l, lo, tau), rate);
+}
+
+// Retarded time of the charge for the point `p` (now, τ = 0): the root of
 // g(τ) = −c τ − |p − x(τ)|, which decreases strictly. Returns the state there.
-fn retarded(o: u32, n: u32, p: vec2<f32>, c: f32) -> State {
-    let first = sample_state(o, 0u);
-    let t_first = sample_t(o, 0u);
+fn retarded(l: Line, p: vec2<f32>, c: f32) -> State {
+    let n = l.n;
+    let first = sample_state(l, 0u);
+    let t_first = sample_t(l, 0u);
     let g_first = -c * t_first - length(p - first.x);
     if (n == 1u || g_first < 0.0) {
         // Before the first sample: uniform motion, Newton from there.
         var tau = min(t_first, 0.0);
         for (var k = 0; k < 12; k = k + 1) {
-            let s = uniform_from(first, t_first, tau);
+            let s = uniform_from(l, 0u, tau);
             let d = p - s.x;
             let dist = max(length(d), 1e-6);
             let g = -c * tau - dist;
             let slope = -c + dot(d, s.v) / dist;
             tau = tau - g / slope;
         }
-        return uniform_from(first, t_first, tau);
+        return uniform_from(l, 0u, tau);
     }
-    let last = sample_state(o, n - 1u);
-    let t_last = sample_t(o, n - 1u);
+    let last = sample_state(l, n - 1u);
+    let t_last = sample_t(l, n - 1u);
     let g_last = -c * t_last - length(p - last.x);
     if (g_last >= 0.0) {
         // After the last sample: uniform motion.
         var tau = t_last;
         for (var k = 0; k < 12; k = k + 1) {
-            let s = uniform_from(last, t_last, tau);
+            let s = uniform_from(l, n - 1u, tau);
             let d = p - s.x;
             let dist = max(length(d), 1e-6);
             let g = -c * tau - dist;
             let slope = -c + dot(d, s.v) / dist;
             tau = tau - g / slope;
         }
-        return uniform_from(last, t_last, tau);
+        return uniform_from(l, n - 1u, tau);
     }
     // Binary search over the samples: g(τ_lo) ≥ 0 > g(τ_hi).
     var lo = 0u;
@@ -133,19 +236,19 @@ fn retarded(o: u32, n: u32, p: vec2<f32>, c: f32) -> State {
             break;
         }
         let mid = (lo + hi) / 2u;
-        let s = sample_state(o, mid);
-        if (-c * sample_t(o, mid) - length(p - s.x) >= 0.0) {
+        let s = sample_state(l, mid);
+        if (-c * sample_t(l, mid) - length(p - s.x) >= 0.0) {
             lo = mid;
         } else {
             hi = mid;
         }
     }
     // Inside the interval: bisection, then Newton.
-    var a = sample_t(o, lo);
-    var b = sample_t(o, hi);
+    var a = sample_t(l, lo);
+    var b = sample_t(l, hi);
     for (var k = 0; k < 14; k = k + 1) {
         let m = 0.5 * (a + b);
-        let s = state_in(o, lo, m);
+        let s = state_in(l, lo, m);
         if (-c * m - length(p - s.x) >= 0.0) {
             a = m;
         } else {
@@ -154,40 +257,19 @@ fn retarded(o: u32, n: u32, p: vec2<f32>, c: f32) -> State {
     }
     var tau = 0.5 * (a + b);
     for (var k = 0; k < 2; k = k + 1) {
-        let s = state_in(o, lo, tau);
+        let s = state_in(l, lo, tau);
         let d = p - s.x;
         let dist = max(length(d), 1e-6);
         let g = -c * tau - dist;
         let slope = -c + dot(d, s.v) / dist;
-        tau = clamp(tau - g / slope, sample_t(o, lo), sample_t(o, hi));
+        tau = clamp(tau - g / slope, sample_t(l, lo), sample_t(l, hi));
     }
-    return state_in(o, lo, tau);
+    return state_in(l, lo, tau);
 }
 
 // State now (τ = 0).
-fn present(o: u32, n: u32) -> State {
-    let t_first = sample_t(o, 0u);
-    if (n == 1u || 0.0 <= t_first) {
-        return uniform_from(sample_state(o, 0u), t_first, 0.0);
-    }
-    let t_last = sample_t(o, n - 1u);
-    if (0.0 >= t_last) {
-        return uniform_from(sample_state(o, n - 1u), t_last, 0.0);
-    }
-    var lo = 0u;
-    var hi = n - 1u;
-    loop {
-        if (hi - lo <= 1u) {
-            break;
-        }
-        let mid = (lo + hi) / 2u;
-        if (sample_t(o, mid) <= 0.0) {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    return state_in(o, lo, 0.0);
+fn present(l: Line) -> State {
+    return lift(l, 0.0, drift_at(l, 0.0));
 }
 
 struct Field {
@@ -228,23 +310,69 @@ fn lienard(q: f32, c: f32, p: vec2<f32>, s: State, radiation_only: bool) -> Fiel
     return Field(e, bz);
 }
 
+// The change of `lienard`'s full field (velocity and radiation parts) at `p` when the
+// retarded state `s` moves by (dx, dv, da): its derivative along that direction, by the
+// chain rule through each of its factors (d = p − x, so d moves by −dx; |n| = 1).
+fn lienard_change(q: f32, c: f32, p: vec2<f32>, s: State, dx: vec2<f32>, dv: vec2<f32>, da: vec2<f32>) -> Field {
+    let d = p - s.x;
+    let dist = max(length(d), 1e-6);
+    let n = d / dist;
+    let beta = s.v / c;
+    let beta_dot = s.a / c;
+    let kappa = 1.0 - dot(n, beta);
+    let k3 = kappa * kappa * kappa;
+    let nb = n - beta;
+    let w = cross_z(nb, beta_dot);
+    let k_rad = q / (c * k3 * dist);
+    let b2 = 1.0 - dot(beta, beta);
+    let k_vel = q * b2 / (k3 * dist * dist);
+    // The tangents.
+    let t_d = -dx;
+    let t_dist = dot(n, t_d);
+    let t_n = (t_d - n * t_dist) / dist;
+    let t_beta = dv / c;
+    let t_beta_dot = da / c;
+    let t_kappa = -(dot(t_n, beta) + dot(n, t_beta));
+    // d(k3)/k3 and d(dist)/dist.
+    let r_k3 = 3.0 * t_kappa / kappa;
+    let r_dist = t_dist / dist;
+    let t_nb = t_n - t_beta;
+    let t_w = cross_z(t_nb, beta_dot) + cross_z(nb, t_beta_dot);
+    let t_k_rad = -k_rad * (r_k3 + r_dist);
+    let t_k_vel = -k_vel * (r_k3 + 2.0 * r_dist) - q * 2.0 * dot(beta, t_beta) / (k3 * dist * dist);
+    let e_rad_dir = vec2<f32>(n.y * w, -n.x * w);
+    let t_e_rad_dir = vec2<f32>(t_n.y * w + n.y * t_w, -t_n.x * w - n.x * t_w);
+    let t_e = t_e_rad_dir * k_rad + e_rad_dir * t_k_rad + t_nb * k_vel + nb * t_k_vel;
+    let nxb = cross_z(n, beta);
+    let t_nxb = cross_z(t_n, beta) + cross_z(n, t_beta);
+    let t_bz = -(t_w * k_rad + w * t_k_rad) / c - (t_nxb * k_vel + nxb * t_k_vel) / c;
+    return Field(t_e, t_bz);
+}
+
 // The past of a charge now in state `s` continued back by τ (beam::tapered): constant
 // acceleration while |a τ| ≤ 0.7 Δv, then fading as sech², so that the velocity changes
 // by at most Δv = min(0.1 c, 0.9 (c − |v|)) (beam::taper_reach: never reaching c).
 fn tapered(s: State, tau: f32, c: f32) -> State {
+    let d = tapered_drift(s, tau, c);
+    return State(s.x + s.v * tau + d.x, s.v + d.v, d.a);
+}
+
+// The tapered past's drift from the uniform motion of `s`: its position less s.x + s.v τ,
+// its velocity less s.v, its acceleration.
+fn tapered_drift(s: State, tau: f32, c: f32) -> State {
     let reach = max(min(0.1 * c, 0.9 * max(c - length(s.v), 0.0)), 1e-20);
     let t_scale = reach / max(length(s.a), 1e-20);
     let u = tau / t_scale;
     if (abs(u) <= 0.7) {
-        return State(s.x + s.v * tau + s.a * (0.5 * tau * tau), s.v + s.a * tau, s.a);
+        return State(s.a * (0.5 * tau * tau), s.a * tau, s.a);
     }
     let w = 0.3;
     let z = (abs(u) - 0.7) / w;
     let ln_cosh = z + log(1.0 + exp(-2.0 * z)) - 0.6931472;
     let th = tanh(z);
     return State(
-        s.x + s.v * tau + s.a * (t_scale * t_scale * (0.245 + 0.7 * w * z + w * w * ln_cosh)),
-        s.v + s.a * (t_scale * sign(u) * (0.7 + w * th)),
+        s.a * (t_scale * t_scale * (0.245 + 0.7 * w * z + w * w * ln_cosh)),
+        s.a * (t_scale * sign(u) * (0.7 + w * th)),
         s.a * (1.0 - th * th),
     );
 }
@@ -252,6 +380,20 @@ fn tapered(s: State, tau: f32, c: f32) -> State {
 // The quasi-static beam interaction's field of a charge now in state `s`: its past
 // continued back with `tapered` (beam::accelerated_fields).
 fn accelerated(q: f32, c: f32, p: vec2<f32>, s: State) -> Field {
+    return lienard(q, c, p, accelerated_point(c, p, s).st, false);
+}
+
+// A retarded point on a continued past: its state, its time (from now) and its drift from
+// the uniform motion now.
+struct PastPoint {
+    st: State,
+    tau: f32,
+    drift: State,
+};
+
+// The retarded point for p on the past of a charge now in state `s` continued back with
+// `tapered`; its drift from the uniform motion of `s`.
+fn accelerated_point(c: f32, p: vec2<f32>, s: State) -> PastPoint {
     // Newton on the strictly decreasing g(τ) = −c τ − |p − x(τ)| (g(0) ≤ 0), kept inside
     // the bracket of the signs seen (bisection where it would leave it).
     var tau = -length(p - s.x) / c;
@@ -278,7 +420,8 @@ fn accelerated(q: f32, c: f32, p: vec2<f32>, s: State) -> Field {
         }
         tau = next;
     }
-    return lienard(q, c, p, tapered(s, tau, c), false);
+    let d = tapered_drift(s, tau, c);
+    return PastPoint(State(s.x + s.v * tau + d.x, s.v + d.v, d.a), tau, d);
 }
 
 // (C₀, S₁, C₁, S₂) of the motion in uniform fields at proper time s (field_motion.rs): the
@@ -308,6 +451,11 @@ struct FmPoint {
     ct: f32,
     excursion: f32,
     slope_u: vec3<f32>,
+    // The drift from the uniform motion now: x − x_now − v_now τ = C₁ n₁ + S₂ n₂, v − v_now
+    // = c (S₁ n₁ + C₁ n₂)/U⁰, with the jerk correction's; and the acceleration. The uniform
+    // parts cancel in closed form (n₁, n₂ formed in f64, radiation.rs), so the drift keeps
+    // f32's relative precision of itself.
+    drift: State,
 };
 
 // The jerk correction of charge k's continued past at the coordinate time tau from now
@@ -321,7 +469,7 @@ struct Corr {
 };
 
 fn jerk_corr(k: u32, tau: f32) -> Corr {
-    let p3 = items[7u * k + 6u];
+    let p3 = items[CHARGE_ITEMS * k + 6u];
     let jerk = p3.xy;
     let big_t = max(p3.z, 1e-30);
     let u = tau / big_t;
@@ -345,9 +493,9 @@ fn jerk_corr(k: u32, tau: f32) -> Corr {
 // The continued past of charge k (now in state `now`) at proper time s, with its jerk
 // correction; slope_u: (U⁰, dX/ds).
 fn fm_at(k: u32, now: State, s: f32, c: f32) -> FmPoint {
-    let p0 = items[7u * k + 3u];
-    let p1 = items[7u * k + 4u];
-    let p2 = items[7u * k + 5u];
+    let p0 = items[CHARGE_ITEMS * k + 3u];
+    let p1 = items[CHARGE_ITEMS * k + 4u];
+    let p2 = items[CHARGE_ITEMS * k + 5u];
     let f = fm_functions(p0.w, s);
     let u = p0.xyz + f.y * p1.xyz + f.z * p2.xyz;
     let du = f.x * p1.xyz + f.y * p2.xyz;
@@ -356,25 +504,36 @@ fn fm_at(k: u32, now: State, s: f32, c: f32) -> FmPoint {
     let a = (du.yz * u.x - u.yz * du.x) * (c * c / (u.x * u.x * u.x));
     let corr = jerk_corr(k, dx.x / c);
     let slope = vec3<f32>(u.x, u.yz + corr.dv * (u.x / c));
+    let nn = items[CHARGE_ITEMS * k + 8u];
+    let drift = State(
+        f.z * nn.xy + f.w * nn.zw + corr.dx,
+        (f.y * nn.xy + f.z * nn.zw) * (c / u.x) + corr.dv,
+        a + corr.da,
+    );
     return FmPoint(
         State(now.x + dx.yz + corr.dx, v + corr.dv, a + corr.da),
         dx.x,
         length(u - p0.xyz) / c,
         slope,
+        drift,
     );
 }
 
-// The quasi-static interaction's field at p of charge k, now in state `now`: its past
-// continued along its motion in the fields it feels now with the jerk of their change,
-// blending into `accelerated` where that swings far (excursion 0.5 to 1, quintic
-// smoothstep; beam::Continuation::fields), or `accelerated` alone where no motion was
-// given or its retarded point is not found.
-fn continued(q: f32, c: f32, p: vec2<f32>, now: State, k: u32) -> Field {
-    if (items[7u * k + 4u].w < 0.5) {
-        return accelerated(q, c, p, now);
+// The retarded point for p on charge k's past continued along its motion in the fields
+// it feels now (`continued`), and the weight of that motion's field: 1 up to an excursion
+// of 0.5, a quintic smoothstep to 0 at 1 (beam::Continuation::fields), 0 where no motion
+// was given or its retarded point is not found.
+struct ContinuedPoint {
+    at: PastPoint,
+    w: f32,
+};
+
+fn continued_point(c: f32, p: vec2<f32>, now: State, k: u32) -> ContinuedPoint {
+    if (items[CHARGE_ITEMS * k + 4u].w < 0.5) {
+        return ContinuedPoint(PastPoint(now, 0.0, now), 0.0);
     }
     // Newton on G(s) = −c t(s) − |p − x(s)| from the uniform-motion guess.
-    let u0 = items[7u * k + 3u].xyz;
+    let u0 = items[CHARGE_ITEMS * k + 3u].xyz;
     let gamma0 = u0.x / c;
     let v0 = u0.yz / gamma0;
     let r = p - now.x;
@@ -389,7 +548,13 @@ fn continued(q: f32, c: f32, p: vec2<f32>, now: State, k: u32) -> Field {
         let g = -pt.ct - dist;
         let slope = -pt.slope_u.x + dot(d, pt.slope_u.yz) / dist;
         let next = s - g / slope;
-        if (abs(next - s) <= 1e-6 * (abs(s) + 1e-3)) {
+        // Converged once the step is small, or G is within f32's rounding of its terms (16
+        // ulps): the step test alone failed on that noise at scattered pixels (|s| ~ 0.5
+        // puts 1e-6 |s| at the noise; the display audit, 2026-11-30), and the pixel fell
+        // back to the tapered acceleration. Beyond a horizon (no root) G stays at its
+        // limit, which this meets only when the terms are ~1e6 times it: an excursion far
+        // past the swing (w = 0 either way).
+        if (abs(next - s) <= 1e-6 * (abs(s) + 1e-3) || abs(g) <= 16.0 * 1.2e-7 * (abs(pt.ct) + dist)) {
             converged = true;
         }
         s = next;
@@ -403,9 +568,19 @@ fn continued(q: f32, c: f32, p: vec2<f32>, now: State, k: u32) -> Field {
         let u = clamp((pt.excursion - 0.5) / 0.5, 0.0, 1.0);
         w = 1.0 - u * u * u * (10.0 - 15.0 * u + 6.0 * u * u);
     }
+    return ContinuedPoint(PastPoint(pt.st, pt.ct / c, pt.drift), w);
+}
+
+// The quasi-static interaction's field at p of charge k, now in state `now`: its past
+// continued along its motion in the fields it feels now with the jerk of their change,
+// blending into `accelerated` where that swings far, or `accelerated` alone where no
+// motion was given or its retarded point is not found (`continued_point`).
+fn continued(q: f32, c: f32, p: vec2<f32>, now: State, k: u32) -> Field {
+    let cp = continued_point(c, p, now, k);
+    let w = cp.w;
     var f = Field(vec2<f32>(0.0), 0.0);
     if (w > 0.0) {
-        let l = lienard(q, c, p, pt.st, false);
+        let l = lienard(q, c, p, cp.at.st, false);
         f = Field(l.e * w, l.bz * w);
     }
     if (w < 1.0) {
@@ -413,6 +588,63 @@ fn continued(q: f32, c: f32, p: vec2<f32>, now: State, k: u32) -> Field {
         f = Field(f.e + a.e * (1.0 - w), f.bz + a.bz * (1.0 - w));
     }
     return f;
+}
+
+// What the quasi-static interaction leaves out of charge q's field at p: its retarded
+// field (its world line `l`, retarded state `s`) minus the quasi-static one (`continued`,
+// from its state now). Near the charge the two agree to many digits and their f32
+// difference is rounding (the display audit, 2026-11-30: a few colour steps by
+// just-launched particles, where the part left out is ~1e-5 of the colour's saturation
+// and either field ~20 times it). Where the past is one world line (the motion in the
+// fields, or the tapered acceleration alone) and the two retarded states are close, the
+// difference is formed without cancelling the two fields: the world lines' difference at
+// the continued past's retarded time τ from their drifts (each small, the uniform motion
+// now taken out exactly), the retarded time moved to first order, δτ = n·δx/(cκ), which
+// moves the true state along its world line by its rates times δτ (the acceleration's
+// share is first order too: in the radiation zone, ωR/c ~ 1, it is as large as the
+// position's; left out, the far field of Jackson's ring of four was a step off), and the
+// field's change from the midpoint (`lienard_change`; linear in the acceleration, the
+// rest of third order in the difference, below 1e-6 of it within the bounds). Both
+// retarded times' f32 noise drops out, which the field's change from one state to the
+// other kept (~1e-7 of either field). Elsewhere the plain difference, which is not small.
+fn left_out(q: f32, c: f32, p: vec2<f32>, l: Line, s: State, now: State, k: u32) -> Field {
+    let cp = continued_point(c, p, now, k);
+    var at: PastPoint;
+    // The continued past's drift from the uniform motion now (x_now, v_now: `Line`).
+    var drift: State;
+    let d0 = drift_at(l, 0.0);
+    if (cp.w >= 1.0) {
+        at = cp.at;
+        drift = State(d0.x + at.drift.x, at.drift.v, at.drift.a);
+    } else if (cp.w <= 0.0) {
+        // From the state now (`present`: its drift d0 at τ = 0).
+        at = accelerated_point(c, p, now);
+        drift = State(d0.x + d0.v * at.tau + at.drift.x, d0.v + at.drift.v, at.drift.a);
+    } else {
+        let t = lienard(q, c, p, s, false);
+        let a = continued(q, c, p, now, k);
+        return Field(t.e - a.e, t.bz - a.bz);
+    }
+    let m = at.st;
+    let dr = drift_and_rate(l, at.tau);
+    let dt = dr.d;
+    let dx = dt.x - drift.x;
+    let dv = dt.v - drift.v;
+    let da = dt.a - drift.a;
+    let r = p - m.x;
+    let dist = max(length(r), 1e-6);
+    let kappa = 1.0 - dot(r, m.v) / (dist * c);
+    let dtau = dot(r, dx) / (dist * c * kappa);
+    let big_dx = dx + (l.v_now + dr.rate.x) * dtau;
+    let big_dv = dv + dr.rate.v * dtau;
+    let big_da = da + dr.rate.a * dtau;
+    if (length(big_dx) <= 3e-3 * dist && length(big_dv) <= 3e-3 * c * kappa) {
+        let mid = State(m.x + 0.5 * big_dx, m.v + 0.5 * big_dv, m.a + 0.5 * big_da);
+        return lienard_change(q, c, p, mid, big_dx, big_dv, big_da);
+    }
+    let t = lienard(q, c, p, s, false);
+    let b = lienard(q, c, p, m, false);
+    return Field(t.e - b.e, t.bz - b.bz);
 }
 
 // The quasi-static interaction's field of a charge fading in a screening cup, now in the
@@ -448,15 +680,16 @@ fn charges(p: vec2<f32>) -> Charges {
     let neglected_only = (params.counts.z & 2u) != 0u;
     var f = Field(vec2<f32>(0.0), 0.0);
     for (var k = 0u; k < params.grid.w; k = k + 1u) {
-        let head = items[7u * k];
-        let end = items[7u * k + 1u];
-        let moment = items[7u * k + 2u].x;
-        let fade = items[7u * k + 2u].y;
-        let o = u32(head.x);
-        let n = u32(head.y);
+        let head = items[CHARGE_ITEMS * k];
+        let end = items[CHARGE_ITEMS * k + 1u];
+        let moment = items[CHARGE_ITEMS * k + 2u].x;
+        let fade = items[CHARGE_ITEMS * k + 2u].y;
+        // p relative to the world line's origin (`Line`).
+        let pr = p - items[CHARGE_ITEMS * k + 2u].zw;
+        let line = line_of(k);
         let q = head.z;
         let has_end = head.w > 0.5;
-        if (n == 0u) {
+        if (line.n == 0u) {
             continue;
         }
         let stays = end.w > 0.5;
@@ -465,25 +698,26 @@ fn charges(p: vec2<f32>) -> Charges {
         // A magnetic moment's dipole field, B_z = -m/r^3 in the plane (radiation.rs
         // `charges`): from the position now for c = inf, the retarded one otherwise.
         if (moment != 0.0 && !radiation_only) {
-            var at = vec2<f32>(0.0);
+            // From the charge to p.
+            var d = vec2<f32>(0.0);
             var there = true;
             if (c == 0.0) {
                 if (has_end && end.x <= 0.0) {
                     there = stays;
-                    at = end.yz;
+                    d = p - end.yz;
                 } else {
-                    at = present(o, n).x;
+                    d = pr - present(line).x;
                 }
             } else {
                 if (has_end && c * (-end.x) >= length(p - end.yz)) {
                     there = stays;
-                    at = end.yz;
+                    d = p - end.yz;
                 } else {
-                    at = retarded(o, n, p, c).x;
+                    d = pr - retarded(line, pr, c).x;
                 }
             }
             if (there) {
-                let r = length(p - at);
+                let r = length(d);
                 if (r <= 0.15) {
                     return Charges(f, false);
                 }
@@ -508,14 +742,14 @@ fn charges(p: vec2<f32>) -> Charges {
                     f.e = f.e + d * (q / (r * r * r));
                 } else if (fades) {
                     // Screened inside the cup: not masked like a free charge.
-                    let d = p - present(o, n).x;
+                    let d = pr - present(line).x;
                     let r = max(length(d), 1e-6);
                     f.e = f.e + d * (q * exp(fade * end.x) / (r * r * r));
                 }
                 continue;
             }
-            let s = present(o, n);
-            let d = p - s.x;
+            let s = present(line);
+            let d = pr - s.x;
             let r = length(d);
             if (r <= 0.15) {
                 return Charges(f, false);
@@ -537,22 +771,34 @@ fn charges(p: vec2<f32>) -> Charges {
                 f.e = f.e + d * (q / (r * r * r));
             }
         } else {
-            let s = retarded(o, n, p, c);
+            let s = retarded(line, pr, c);
             var qk = q;
             // Seen inside the cup (screened): not masked like a free charge.
             var in_cup = false;
             if (fades) {
                 // The retarded time, relative to now: |p − x(τ)| = −c τ.
-                let tau_r = -length(p - s.x) / c;
+                let tau_r = -length(pr - s.x) / c;
                 if (tau_r > end.x) {
                     qk = q * exp(-fade * (tau_r - end.x));
                     in_cup = true;
                 }
             }
-            if (length(p - s.x) <= 0.15 && !in_cup) {
+            if (length(pr - s.x) <= 0.15 && !in_cup) {
                 return Charges(f, false);
             }
-            let l = lienard(qk, c, p, s, radiation_only);
+            if (neglected_only && !(has_end && end.x <= 0.0)) {
+                // Flying: the retarded field minus the quasi-static interaction's, which
+                // continues its past from its state now (`left_out`).
+                let now = present(line);
+                if (length(pr - now.x) <= 0.15) {
+                    return Charges(f, false);
+                }
+                let diff = left_out(q, c, pr, line, s, now, k);
+                f.e = f.e + diff.e;
+                f.bz = f.bz + diff.bz;
+                continue;
+            }
+            let l = lienard(qk, c, pr, s, radiation_only);
             f.e = f.e + l.e;
             f.bz = f.bz + l.bz;
         }
@@ -564,18 +810,10 @@ fn charges(p: vec2<f32>) -> Charges {
                 let r = max(length(d), 1e-6);
                 f.e = f.e - d * (q / (r * r * r));
             } else if (fades) {
-                let a = fading_quasi_static(q, fade, end.x, c, p, present(o, n));
+                let a = fading_quasi_static(q, fade, end.x, c, pr, present(line));
                 f.e = f.e - a.e;
                 f.bz = f.bz - a.bz;
             }
-        } else if (neglected_only) {
-            let s = present(o, n);
-            if (length(p - s.x) <= 0.15) {
-                return Charges(f, false);
-            }
-            let a = continued(q, c, p, s, k);
-            f.e = f.e - a.e;
-            f.bz = f.bz - a.bz;
         }
     }
     return Charges(f, true);
@@ -591,7 +829,7 @@ fn antennas(p: vec2<f32>) -> Charges {
 // (π/2: a quarter period later, for the average over a period).
 fn antennas_at(p: vec2<f32>, dph: f32, group: i32) -> Charges {
     let c = params.scales.x;
-    let base = 7u * params.grid.w;
+    let base = CHARGE_ITEMS * params.grid.w;
     var f = Field(vec2<f32>(0.0), 0.0);
     for (var k = 0u; k < params.counts.x; k = k + 1u) {
         let a0 = items[base + 2u * k];
@@ -636,7 +874,7 @@ fn waves(p: vec2<f32>) -> Field {
 // The waves of frequency group `group` (all for −1), their phases advanced by `dph`.
 fn waves_at(p: vec2<f32>, dph: f32, group: i32) -> Field {
     let c = params.scales.x;
-    let base = 7u * params.grid.w + 2u * params.counts.x;
+    let base = CHARGE_ITEMS * params.grid.w + 2u * params.counts.x;
     var f = Field(vec2<f32>(0.0), 0.0);
     for (var k = 0u; k < params.counts.y; k = k + 1u) {
         let w0 = items[base + 2u * k];
@@ -660,7 +898,7 @@ fn waves_at(p: vec2<f32>, dph: f32, group: i32) -> Field {
 // The signed distance of body k (radiation.rs `body_items`, physics' `Shape`) at p, in the
 // plane.
 fn body_distance(k: u32, p: vec2<f32>) -> f32 {
-    let base = 7u * params.grid.w + 2u * params.counts.x + 2u * params.counts.y + 3u * k;
+    let base = CHARGE_ITEMS * params.grid.w + 2u * params.counts.x + 2u * params.counts.y + 3u * k;
     let h = items[base];
     let a = items[base + 1u];
     let b = items[base + 2u];
@@ -723,7 +961,7 @@ fn elliptic_ke(m: f32, m1: f32) -> vec2<f32> {
 // B_z of the total view's coils at p, exact (as potential.wgsl `magnetic_field`): circular
 // loops in the plane, B_z = 2κ/(α²β) [(a² − ρ²) E + α² K]; straight segments.
 fn coils_bz(p: vec2<f32>) -> f32 {
-    let base = 7u * params.grid.w + 2u * params.counts.x + 2u * params.counts.y
+    let base = CHARGE_ITEMS * params.grid.w + 2u * params.counts.x + 2u * params.counts.y
         + 3u * params.bodies.x;
     var b = 0.0;
     for (var i = 0u; i < params.bodies.y; i = i + 1u) {
@@ -753,7 +991,7 @@ fn coils_bz(p: vec2<f32>) -> f32 {
 // E of the total view's charges (Coulomb's; a cloud's uniform sphere inside it) and B_z of
 // its magnets (−m_z/r³ in the plane) at p, exact.
 fn points_field(p: vec2<f32>) -> Field {
-    let base = 7u * params.grid.w + 2u * params.counts.x + 2u * params.counts.y
+    let base = CHARGE_ITEMS * params.grid.w + 2u * params.counts.x + 2u * params.counts.y
         + 3u * params.bodies.x + params.bodies.y + 2u * params.bodies.z;
     var f = Field(vec2<f32>(0.0), 0.0);
     for (var i = 0u; i < params.points.x; i = i + 1u) {
@@ -922,7 +1160,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             // each frequency's average; the charges exchange with the static part only.
             var still = st;
             for (var k = 0u; k < params.counts.x; k = k + 1u) {
-                if (items[7u * params.grid.w + 2u * k + 1u].w > 254.5) {
+                if (items[CHARGE_ITEMS * params.grid.w + 2u * k + 1u].w > 254.5) {
                     let sa = antennas_at(p, 0.0, 255).f;
                     still.e = still.e + sa.e;
                     still.bz = still.bz + sa.bz;

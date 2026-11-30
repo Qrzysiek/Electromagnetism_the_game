@@ -8,12 +8,46 @@ Levels are named here, not numbered: the numbers move when a level is added (the
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
 quoted (#34, #61) are a past session's list, kept as labels only.
 
-## Start here (2026-11-30, evening: the field views checked as drawn, DEC-58)
+## Start here (2026-11-30, night: the part left out by the model, drawn as computed)
 
-**State.** Committed on `worktree-tubes-next`, not pushed (the owner pushes or gives leave):
-the display audit and the radiation view's fixes (DEC-58). Game crate, scripts and documents
-only; checked: fmt, clippy, the game's fast tier (29 passed), mypy and pytest; `affected.py`
-selects no heavy test (no engine or level change).
+**State.** Committed on `worktree-tubes-next` after `1b3b78a` (DEC-58), neither pushed (the
+owner pushes or gives leave). Game crate and documents only; `affected.py` selects no heavy
+test.
+
+**Done (DEC-58's open item 1, its history).** The left-out view's speckle next to a beam's
+particles was mostly not the f32 cancellation the item described: the continued past's
+Newton test failed on the rounding of positions in the arena's coordinates (~1e-6 cells)
+within about a cell of a charge, and the pixel switched to the tapered past (Jackson's rings,
+168 steps). Fixed by taking each charge's world line relative to its position now (`Line` in
+`radiation.wgsl`), and the test also accepting a residual within f32's noise (an isolated
+pixel on Relativistic beam's zero line, found at 200 000 pixels). The true cancellation
+(Soft landing current's just-launched particles, 3.5 steps) is now avoided: the samples are
+uploaded as their drift from the present uniform motion, the continued past's drift in
+closed form (`motion_drift`, its test), and `left_out` forms the world lines' difference at
+one retarded time and the field's directional derivative (`lienard_change`). The eight
+left-out views at 200 000 pixels: none over the range. The full sweep then caught one more:
+the shift along the true world line by δτ had left out the acceleration's change (`ȧ δτ`,
+first order in the radiation zone: Jackson's ring of four's far field a step off); with it,
+none. The sweep: 19 of 645 views, 85 of 10.25 million pixels over the range, all in the open
+items below; the colours' 99th percentile at most 0.61 steps. Cost: the left-out view of a
+beam +0.2 ms a frame (Calutron with space charge, 631–637 frames a second against
+728–729), the other views unchanged.
+
+**Checks before committing:** the 16 left-out views were rerun with the final binary (the
+last change reaches only them); fmt, clippy, the game's fast tier; new test
+`motion_drift_is_the_motion_less_its_uniform_part`.
+
+**Next:** the open items below (an electrode plate's edge on the grid; one pixel in each of
+Jackson's resonance's energy-flow views, not yet classified: the CPU's colour spans ~75 steps
+inside it, the GPU's up to 0.9 beyond; the potential and tube maps' readback), then the rest
+of the audit list.
+
+## The session of 2026-11-30, evening: the field views checked as drawn (DEC-58)
+
+**State.** Committed on `worktree-tubes-next` (`1b3b78a`), not pushed (the owner pushes or
+gives leave): the display audit and the radiation view's fixes (DEC-58). Game crate, scripts
+and documents only; checked: fmt, clippy, the game's fast tier (29 passed), mypy and pytest;
+`affected.py` selects no heavy test (no engine or level change).
 
 **Done (the audit's next item, the radiation view).** Instead of an f32 emulation of
 `radiation.wgsl` (780 lines), the capture mode reads the drawn view back from the window
@@ -32,12 +66,7 @@ over the range, all in the two open items below; elsewhere the colours' 99th per
 at most 0.61 steps (rounding alone ~0.5).
 
 **Open, next:**
-- a beam's part left out by the model speckles next to its particles (8 views, up to 170
-  steps: the f32 difference of two fields many times the saturation, whose true difference
-  tends to zero there). A cancellation-free form: near the present the true world line is the
-  last Hermite interval's polynomials, so the differences of their Taylor coefficients and the
-  continued past's can be formed in f64 on the CPU each frame and the field's difference
-  linearised in them; or the CPU's f64 in a disc around each particle. DEC-58 *Open*.
+- (resolved, above: a beam's part left out by the model speckled next to its particles.)
 - a few pixels next to electrode plates' ends and corners (19 views, up to 14 pixels and 2.1
   steps, Beam pipe's flow): their field's edge singularity on the grid; the panels' field in
   the shader needs the panel integrals' gradients (the potential map sums only their

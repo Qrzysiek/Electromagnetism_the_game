@@ -2501,7 +2501,8 @@ Entries are numbered in order and never renumbered.
   times the setup's CPU time for a wire still below the spacing); a footprint of the centre
   and four corners (it missed a zero or a null inside the pixel: false findings where B_z
   changes sign).
-- **Open:** (1) a beam's part left out by the model (the retarded field minus the
+- **Open:** (1) resolved (the history, 2026-11-30, later; most of it was not the
+  cancellation described here but the continued past's Newton test failing on rounding): a beam's part left out by the model (the retarded field minus the
   quasi-static interaction's): next to the particles both terms are many times the colour's
   saturation and their f32 difference speckles (8 views, up to 170 steps, within about half
   a cell); the true difference tends to zero there (the continued past osculates the world
@@ -2514,7 +2515,10 @@ Entries are numbered in order and never renumbered.
   pixels, at most 3.4 steps in Real einzel lens's); their panels' field in the shader (the
   potential map sums their potential, DEC-55; the field needs the panel integrals'
   gradients). (3) The potential and tube maps (`potential.wgsl`) are checked only
-  by their f32 emulations: their readback is the class's next place (HANDOFF.md).
+  by their f32 emulations: their readback is the class's next place (HANDOFF.md). (4)
+  One pixel in each of Jackson's resonance's three energy-flow views, in every sweep: the
+  GPU's colour up to 0.9 steps beyond the range where the CPU's spans ~75 steps inside the
+  pixel; not yet classified (added 2026-11-30, later).
 - **Cost:** the audit ~2.5 s a view; in the game nothing when not auditing (the view keeps
   what it drew only under `EM_AUDIT`); the shader's bodies, coils, charges and magnets a few
   terms a pixel, the bicubic grid 16 reads instead of 4; the particle-field view no longer
@@ -2523,9 +2527,11 @@ Entries are numbered in order and never renumbered.
   803 (Synchrotron light), the same within the runs' spread.
 - **Where:** `crates/game/src/audit.rs`, `capture.rs` (`EM_AUDIT`, the held time now after
   `animate`), `radiation.rs` (`shown_colour`, `body_items`, `outside`, `grid_parts`,
-  `coil_items`, `point_items`, test `static_parts_sum_to_the_field`), `radiation.wgsl`
-  (`lienard`, `body_distance`, `coils_bz`, `points_field`, `catmull_rom`, `safe_length`,
-  `flow_of`, the audit's passes, flags 64 and 128), `potential.wgsl`;
+  `coil_items`, `point_items`, `motion_drift`, tests `static_parts_sum_to_the_field`,
+  `motion_drift_is_the_motion_less_its_uniform_part`), `radiation.wgsl` (`lienard`,
+  `lienard_change`, `left_out`, `Line`, `continued_point`, `body_distance`, `coils_bz`,
+  `points_field`, `catmull_rom`, `safe_length`, `flow_of`, the audit's passes, flags 64 and
+  128), `potential.wgsl`;
   `scripts/display_audit.py` (test `scripts/tests/test_display_audit.py`), `scripts/runner.py`
   (one runner's file hashes kept by path, size and time), `scripts/cleanup.py` (its folder,
   `target/display_audit/`: ~0.5 GB of captures a sweep); docs/TOOLS.md, PHYSICS.md §10.
@@ -2537,3 +2543,45 @@ Entries are numbered in order and never renumbered.
     the term-by-term B, the exact charges and magnets and the bicubic grid, 27 of 645 views,
     297 of 10.25 million pixels, the open items above; where both draw, the colours' 99th
     percentile at most 0.61 steps (rounding alone gives ~0.5).
+  - 2026-11-30, later: open item (1) resolved, its diagnosis corrected. Most of the speckle
+    (up to 168 steps, Jackson's rings) was not the f32 difference of the two fields but a
+    switch of model: the continued past's Newton test (`|Δs| ≤ 1e-6 (|s| + 1e-3)`) failed on
+    the positions' rounding in the arena's coordinates (~1e-6 cells, x ~ 10) within about a
+    cell of a charge, and the pixel fell back to the tapered acceleration, another past. Each
+    charge's world line is now taken relative to its position now (an origin per charge, the
+    pixel too; `Line`), so near it positions carry f32's relative precision of the distance:
+    the rings 168 → 0 steps. At 200 000 pixels two more: an isolated pixel 25 steps off on
+    Relativistic beam's zero line, the same test at |s| ~ 0.5 (1e-6 |s| at the noise), now
+    also converged when G is within 16 ulps of its terms (beyond a horizon G stays at its
+    limit, met only at an excursion far past the swing, weight 0 either way); and Soft
+    landing current's just-launched particles (3.5 steps): either field ~20 times the
+    saturation, the part left out ~1e-5 of it, the two retarded times' f32 noise moving each
+    field by ~1e-7 of itself. There the difference is formed without cancelling the two
+    fields (`left_out`), where the past is one world line (its motion in the fields, or the
+    tapered acceleration) and the states are close: the world lines' difference at the
+    continued past's retarded time from their drifts from the uniform motion now (the
+    samples uploaded as `x − x_now − v_now (t_i − t)` and `v − v_now`; the motion's in
+    closed form, `C₁ n₁ + S₂ n₂`, its uniform part cancelled in f64, `motion_drift`, test),
+    the retarded time moved by `δτ = n·δx/(cκ)`, the true state moved along its world line
+    by its own rates times δτ, and the field's directional derivative at the midpoint
+    (`lienard_change`, third order in the difference: within the bound `|Δx| ≤ 3e-3 R`,
+    `|Δv| ≤ 3e-3 cκ`, below 1e-6 of it); the plain difference elsewhere, where it is not
+    small. Both retarded times' noise drops out (with the plain difference of the two states
+    at their own retarded times, Soft landing kept 1.9 steps). The full sweep then found
+    Jackson's ring of four's far field ~1 step off (42 pixels, its 99th percentile 1.00 from
+    0.57): the shift along the world line had left out the acceleration's change, `ȧ δτ`,
+    taken for second order, which in the radiation zone (ωR/c ~ 1) is as large as the
+    position's; with it, none. The sweep (645 views; the 16 left-out ones rerun after the
+    last change, which only they reach): 19 views over the range, 85 of 10.25 million
+    pixels, all in open item (2) but three views of Jackson's resonance with one pixel each
+    (at most 0.9 steps, before too); the colours' 99th percentile at most 0.61. The four
+    worst left-out views at 200 000 pixels each: none over, at most 1.5 steps off.
+    Alternatives: the CPU's f64 on a polar grid around each particle (~1 ms a particle a
+    frame: a beam's hundreds too slow); the open item's linearisation alone, without the
+    common time (1.9 steps). Cost, frames a second at 1400 × 860 (the committed shader
+    before): the left-out view of Calutron with space charge's beam 631–637 (728–729, +0.2
+    ms a frame), Jackson's ring of four's 813–814 (814–817); the total view's energy flow
+    715–719 (714–717). The class (a decision taken on a value within its own rounding
+    switches the shown result between models pixel by pixel) has no other instance in the
+    shaders: their other branches (series or closed form, multipoles or direct sums, this
+    bound) switch between forms both accurate at the switch.

@@ -405,6 +405,17 @@ fn worldline(
     (!samples.is_empty()).then(|| (SampledWorldline::new(&samples), samples))
 }
 
+/// The drift of a motion in uniform fields (`physics::field_motion`, its `(U₀, ΛU₀, Λ²U₀)`
+/// as `(ct, x, y)` components) from its uniform motion at `s = 0`, as the shader takes it
+/// (`radiation.wgsl` `fm_at`): `(n₁, n₂)` with `n_k = ((Λᵏ U₀)_xy U₀⁰ − U₀,xy (Λᵏ U₀)⁰)/U₀⁰`,
+/// so that `x(s) − x₀ − v₀ t(s) = C₁ n₁ + S₂ n₂` and `v(s) − v₀ = c (S₁ n₁ + C₁ n₂)/U⁰(s)`:
+/// the uniform parts cancelled in closed form, here in f64 (test
+/// `motion_drift_is_the_motion_less_its_uniform_part`).
+fn motion_drift(u0: [f64; 3], v1: [f64; 3], v2: [f64; 3]) -> [f64; 4] {
+    let n = |w: [f64; 3], k: usize| (w[k] * u0[0] - u0[k] * w[0]) / u0[0];
+    [n(v1, 1), n(v1, 2), n(v2, 1), n(v2, 2)]
+}
+
 /// A beam particle's world line with its motion before launch prepended: its launch
 /// acceleration continued back as the beam dynamics does (`physics::beam::tapered`:
 /// constant, then fading so that the velocity changes by at most 0.1c; PHYSICS.md §3.3)
@@ -853,11 +864,23 @@ pub fn update(
             xe.y as f32,
             if s.stays { 1.0 } else { 0.0 },
         ]);
+        // The world line's origin: its position now (where it last was, once its samples
+        // end), rounded to f32. The shader takes positions relative to it, so that near the
+        // charge they carry f32's relative precision of the distance, not of the arena's
+        // coordinates (~1e-6 cells: the continued past's Newton test failed on that noise
+        // within about a cell of a charge and fell back to the tapered acceleration pixel by
+        // pixel, the left-out view's speckle; DEC-58). The samples hold the drift from the
+        // uniform motion now (`radiation.wgsl` `Line`): the difference of the world line and
+        // its continued past near the present is formed from the two drifts.
+        let t_last = s.samples.last().map_or(t, |l| l.0);
+        let (here, v_now, _) = physics::lienard::Worldline::state(&s.line, t.min(t_last));
+        let origin = [here.x as f32, here.y as f32];
+        let (ox, oy) = (f64::from(origin[0]), f64::from(origin[1]));
         items.push([
             s.moment as f32,
             s.fade.map_or(0.0, |f| f.rate as f32),
-            0.0,
-            0.0,
+            origin[0],
+            origin[1],
         ]);
         // The quasi-static interaction's continued past (`physics::beam::first_pass`): its
         // motion in the fields it feels now, `(U₀, ω²)`, `(Λ U₀, valid)`, `(Λ² U₀, 0)`,
@@ -866,6 +889,16 @@ pub fn update(
             Some(Continuation::Fields(m, corr)) => Some((m.parameters(), corr)),
             _ => None,
         });
+        // Then its position now (relative to the origin) and velocity now, and the motion's
+        // drift from that uniform motion: `n_k = ((Λᵏ U₀)_xy U₀⁰ − U₀,xy (Λᵏ U₀)⁰) / U₀⁰`,
+        // so that `x − x_now − v_now τ = C₁ n₁ + S₂ n₂` and `v − v_now = c (S₁ n₁ + C₁ n₂)/U⁰`
+        // (the uniform parts cancelled here in f64).
+        let now = [
+            (here.x - ox) as f32,
+            (here.y - oy) as f32,
+            v_now.x as f32,
+            v_now.y as f32,
+        ];
         match motion {
             Some(((u0, v1, v2, w2), corr)) => {
                 items.push([u0[0] as f32, u0[1] as f32, u0[2] as f32, w2 as f32]);
@@ -877,12 +910,21 @@ pub fn update(
                     corr.scale as f32,
                     0.0,
                 ]);
+                items.push(now);
+                items.push(motion_drift(u0, v1, v2).map(|d| d as f32));
             }
-            None => items.extend([[0.0; 4]; 4]),
+            None => {
+                items.extend([[0.0; 4]; 4]);
+                items.push(now);
+                items.push([0.0; 4]);
+            }
         }
         for &(ts, x, v, a) in &s.samples {
-            samples.push([(ts - t) as f32, x.x as f32, x.y as f32, v.x as f32]);
-            samples.push([v.y as f32, a.x as f32, a.y as f32, 0.0]);
+            let tau = ts - t;
+            let drift = x - here - v_now * tau;
+            let dv = v - v_now;
+            samples.push([tau as f32, drift.x as f32, drift.y as f32, dv.x as f32]);
+            samples.push([dv.y as f32, a.x as f32, a.y as f32, 0.0]);
         }
     }
     // Phases reduced in f64 (f32 would lose them over long times).
@@ -2123,5 +2165,79 @@ mod tests {
             }
         }
         assert!(checked > 100, "{checked} points checked");
+    }
+
+    /// The drift the shader forms of a continued past (`motion_drift`, `radiation.wgsl`
+    /// `fm_at`) is the motion less its uniform motion at `s = 0`: `C₁ n₁ + S₂ n₂` against
+    /// `x(s) − x₀ − v₀ (t(s) − t₀)` and `c (S₁ n₁ + C₁ n₂)/U⁰(s)` against `v(s) − v₀`
+    /// (`physics::field_motion::FieldMotion::state`, f64), for a magnetic (ω² > 0), an
+    /// electric (ω² < 0) and a nearly balanced motion, at proper times from 1e-3 to a turn
+    /// back and forth. Required: within 1e-10 of the larger of the drift and |v₀ τ| (a drift
+    /// that missed the uniform part, or a sign, is off by its own size; f64's rounding of
+    /// the difference ~1e-15 of |v₀ τ|).
+    #[test]
+    fn motion_drift_is_the_motion_less_its_uniform_part() {
+        use physics::field_motion::FieldMotion;
+        let c = 5.0;
+        let cases = [
+            (DVec3::new(0.3, -0.2, 0.0), DVec3::new(0.0, 0.0, 0.8)),
+            (DVec3::new(2.0, 1.0, 0.0), DVec3::new(0.0, 0.0, 0.1)),
+            (DVec3::new(1.0, 0.0, 0.0), DVec3::new(0.0, 0.0, 0.199)),
+        ];
+        let mut checked = 0;
+        for (e, b) in cases {
+            let x0 = DVec3::new(3.0, -1.0, 0.0);
+            let v0 = DVec3::new(2.4, 1.1, 0.0);
+            let m = FieldMotion::new(1.5, 2.0, c, 0.7, x0, v0, e, b).expect("in the plane");
+            let (u0, v1, v2, w2) = m.parameters();
+            let n = motion_drift(u0, v1, v2);
+            let (n1, n2) = (DVec3::new(n[0], n[1], 0.0), DVec3::new(n[2], n[3], 0.0));
+            // (S₁, C₁, S₂) at s (field_motion.rs `functions`, closed forms).
+            let functions = |s: f64| {
+                if w2 > 0.0 {
+                    let w = w2.sqrt();
+                    let h = libm::sin(0.5 * w * s);
+                    (
+                        libm::sin(w * s) / w,
+                        2.0 * h * h / w2,
+                        (s - libm::sin(w * s) / w) / w2,
+                    )
+                } else {
+                    let k = (-w2).sqrt();
+                    let h = libm::sinh(0.5 * k * s);
+                    (
+                        libm::sinh(k * s) / k,
+                        2.0 * h * h / -w2,
+                        (libm::sinh(k * s) / k - s) / -w2,
+                    )
+                }
+            };
+            let turn = 2.0 * std::f64::consts::PI / w2.abs().sqrt();
+            for s in [1e-3, 0.05, 0.3, 1.0, turn.min(20.0)]
+                .into_iter()
+                .flat_map(|s| [s, -s])
+            {
+                let (t, x, v, _) = m.state(s);
+                let (s1, c1, s2) = functions(s);
+                let uniform = v0 * (t - 0.7);
+                let want_x = x - x0 - uniform;
+                let got_x = n1 * c1 + n2 * s2;
+                let gamma = 1.0 / (1.0 - v.length_squared() / (c * c)).sqrt();
+                let want_v = v - v0;
+                let got_v = (n1 * s1 + n2 * c1) * (c / (gamma * c));
+                let scale_x = want_x.length().max(uniform.length());
+                let scale_v = want_v.length().max(v0.length() * 1e-3);
+                assert!(
+                    (got_x - want_x).length() <= 1e-10 * scale_x,
+                    "E {e} B {b} s {s}: drift {got_x} against {want_x}"
+                );
+                assert!(
+                    (got_v - want_v).length() <= 1e-10 * scale_v,
+                    "E {e} B {b} s {s}: velocity drift {got_v} against {want_v}"
+                );
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 30);
     }
 }
