@@ -54,6 +54,9 @@ pub(super) fn update_map(
                 u64::try_from(game.tube_frame().unwrap_or(0)).unwrap_or(u64::MAX)
             };
             picture ^ u64::try_from(streamed).unwrap_or(0).rotate_left(29)
+        } else if game.map_in_time && game.animate {
+            // A particle level whose circuit or ramp changes the field: the time shown.
+            game.anim_time.to_bits()
         } else {
             0
         },
@@ -386,8 +389,22 @@ pub(super) fn update_map(
         }
         return;
     }
-    // The active flight's field: its shot under its disturbance.
-    let scenario = level.display_scenario(game.active_shot, disturbance, &game.editor.placement);
+    // The active flight's field: its shot under its disturbance, the flight's own (preview
+    // resolution) once the worker has built it (its systems are cached then, so this is
+    // quick), the coarse display mesh's until then: next to an electrode the display mesh
+    // put the contours and the turning line up to a dozen pixels off the path the flight
+    // takes (`potential::tests`, 2026-11-29).
+    let resolution = if has_flight {
+        physics::conductor::Resolution::Preview
+    } else {
+        physics::conductor::Resolution::Display
+    };
+    let scenario = level.scenario_at(
+        game.active_shot,
+        disturbance,
+        &game.editor.placement,
+        resolution,
+    );
     // The dark region: forbidden for every particle shown (the whole beam of a beam
     // shot, every shot in the collective view).
     let mut limits = vec![Vec::new(); level.shots.len()];
@@ -403,6 +420,14 @@ pub(super) fn update_map(
         limits.clear();
     }
     let unit = game.energy_unit(game.active_shot).0;
+    // A circuit's electrodes and coils and a ramped coil drawn at the flight time shown
+    // (the launch, when the animation is off).
+    let in_time = scenario.field.drives.is_some() || scenario.field.has_ramps();
+    let t_shown = if in_time && game.animate {
+        game.anim_time
+    } else {
+        0.0
+    };
     let (params, items) = potential::params(
         &scenario,
         &limits,
@@ -413,7 +438,9 @@ pub(super) fn update_map(
         ),
         mode,
         unit,
+        t_shown,
     );
+    game.map_in_time = in_time;
     if let Some(mut m) = materials.get_mut(&quad.material) {
         m.params = params;
         if let Some(mut b) = buffers.get_mut(&m.items) {
@@ -457,17 +484,10 @@ pub(super) fn update_field_lines(mut game: ResMut<Game>) {
     // Computed on a thread of its own (near metal it takes seconds); a newer key stops it.
     // The electrostatic field: the static part (no oscillating sources), without a
     // ramped coil's induced field (it has no potential; its lines close on themselves).
-    let mut scenario = game
-        .editor
-        .level
-        .display_scenario(0, disturbance, &game.editor.placement);
-    scenario.field = potential::static_part(&scenario.field);
-    for l in &mut scenario.field.loops {
-        l.rate = 0.0;
-    }
-    for p in &mut scenario.field.polygons {
-        p.rate = 0.0;
-    }
+    // The flights' own field (preview resolution, as the potential map's), built on the
+    // thread: the display mesh's lines were off the flight's next to electrodes.
+    let level = game.editor.level.clone();
+    let placement = game.editor.placement.clone();
     let radius = game.editor.level.physics.charge_radius;
     let spacing = game.field_line_spacing;
     let token = key.0 ^ key.1.rotate_left(17) ^ (key.2 as u64).rotate_left(41);
@@ -476,6 +496,25 @@ pub(super) fn update_field_lines(mut game: ResMut<Game>) {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let keep_going = || wanted.load(Ordering::Acquire) == token;
+        let mut scenario = level.scenario_at(
+            0,
+            disturbance,
+            &placement,
+            physics::conductor::Resolution::Preview,
+        );
+        scenario.field = potential::static_part(&scenario.field);
+        // The picture evaluation of its panels (exact near, the three-point rule beyond,
+        // test E6): the lines' cost with 2.5 times the display mesh's panels.
+        scenario.field.electrodes.picture = true;
+        for l in &mut scenario.field.loops {
+            l.rate = 0.0;
+        }
+        for p in &mut scenario.field.polygons {
+            p.rate = 0.0;
+        }
+        if !keep_going() {
+            return;
+        }
         if let Some(lines) =
             visuals::field_lines_cancellable(&scenario, radius, spacing, keep_going)
         {

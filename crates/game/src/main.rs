@@ -209,6 +209,9 @@ pub struct Game {
     pub em_units: (u64, f64, f64),
     /// What the field map was computed for (`MapKey`).
     pub map_key: MapKey,
+    /// The particle level's map changes in time (a circuit's electrodes or coils, a ramped
+    /// coil): it is redrawn at the flight time shown.
+    pub map_in_time: bool,
     pub field_lines: Vec<DrawnFieldLine>,
     /// Distance between neighbouring field lines, in cells.
     pub field_line_spacing: f64,
@@ -461,6 +464,7 @@ impl Game {
             lead_flow: None,
             em_units: (0, 0.0, 0.0),
             map_key: (0, 0, 0, false, None, false, 0, (0, 0)),
+            map_in_time: false,
             field_lines: Vec::new(),
             field_line_spacing: 1.5,
             field_line_opacity: 0.2,

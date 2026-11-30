@@ -221,7 +221,22 @@ pub struct RadiationView {
     #[allow(clippy::type_complexity)]
     pasts: RwLock<Vec<(u64, Arc<Vec<Option<Continuation>>>)>>,
     pub arrows: Vec<(Vec2, Vec2)>,
+    /// The static part's grid split by what changes it in time (a circuit's electrodes and
+    /// coils, a ramped coil), each part with the grid it gives at unit coefficient; the
+    /// grid shown is their sum with the coefficients at the time shown (`static_grid`).
+    /// One `Fixed` part when nothing changes.
+    static_parts: Vec<(StaticPart, Vec<[f32; 4]>)>,
+    /// The time (flight time) the uploaded static grid is for.
+    static_time: f64,
+    /// The shown flight's scenario, built once per (revision, flight, resolution): at the
+    /// preview's resolution once the flight is in (the field it flew in; its systems are
+    /// cached by then), at the display mesh's until then. It was rebuilt every frame.
+    scenario: Option<(ScenarioKey, Box<physics::trajectory::Scenario<LevelField>>)>,
 }
+
+/// What the Total view's cached scenario is for: the revision, the flight, and whether
+/// it is the flight's own (preview) field.
+type ScenarioKey = (u64, usize, bool);
 
 impl RadiationView {
     /// Value of full colour for B_z (the full field's 99th percentile).
@@ -296,6 +311,9 @@ pub fn setup(
         reacts: false,
         pasts: RwLock::new(Vec::new()),
         arrows: Vec::new(),
+        scenario: None,
+        static_parts: Vec::new(),
+        static_time: f64::NAN,
     });
 }
 
@@ -496,11 +514,29 @@ pub fn update(
     let bounds = level.bounds();
     let size = bounds.max - bounds.min;
     let field = {
-        let mut scn = level.scenarios_at(
-            &game.editor.placement,
-            physics::conductor::Resolution::Display,
-        );
-        let scn = scn.swap_remove(flight);
+        // The flight's own field once it is in (display mesh's electrodes were up to a
+        // dozen pixels off next to them, 2026-11-29).
+        let ready = t_final > 0.0;
+        let scenario_key = (game.sent_revision, flight, ready);
+        if view
+            .scenario
+            .as_ref()
+            .is_none_or(|(k, _)| *k != scenario_key)
+        {
+            let (shot, d) = level.flight_of(flight);
+            let resolution = if ready {
+                physics::conductor::Resolution::Preview
+            } else {
+                physics::conductor::Resolution::Display
+            };
+            let scn = level.scenario_at(shot, d, &game.editor.placement, resolution);
+            view.scenario = Some((scenario_key, Box::new(scn)));
+        }
+        let scn = view
+            .scenario
+            .as_ref()
+            .map(|(_, s)| (**s).clone())
+            .expect("built");
         view.obstacles = scn.obstacles;
         view.source_field = scn.field.clone();
         match mode {
@@ -677,38 +713,56 @@ pub fn update(
                     percentile99(per_point.iter().map(|p| p[part.index()]).collect());
             }
         }
-        // The static part of the total field, once (it does not change in time).
-        // The static part of the total field on a grid; for the particle field only the
-        // mask of the bodies (inside metal and other bodies nothing is drawn).
+        // The static part of the total field on a grid, once per setup, split into the
+        // parts that a circuit or a ramp scales in time (summed at the time shown, below);
+        // for the particle field only the mask of the bodies (inside metal and other bodies
+        // nothing is drawn).
+        view.static_parts.clear();
+        view.static_time = f64::NAN;
         let grid = if matches!(mode, MapMode::Total | MapMode::ParticleField) {
             let (w, h) = (
                 (size.x * STATIC_PER_CELL).ceil().max(2.0) as u32,
                 (size.y * STATIC_PER_CELL).ceil().max(2.0) as u32,
             );
-            let still = static_part(&field);
+            let mut still = static_part(&field);
+            // The picture evaluation of the flight's panels (test E6).
+            still.electrodes.picture = true;
+            let parts = if mode == MapMode::Total {
+                static_parts(&still)
+            } else {
+                vec![(StaticPart::Fixed, LevelField::default())]
+            };
             let obstacles = &view.obstacles;
-            let data: Vec<[f32; 4]> = (0..h)
-                .into_par_iter()
-                .flat_map_iter(|j| {
-                    let y = bounds.min.y + (f64::from(j) + 0.5) / f64::from(h) * size.y;
-                    let still = &still;
-                    (0..w).map(move |i| {
-                        let x = bounds.min.x + (f64::from(i) + 0.5) / f64::from(w) * size.x;
-                        let x = DVec3::new(x, y, 0.0);
-                        if obstacles.iter().any(|o| o.signed_distance(x) < 0.0) {
-                            return [0.0, 0.0, 0.0, 1.0];
-                        }
-                        if mode != MapMode::Total {
-                            return [0.0; 4];
-                        }
-                        let f = still.sample(x, 0.0);
-                        [f.e.x as f32, f.e.y as f32, f.b.z as f32, 0.0]
+            let still = &still;
+            let mut grids = Vec::new();
+            for (part, f) in parts {
+                let data: Vec<[f32; 4]> = (0..h)
+                    .into_par_iter()
+                    .flat_map_iter(|j| {
+                        let y = bounds.min.y + (f64::from(j) + 0.5) / f64::from(h) * size.y;
+                        let f = &f;
+                        (0..w).map(move |i| {
+                            let x = bounds.min.x + (f64::from(i) + 0.5) / f64::from(w) * size.x;
+                            let x = DVec3::new(x, y, 0.0);
+                            if obstacles.iter().any(|o| o.signed_distance(x) < 0.0) {
+                                // The mask (in the fixed part only: the sum keeps it).
+                                return if part == StaticPart::Fixed {
+                                    [0.0, 0.0, 0.0, 1.0]
+                                } else {
+                                    [0.0; 4]
+                                };
+                            }
+                            if mode != MapMode::Total {
+                                return [0.0; 4];
+                            }
+                            let s = part_sample(part, f, still, x);
+                            [s[0] as f32, s[1] as f32, s[2] as f32, 0.0]
+                        })
                     })
-                })
-                .collect();
-            if let Some(mut b) = buffers.get_mut(&statics_h) {
-                *b = buffer(data);
+                    .collect();
+                grids.push((part, data));
             }
+            view.static_parts = grids;
             UVec4::new(w, h, 1, 0)
         } else {
             UVec4::ZERO
@@ -730,6 +784,17 @@ pub fn update(
     } else {
         t_final
     };
+    // The static grid at the time shown (once if nothing in it changes in time).
+    if !view.static_parts.is_empty() {
+        let moving = view.static_parts.len() > 1;
+        if view.static_time.is_nan() || (moving && view.static_time.to_bits() != t_anim.to_bits()) {
+            let data = static_grid(&view.static_parts, &view.still, t_anim);
+            if let Some(mut b) = buffers.get_mut(&statics_h) {
+                *b = buffer(data);
+            }
+            view.static_time = t_anim;
+        }
+    }
     let t = match mode {
         MapMode::Waves => launch_time + t_anim,
         _ => t_anim,
@@ -958,6 +1023,141 @@ pub fn update(
             started.elapsed().as_secs_f64() * 1e3
         );
     }
+}
+
+/// A part of the static field on the Total view's grid and what scales it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum StaticPart {
+    /// Everything that does not change in time (coefficient 1).
+    Fixed,
+    /// Electrode `e`'s unit system, scaled by the circuit's shift of its potential.
+    Electrode(usize),
+    /// Loop or polygonal coil `i`'s field per unit strength κ, and its induced field
+    /// `−A` per unit rate dκ/dt.
+    LoopKappa(usize),
+    LoopRate(usize),
+    PolygonKappa(usize),
+    PolygonRate(usize),
+}
+
+/// The parts of `still`'s field (the Total view's static part) for the grid: a circuit's
+/// electrodes and coils and the ramped coils apart, each a field that the part's
+/// coefficient scales (the field is linear in them), the rest `Fixed`. Recomputing the
+/// grid at every frame would cost ~1e8 panel evaluations; the parts are summed instead.
+fn static_parts(still: &LevelField) -> Vec<(StaticPart, LevelField)> {
+    let in_time = |i: usize, rate: f64, circle: bool| {
+        rate != 0.0
+            || still.drives.as_ref().is_some_and(|d| {
+                if circle {
+                    d.loops.iter().any(|&(l, _)| l == i)
+                } else {
+                    d.polygons.iter().any(|&(p, _)| p == i)
+                }
+            })
+    };
+    let mut fixed = still.clone();
+    fixed.drives = None;
+    fixed.loops = Vec::new();
+    fixed.polygons = Vec::new();
+    let mut parts = Vec::new();
+    let empty = LevelField {
+        time_offset: still.time_offset,
+        ..LevelField::default()
+    };
+    for (i, l) in still.loops.iter().enumerate() {
+        if in_time(i, l.rate, true) {
+            let mut unit = empty.clone();
+            unit.loops.push(physics::magnetic::CircularLoop {
+                kappa: 1.0,
+                rate: 0.0,
+                ..*l
+            });
+            parts.push((StaticPart::LoopKappa(i), unit));
+            parts.push((StaticPart::LoopRate(i), empty.clone()));
+        } else {
+            fixed.loops.push(*l);
+        }
+    }
+    for (i, p) in still.polygons.iter().enumerate() {
+        if in_time(i, p.rate, false) {
+            let mut unit = empty.clone();
+            unit.polygons.push(physics::magnetic::PolygonCoil {
+                kappa: 1.0,
+                rate: 0.0,
+                ..p.clone()
+            });
+            parts.push((StaticPart::PolygonKappa(i), unit));
+            parts.push((StaticPart::PolygonRate(i), empty.clone()));
+        } else {
+            fixed.polygons.push(p.clone());
+        }
+    }
+    if let Some(d) = &still.drives {
+        for &(e, _) in &d.electrodes {
+            let mut unit = empty.clone();
+            unit.electrodes = still.electrodes.unit_system(e);
+            parts.push((StaticPart::Electrode(e), unit));
+        }
+    }
+    parts.insert(0, (StaticPart::Fixed, fixed));
+    parts
+}
+
+/// A part's (E_x, E_y, B_z) at `x` at unit coefficient: the induced field per unit rate,
+/// −A, or the part's field (nothing in it changes in time).
+fn part_sample(part: StaticPart, f: &LevelField, still: &LevelField, x: DVec3) -> [f64; 3] {
+    let e = match part {
+        StaticPart::LoopRate(k) => -still.loops[k].unit_vector_potential(x),
+        StaticPart::PolygonRate(k) => -still.polygons[k].unit_vector_potential(x),
+        _ => {
+            let s = f.sample(x, 0.0);
+            return [s.e.x, s.e.y, s.b.z];
+        }
+    };
+    [e.x, e.y, 0.0]
+}
+
+/// A part's coefficient at flight time `t` (lab time `t` + the field's time offset).
+fn part_coefficient(part: StaticPart, still: &LevelField, t: f64) -> f64 {
+    let t_lab = t + still.time_offset;
+    let drives = still.drives.as_ref();
+    match part {
+        StaticPart::Fixed => 1.0,
+        StaticPart::Electrode(e) => drives
+            .map(|d| d.electrode_shifts(t_lab))
+            .and_then(|s| s.iter().find(|(k, _)| *k == e).map(|(_, v)| *v))
+            .unwrap_or(0.0),
+        StaticPart::LoopKappa(i) => drives
+            .and_then(|d| d.loop_strength(i, t_lab))
+            .map_or_else(|| still.loops[i].kappa_at(t_lab), |(k, _)| k),
+        StaticPart::LoopRate(i) => drives
+            .and_then(|d| d.loop_strength(i, t_lab))
+            .map_or(still.loops[i].rate, |(_, r)| r),
+        StaticPart::PolygonKappa(i) => drives
+            .and_then(|d| d.polygon_strength(i, t_lab))
+            .map_or_else(|| still.polygons[i].kappa_at(t_lab), |(k, _)| k),
+        StaticPart::PolygonRate(i) => drives
+            .and_then(|d| d.polygon_strength(i, t_lab))
+            .map_or(still.polygons[i].rate, |(_, r)| r),
+    }
+}
+
+/// The static grid at flight time `t`: the parts' grids summed with their coefficients.
+#[allow(clippy::cast_possible_truncation)]
+fn static_grid(parts: &[(StaticPart, Vec<[f32; 4]>)], still: &LevelField, t: f64) -> Vec<[f32; 4]> {
+    let Some((_, first)) = parts.first() else {
+        return Vec::new();
+    };
+    let mut out = first.clone();
+    for (part, grid) in &parts[1..] {
+        let c = part_coefficient(*part, still, t) as f32;
+        for (o, g) in out.iter_mut().zip(grid) {
+            o[0] += c * g[0];
+            o[1] += c * g[1];
+            o[2] += c * g[2];
+        }
+    }
+    out
 }
 
 /// The static part of a level field: without antennas and oscillating waves.
@@ -1523,5 +1723,85 @@ pub fn draw_arrows(gizmos: &mut Gizmos, view: &RadiationView) {
         let back = -d.normalize_or_zero() * (d.length() * 0.35).min(0.3);
         gizmos.line_2d(tip, tip + Vec2::from_angle(0.5).rotate(back), color);
         gizmos.line_2d(tip, tip + Vec2::from_angle(-0.5).rotate(back), color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Total view's static grid, split by what changes it in time (`static_parts`) and
+    /// summed with the coefficients at the time shown (`part_coefficient`), is the field
+    /// the flight flies in (`LevelField::sample` at that time, f64): on every shipped
+    /// particle level with a circuit or a ramped coil, at the launch, a quarter and half of
+    /// `t_max`, at points over the board. Required: within 1e-9 of the field's size there
+    /// (the sum is exact but for rounding; the parts' grid is f32 on the GPU, 1e-7).
+    #[test]
+    fn static_parts_sum_to_the_field() {
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../levels");
+        let mut checked = 0;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if !level::is_level_file(&path) {
+                continue;
+            }
+            let level = Level::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            if level.is_tube() {
+                continue;
+            }
+            for flight in 0..level.flight_count() {
+                let (shot, d) = level.flight_of(flight);
+                let scn = level.scenario_at(
+                    shot,
+                    d,
+                    &level.reference_solution,
+                    physics::conductor::Resolution::Preview,
+                );
+                let still = static_part(&scn.field);
+                if still.drives.is_none() && !still.has_ramps() {
+                    continue;
+                }
+                let parts = static_parts(&still);
+                assert!(parts.len() > 1, "{}: nothing split", path.display());
+                let bounds = level.bounds();
+                for frac in [0.0, 0.25, 0.5] {
+                    let t = frac * level.physics.t_max;
+                    for j in 0..9 {
+                        for i in 0..9 {
+                            let x = DVec3::new(
+                                bounds.min.x
+                                    + (bounds.max.x - bounds.min.x) * (f64::from(i) + 0.37) / 9.0,
+                                bounds.min.y
+                                    + (bounds.max.y - bounds.min.y) * (f64::from(j) + 0.61) / 9.0,
+                                0.0,
+                            );
+                            if scn.obstacles.iter().any(|o| o.signed_distance(x) < 0.0) {
+                                continue;
+                            }
+                            let mut sum = [0.0; 3];
+                            for (part, f) in &parts {
+                                let c = part_coefficient(*part, &still, t);
+                                let s = part_sample(*part, f, &still, x);
+                                for k in 0..3 {
+                                    sum[k] += c * s[k];
+                                }
+                            }
+                            let s = still.sample(x, t);
+                            let want = [s.e.x, s.e.y, s.b.z];
+                            let size = want.iter().map(|v| v.abs()).fold(1e-300, f64::max);
+                            for k in 0..3 {
+                                assert!(
+                                    (sum[k] - want[k]).abs() <= 1e-9 * size,
+                                    "{} flight {flight} t {t} at {x}: {sum:?} against {want:?}",
+                                    path.display()
+                                );
+                            }
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked > 100, "{checked} points checked");
     }
 }

@@ -69,6 +69,11 @@ pub struct PotentialParams {
     /// still coloured.
     pub e_ref: f32,
     pub e_decades: f32,
+    /// Electrode and ferrite panels farther than this from a pixel are summed as point
+    /// sources at their centroids (`PANEL_FAR` of the meshes' largest panel sizes).
+    pub panel_far: f32,
+    /// Ferrite panels, after the electrode panels.
+    pub ferrite_panels: u32,
     /// Tube levels: the particles drawn as the density of their charge, a glow (z > 0):
     /// x = 1/(2 s²) for a Gaussian of width s, y and w = 1/(|q| at full glow) of each
     /// species, z = 1 + the number of line charges that glow (the particles outside
@@ -80,6 +85,12 @@ pub struct PotentialParams {
     /// Its samples across and up, the quantity (0: B_z, 1: |S|) and the decades coloured
     /// below the unit (as bits).
     pub grid_n: UVec4,
+    /// Tube levels with an AC solenoid: its axis (x, y) and half its dB/dt at the time
+    /// shown; the electric map adds the field it induces, `s (y − a_y, −(x − a_x))`.
+    pub induced: Vec4,
+    /// Tube levels: the reference point of the potential's groups (the board's centre)
+    /// and the total charge of the segments and line charges (`tube_potential`).
+    pub reference: Vec4,
 }
 
 impl Default for PotentialParams {
@@ -99,9 +110,13 @@ impl Default for PotentialParams {
             line_charges: 0,
             e_ref: 1.0,
             e_decades: 1.5,
+            panel_far: f32::INFINITY,
+            ferrite_panels: 0,
             glow: Vec4::ZERO,
             grid: Vec4::ZERO,
             grid_n: UVec4::ZERO,
+            induced: Vec4::ZERO,
+            reference: Vec4::ZERO,
         }
     }
 }
@@ -257,6 +272,13 @@ fn count(n: usize) -> u32 {
     u32::try_from(n).expect("fits")
 }
 
+/// Electrode panels farther from a pixel than this many of the mesh's largest panel sizes
+/// are summed as point charges at their centroids (one load each; the three-point rule
+/// nearer). From the map test (`particle_maps_agree_with_the_physics`): beyond 8 panel
+/// sizes the potential map stays within 0.31 of what shows on every electrode level (12:
+/// 0.13, 6: 0.54); it costs the GPU about the display mesh's map with 2.5 times the panels.
+const PANEL_FAR: f64 = 8.0;
+
 /// Field for which the shot's particle circles with this gyroradius (cells): the unit of
 /// the magnetic map.
 pub const GYRO_REFERENCE: f64 = 5.0;
@@ -279,13 +301,19 @@ pub fn static_part(field: &LevelField) -> LevelField {
 /// - circular coils `(x, y, radius, κ / b_ref)`;
 /// - straight coil segments, two each: `(a_x, a_y, b_x, b_y)`, `(κ / b_ref, 0, 0, 0)`;
 /// - static antennas `(x, y, p_x, p_y)` (potential `n·p / r²`);
-/// - electrode panels (upper halves, display mesh), three each: `(a, σ)`, `(b, size)`,
+/// - electrode panels (upper halves, the mesh of the field shown: the flight's preview
+///   mesh once it is built), four each: `(centroid, σ·area)`, `(a, σ)`, `(b, size)`,
 ///   `(c, area)` with the vertices' (x, y, z): the shader integrates the panels near a
-///   pixel exactly and the others by the three-point rule, as `Electrodes::sample` does
-///   for pictures (test E6).
+///   pixel exactly, by the three-point rule as `Electrodes::sample` does for pictures
+///   (test E6) to `panel_far`, and as a point charge at the centroid beyond;
+/// - ferrite panels (upper halves), four each as the electrodes', σ their magnetic surface
+///   charge over `b_ref` (the mirror carries −σ): B_z in the plane is −2σ ∂I/∂z.
 struct Items {
     out: Vec<[f32; 4]>,
 }
+
+/// Consecutive segments summed against one reference on the tube map (`tube_params`).
+const SEGMENT_GROUP: usize = 16;
 
 /// Softening of the particles' line charges on the tube map (cells): the preview's
 /// segment length, the resolution of its space charge.
@@ -323,9 +351,28 @@ pub fn tube_params(
     let (lo, hi) = run.potential_range;
     let scale = (hi - vc).abs().max((lo - vc).abs()).max(1e-9) / gain.max(1e-9);
     let mut items = Vec::new();
-    for ((a, b), s) in run.segments.iter().zip(&frame.sigma) {
-        items.push(v4(a.x, a.y, b.x, b.y));
-        items.push(v4(f64::from(*s), 0.0, 0.0, 0.0));
+    // The segments by groups of `SEGMENT_GROUP` consecutive ones (along an electrode's
+    // outline: close together), each after a header with the group's centre (its
+    // midpoints' mean) and charge, `(c, c)` and `(Q, −1, 0, 0)`: the shader sums each
+    // segment against its group's reference (`tube_potential`).
+    let segments: Vec<_> = run.segments.iter().zip(&frame.sigma).collect();
+    let mut line_segments = 0;
+    for group in segments.chunks(SEGMENT_GROUP) {
+        #[allow(clippy::cast_precision_loss)]
+        let n = group.len() as f64;
+        let (mut cx, mut cy, mut q) = (0.0, 0.0, 0.0);
+        for ((a, b), s) in group {
+            cx += 0.5 * (a.x + b.x) / n;
+            cy += 0.5 * (a.y + b.y) / n;
+            q += f64::from(**s) * (*b - *a).length();
+        }
+        items.push(v4(cx, cy, cx, cy));
+        items.push(v4(q, -1.0, 0.0, 0.0));
+        for ((a, b), s) in group {
+            items.push(v4(a.x, a.y, b.x, b.y));
+            items.push(v4(f64::from(**s), 0.0, 0.0, 0.0));
+        }
+        line_segments += 1 + group.len();
     }
     let eps2 = TUBE_MAP_SOFTENING * TUBE_MAP_SOFTENING;
     // The particles: first those that glow, then a metal's carriers (its density is
@@ -335,14 +382,24 @@ pub fn tube_params(
             .iter()
             .any(|m| m.holds([f64::from(x[0]), f64::from(x[1])]))
     };
-    let mut glowing = 0;
+    #[allow(clippy::cast_possible_truncation)]
+    let cell_of = |x: f64, y: f64| {
+        (
+            (x / METAL_ORDER_CELL).floor() as i64,
+            (y / METAL_ORDER_CELL).floor() as i64,
+        )
+    };
+    // The particles outside metals (they glow: the first items, `glow.z`), grouped by cell
+    // as a metal's charges are (`push_grouped`).
+    let mut free: Vec<((i64, i64), [f32; 4], f64)> = Vec::new();
     #[allow(clippy::cast_possible_truncation)]
     for (x, q) in frame.x.iter().zip(&frame.q) {
         if !in_metal(x) {
-            items.push([x[0], x[1], *q, eps2 as f32]);
-            glowing += 1;
+            let key = cell_of(f64::from(x[0]), f64::from(x[1]));
+            free.push((key, [x[0], x[1], *q, eps2 as f32], f64::from(*q)));
         }
     }
+    let glowing = push_grouped(&mut items, free, eps2);
     // The metals' carriers and backgrounds (the ions' charge: fixed line charges on the cells
     // the carriers are binned on, `map_frame`, so that a neutral metal reads neutral, a
     // ring's walls one by one), sent sorted by the cell of side `METAL_ORDER_CELL` they lie
@@ -354,22 +411,14 @@ pub fn tube_params(
     // resonance, 2026-11-28). Interleaved, the sum stays near the cells' small net charges:
     // its rounding ~1e-4, the far field within a few per cent
     // (`prototypes/map_rounding/f32_map.py`: the shader's f32 sum against f64).
-    let mut metal_items: Vec<((i64, i64), [f32; 4])> = Vec::new();
-    #[allow(clippy::cast_possible_truncation)]
-    let cell_of = |x: f64, y: f64| {
-        (
-            (x / METAL_ORDER_CELL).floor() as i64,
-            (y / METAL_ORDER_CELL).floor() as i64,
-        )
-    };
+    let mut metal_items: Vec<((i64, i64), [f32; 4], f64)> = Vec::new();
     #[allow(clippy::cast_possible_truncation)]
     for (x, q) in frame.x.iter().zip(&frame.q) {
         if in_metal(x) {
             let key = cell_of(f64::from(x[0]), f64::from(x[1]));
-            metal_items.push((key, [x[0], x[1], *q, eps2 as f32]));
+            metal_items.push((key, [x[0], x[1], *q, eps2 as f32], f64::from(*q)));
         }
     }
-    let mut charges = frame.x.len();
     for (m, (lo, hi)) in run
         .metals
         .iter()
@@ -390,18 +439,13 @@ pub fn tube_params(
                 let (ay, by) = (y0.max(lo.y), (y0 + MAP_BIN).min(hi.y));
                 if bx > ax && by > ay {
                     let (cx, cy) = (0.5 * (ax + bx), 0.5 * (ay + by));
-                    metal_items.push((
-                        cell_of(cx, cy),
-                        v4(cx, cy, m.background * (bx - ax) * (by - ay), eps2),
-                    ));
-                    charges += 1;
+                    let q = m.background * (bx - ax) * (by - ay);
+                    metal_items.push((cell_of(cx, cy), v4(cx, cy, q, eps2), q));
                 }
             }
         }
     }
-    // A stable sort: within a cell, its carriers first, then its background.
-    metal_items.sort_by_key(|(key, _)| *key);
-    items.extend(metal_items.into_iter().map(|(_, item)| item));
+    let charges = glowing + push_grouped(&mut items, metal_items, eps2);
     // The glow's scale per species (see `GLOW_FULL`), from the particles one by one.
     let (full_neg, full_pos) = glow_full(raw);
     let inv = |f: f32| if f > 0.0 { 1.0 / f } else { 0.0 };
@@ -416,18 +460,123 @@ pub fn tube_params(
     } else {
         Vec4::ZERO
     };
-    let out = PotentialParams {
+    let mut out = PotentialParams {
         glow,
         phi_weight: (sign / scale) as f32,
         u_a: (sign * vc / scale) as f32,
-        line_segments: count(run.segments.len()),
+        line_segments: count(line_segments),
         line_charges: count(charges),
         mode: u32::from(electric) * 2,
         e_ref: e_ref as f32,
         e_decades: decades as f32,
         ..PotentialParams::default()
     };
+    // The applied fields the run adds to its charges' (as `TubeRun::field_at` and `e_at`
+    // do, which the probe and the arrows show): the board's uniform field (DEC-52), its
+    // potential zero at its origin, and an AC solenoid's induced field. Until 2026-11-30 the
+    // maps left them out.
+    if let Some(w) = &run.e_wave {
+        let e = w.field(frame.t);
+        out.uniform = Vec4::new(e.x as f32, e.y as f32, 0.0, 0.0);
+        out.origin.x = w.origin.x as f32;
+        out.origin.y = w.origin.y as f32;
+    }
+    // The groups' common reference: the centre of all the sources' bounding box (the
+    // segments' ends and the line charges: the board's content; the electrodes' alone put
+    // it on Eddy silicon's one small electrode), and the total charge.
+    let centre = {
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        let mut take = |x: f64, y: f64| {
+            lo = [lo[0].min(x), lo[1].min(y)];
+            hi = [hi[0].max(x), hi[1].max(y)];
+        };
+        for (a, b) in &run.segments {
+            take(a.x, a.y);
+            take(b.x, b.y);
+        }
+        for c in &items[2 * line_segments..] {
+            take(f64::from(c[0]), f64::from(c[1]));
+        }
+        if lo[0].is_finite() {
+            physics::DVec3::new(0.5 * (lo[0] + hi[0]), 0.5 * (lo[1] + hi[1]), 0.0)
+        } else {
+            physics::DVec3::ZERO
+        }
+    };
+    let total: f64 = items
+        .chunks(2)
+        .take(line_segments)
+        .filter(|s| s[1][1] < 0.0)
+        .map(|s| f64::from(s[1][0]))
+        .sum::<f64>()
+        + items[2 * line_segments..]
+            .iter()
+            .filter(|c| c[3] < -1e29)
+            .map(|c| f64::from(c[2]))
+            .sum::<f64>();
+    out.reference = Vec4::new(centre.x as f32, centre.y as f32, total as f32, 0.0);
+    if let Some(w) = &run.b_wave {
+        out.induced = Vec4::new(
+            w.axis.x as f32,
+            w.axis.y as f32,
+            (0.5 * w.waveform.slope(frame.t)) as f32,
+            0.0,
+        );
+    }
     (out, items)
+}
+
+/// Pushes line charges for the tube map's shader grouped for its f32 sum
+/// (`tube_potential`): a header for the group (its bounding box's centre and total charge,
+/// w = −1e30), then cell by cell (of side `METAL_ORDER_CELL`, in a stable sort: a metal
+/// cell's carriers, then its background) a header with the cell's centre and net charge (w
+/// = −ε²) and its charges. The shader sums each charge's potential against its cell's
+/// reference and each cell's against the group's: small terms and a small running sum
+/// (2026-11-30). The headers carry the exact charges (each item's third component, f64):
+/// a cell's residual from its items' f32 charges then acts at its centre (a metal's
+/// background lumps, all rounded alike, were off by ~1e-5 in total, 3e-5 of a potential).
+/// The number of items pushed.
+fn push_grouped(
+    items: &mut Vec<[f32; 4]>,
+    mut group: Vec<((i64, i64), [f32; 4], f64)>,
+    eps2: f64,
+) -> usize {
+    if group.is_empty() {
+        return 0;
+    }
+    let before = items.len();
+    group.sort_by_key(|(key, _, _)| *key);
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    let mut total = 0.0;
+    for (_, it, q) in &group {
+        for a in 0..2 {
+            lo[a] = lo[a].min(f64::from(it[a]));
+            hi[a] = hi[a].max(f64::from(it[a]));
+        }
+        total += q;
+    }
+    items.push(v4(
+        0.5 * (lo[0] + hi[0]),
+        0.5 * (lo[1] + hi[1]),
+        total,
+        -1e30,
+    ));
+    let mut k = 0;
+    while k < group.len() {
+        let key = group[k].0;
+        let end = k + group[k..].partition_point(|(c, _, _)| *c == key);
+        let net: f64 = group[k..end].iter().map(|(_, _, q)| q).sum();
+        #[allow(clippy::cast_precision_loss)]
+        items.push(v4(
+            (key.0 as f64 + 0.5) * METAL_ORDER_CELL,
+            (key.1 as f64 + 0.5) * METAL_ORDER_CELL,
+            net,
+            -eps2,
+        ));
+        items.extend(group[k..end].iter().map(|(_, item, _)| *item));
+        k = end;
+    }
+    items.len() - before
 }
 
 #[allow(clippy::cast_possible_truncation)]
@@ -449,6 +598,11 @@ fn v4(a: f64, b: f64, c: f64, d: f64) -> [f32; 4] {
 /// conservation: each group (one shot, or one beam) contributes the highest total energy
 /// `E = T + U(x₀)` of its particles, and a point is dark only when `U > E` there for
 /// every group. More than `MAX_LIMITS` groups: no dark region (never too large).
+///
+/// `t` is the flight time shown: a circuit's electrodes and coils and a ramped coil are
+/// drawn as they are then (lab time `t` + the shot's launch time), as `LevelField::sample`
+/// has them; until 2026-11-29 the map showed them at their bias for the whole flight (a
+/// charging plate's potential never appeared).
 #[allow(clippy::cast_possible_truncation, clippy::too_many_lines)]
 pub fn params(
     scn: &Scenario<LevelField>,
@@ -456,6 +610,7 @@ pub fn params(
     radii: (f64, f64, f64),
     mode: MapMode,
     energy_unit: f64,
+    t: f64,
 ) -> (PotentialParams, Vec<[f32; 4]>) {
     let (charge_radius, magnet_radius, antenna_radius) = radii;
     let kin = physics::dynamics::Kinematics::new(scn.particle.mass, scn.c);
@@ -487,8 +642,27 @@ pub fn params(
     let origin = scn.x0;
     let shift = e_u.dot(origin);
     let energy_at = |x: physics::DVec3, qx: f64, mx: f64| {
-        let s = f.sample(x, 0.0);
+        let s = f.sample(x, t);
         qx * (s.phi + shift) - mx * s.b.z
+    };
+    // The circuit's and the ramps' state at the time shown.
+    let t_lab = t + f.time_offset;
+    let shifts = f
+        .drives
+        .as_ref()
+        .map(|d| d.electrode_shifts(t_lab))
+        .unwrap_or_default();
+    let loop_kappa = |i: usize, l: &physics::magnetic::CircularLoop| {
+        f.drives
+            .as_ref()
+            .and_then(|d| d.loop_strength(i, t_lab))
+            .map_or_else(|| l.kappa_at(t_lab), |(k, _)| k)
+    };
+    let polygon_kappa = |i: usize, p: &physics::magnetic::PolygonCoil| {
+        f.drives
+            .as_ref()
+            .and_then(|d| d.polygon_strength(i, t_lab))
+            .map_or_else(|| p.kappa_at(t_lab), |(k, _)| k)
     };
     let mut out = PotentialParams {
         u_a: (energy_at(scn.x0, q, m) / t0) as f32,
@@ -542,16 +716,22 @@ pub fn params(
             magnet_radius,
         ));
     }
-    for l in &f.loops {
-        push(v4(l.center.x, l.center.y, l.radius, l.kappa / b_ref));
+    for (i, l) in f.loops.iter().enumerate() {
+        push(v4(
+            l.center.x,
+            l.center.y,
+            l.radius,
+            loop_kappa(i, l) / b_ref,
+        ));
     }
     let mut segments = 0;
-    for poly in &f.polygons {
+    for (k, poly) in f.polygons.iter().enumerate() {
+        let kappa = polygon_kappa(k, poly);
         let v = &poly.vertices;
         for i in 0..v.len() {
             let (a, b) = (v[i], v[(i + 1) % v.len()]);
             push(v4(a.x, a.y, b.x, b.y));
-            push(v4(poly.kappa / b_ref, 0.0, 0.0, 0.0));
+            push(v4(kappa / b_ref, 0.0, 0.0, 0.0));
             segments += 1;
         }
     }
@@ -559,13 +739,31 @@ pub fn params(
         let (p, _, _) = a.moment(0.0);
         push(v4(a.position.x, a.position.y, p.x, p.y));
     }
-    let mut panels = 0;
-    for (t, s) in f.electrodes.panels() {
+    let (mut panels, mut largest) = (0, 0.0_f64);
+    for (t, s) in f.electrodes.panels_shifted(&shifts) {
+        let c = t.centroid();
+        push(v4(c.x, c.y, c.z, s * t.area()));
         push(v4(t.a.x, t.a.y, t.a.z, s));
         push(v4(t.b.x, t.b.y, t.b.z, t.size()));
         push(v4(t.c.x, t.c.y, t.c.z, t.area()));
+        largest = largest.max(t.size());
         panels += 1;
     }
+    let mut ferrite_panels = 0;
+    for (t, s) in f.ferrites.panels() {
+        let c = t.centroid();
+        let s = s / b_ref;
+        push(v4(c.x, c.y, c.z, s * t.area()));
+        push(v4(t.a.x, t.a.y, t.a.z, s));
+        push(v4(t.b.x, t.b.y, t.b.z, t.size()));
+        push(v4(t.c.x, t.c.y, t.c.z, t.area()));
+        largest = largest.max(t.size());
+        ferrite_panels += 1;
+    }
+    if panels + ferrite_panels > 0 {
+        out.panel_far = (PANEL_FAR * largest) as f32;
+    }
+    out.ferrite_panels = count(ferrite_panels);
     out.counts = UVec4::new(
         count(solid),
         count(clouds),
@@ -679,39 +877,43 @@ mod tests {
         );
         let first = 2 * params.line_segments as usize;
         let charges = &items[first..first + params.line_charges as usize];
-        let phi32 = |x: f32, y: f32| {
-            let mut s = 0.0_f32;
-            for c in charges {
-                let (dx, dy) = (x - c[0], y - c[1]);
-                s -= c[2] * libm::logf(dx * dx + dy * dy + c[3]);
-            }
-            s
-        };
+        let phi32 = |x: f32, y: f32| tube_charges_potential_f32(charges, [x, y], 1.0);
+        // The same charges in f64, each as a rod (the headers' references cancel).
         let phi64 = |x: f64, y: f64| {
             charges
                 .iter()
+                .filter(|c| c[3] >= 0.0)
                 .map(|c| {
                     let (dx, dy) = (x - f64::from(c[0]), y - f64::from(c[1]));
-                    -f64::from(c[2]) * libm::log(dx * dx + dy * dy + f64::from(c[3]))
+                    let (r2, h2) = (dx * dx + dy * dy, f64::from(c[3]));
+                    -f64::from(c[2])
+                        * if r2 >= h2 {
+                            libm::log(r2)
+                        } else {
+                            libm::log(h2) - 1.0 + r2 / h2
+                        }
                 })
                 .sum::<f64>()
         };
         let field32 = |x: f32, y: f32| {
             let (mut ex, mut ey) = (0.0_f32, 0.0_f32);
-            for c in charges {
+            for c in charges.iter().filter(|c| c[3] >= 0.0) {
                 let (dx, dy) = (x - c[0], y - c[1]);
-                let w = c[2] * 2.0 / (dx * dx + dy * dy + c[3]);
+                let w = c[2] * 2.0 / (dx * dx + dy * dy).max(c[3]);
                 ex += w * dx;
                 ey += w * dy;
             }
             (ex, ey)
         };
         let field64 = |x: f64, y: f64| {
-            charges.iter().fold((0.0, 0.0), |(ex, ey), c| {
-                let (dx, dy) = (x - f64::from(c[0]), y - f64::from(c[1]));
-                let w = f64::from(c[2]) * 2.0 / (dx * dx + dy * dy + f64::from(c[3]));
-                (ex + w * dx, ey + w * dy)
-            })
+            charges
+                .iter()
+                .filter(|c| c[3] >= 0.0)
+                .fold((0.0, 0.0), |(ex, ey), c| {
+                    let (dx, dy) = (x - f64::from(c[0]), y - f64::from(c[1]));
+                    let w = f64::from(c[2]) * 2.0 / (dx * dx + dy * dy).max(f64::from(c[3]));
+                    (ex + w * dx, ey + w * dy)
+                })
         };
         let (mut worst_phi, mut worst_e) = (0.0_f64, 0.0_f64);
         // In vacuum around the plate (8..24 by 7..23) and inside it.
@@ -743,6 +945,804 @@ mod tests {
             "the field's rounding {:.1} %",
             100.0 * worst_e
         );
+    }
+
+    /// The line charges' part of `tube_potential` (potential.wgsl) in f32 as the shader sums
+    /// it: rods of radius ε, a metal cell's charges against its header's reference.
+    fn tube_charges_potential_f32(charges: &[[f32; 4]], p: [f32; 2], r02: f32) -> f32 {
+        let (mut rm2, mut rc2) = (1.0_f32, 1.0_f32);
+        let (mut groups, mut cells, mut members) = (0.0_f32, 0.0_f32, 0.0_f32);
+        for c in charges {
+            let (dx, dy) = (p[0] - c[0], p[1] - c[1]);
+            let r2 = dx * dx + dy * dy;
+            if c[3] < -1e29 {
+                rm2 = r2.max(1e-6);
+                rc2 = rm2;
+                groups -= c[2] * libm::logf(rm2 / r02);
+            } else if c[3] < 0.0 {
+                rc2 = r2.max(-c[3]);
+                cells -= c[2] * libm::logf(rc2 / rm2);
+            } else if r2 >= c[3] {
+                members -= c[2] * libm::logf(r2 / rc2);
+            } else {
+                members -= c[2] * (libm::logf(c[3] / rc2) - 1.0 + r2 / c[3]);
+            }
+        }
+        members + cells + groups
+    }
+
+    /// `potential_3d` of potential.wgsl, in f32 as the shader sums it (sqrt, log and atan
+    /// correctly rounded or nearly: the GPU's are within a few ulp, atan within 4096).
+    #[allow(clippy::many_single_char_names)]
+    fn potential_3d_f32(params: &PotentialParams, items: &[[f32; 4]], p: [f32; 2]) -> f32 {
+        let dist =
+            |a: [f32; 2], b: [f32; 2]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+        let (solid, clouds, induced) = (
+            params.counts.x as usize,
+            params.counts.y as usize,
+            params.counts.z as usize,
+        );
+        let first_magnet = solid + clouds + induced;
+        let first_loop = first_magnet + params.counts.w as usize;
+        let first_segment = first_loop + params.counts2.x as usize;
+        let first_antenna = first_segment + 2 * params.counts2.y as usize;
+        let first_panel = first_antenna + params.counts2.z as usize;
+        let mut phi = 0.0_f32;
+        for c in &items[..solid] {
+            phi += c[2] / dist(p, [c[0], c[1]]).max(1e-4);
+        }
+        for c in &items[solid..solid + clouds] {
+            let r = dist(p, [c[0], c[1]]);
+            if r < c[3] {
+                phi += c[2] * (3.0 * c[3] * c[3] - r * r) / (2.0 * c[3] * c[3] * c[3]);
+            } else {
+                phi += c[2] / r;
+            }
+        }
+        for c in &items[solid + clouds..first_magnet] {
+            let (dx, dy) = (p[0] - c[0], p[1] - c[1]);
+            phi += c[2] / (dx * dx + dy * dy + c[3] * c[3]).sqrt().max(1e-4);
+        }
+        for a in &items[first_antenna..first_panel] {
+            let (dx, dy) = (p[0] - a[0], p[1] - a[1]);
+            let r = (dx * dx + dy * dy).sqrt().max(1e-4);
+            phi += (dx * a[2] + dy * a[3]) / (r * r * r);
+        }
+        let v3 = |v: [f32; 4]| [v[0], v[1], v[2]];
+        let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let len = |a: [f32; 3]| dot(a, a).sqrt();
+        let r3 = [p[0], p[1], 0.0];
+        for i in 0..params.counts2.w as usize {
+            let k = first_panel + 4 * i;
+            let cq = items[k];
+            let dc = len(sub(r3, v3(cq)));
+            if dc > params.panel_far {
+                phi += 2.0 * cq[3] / dc;
+                continue;
+            }
+            let (ta, tb, tc) = (items[k + 1], items[k + 2], items[k + 3]);
+            let (a, b, c) = (v3(ta), v3(tb), v3(tc));
+            if dc < 2.0 * tb[3] {
+                phi += 2.0 * ta[3] * panel_potential_f32(r3, a, b, c);
+            } else {
+                let w = |x: f32, y: f32, z: f32| {
+                    [
+                        (x * a[0] + y * b[0] + z * c[0]) / 6.0,
+                        (x * a[1] + y * b[1] + z * c[1]) / 6.0,
+                        (x * a[2] + y * b[2] + z * c[2]) / 6.0,
+                    ]
+                };
+                let (y1, y2, y3) = (w(4.0, 1.0, 1.0), w(1.0, 4.0, 1.0), w(1.0, 1.0, 4.0));
+                let s = 1.0 / len(sub(r3, y1)) + 1.0 / len(sub(r3, y2)) + 1.0 / len(sub(r3, y3));
+                phi += 2.0 * ta[3] * tc[3] * s / 3.0;
+            }
+        }
+        phi - params.uniform.x * (p[0] - params.origin.x)
+            - params.uniform.y * (p[1] - params.origin.y)
+    }
+
+    /// `panel_potential` of potential.wgsl in f32.
+    fn panel_potential_f32(r: [f32; 3], a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> f32 {
+        let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let cross = |a: [f32; 3], b: [f32; 3]| {
+            [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+            ]
+        };
+        let len = |a: [f32; 3]| dot(a, a).sqrt();
+        let norm = |a: [f32; 3]| {
+            let l = len(a);
+            [a[0] / l, a[1] / l, a[2] / l]
+        };
+        let n = norm(cross(sub(b, a), sub(c, a)));
+        let h = dot(n, sub(r, a));
+        let abs_h = h.abs();
+        let rho = [r[0] - n[0] * h, r[1] - n[1] * h, r[2] - n[2] * h];
+        let (mut pot, mut beta) = (0.0_f32, 0.0_f32);
+        for (p, q) in [(a, b), (b, c), (c, a)] {
+            let l = norm(sub(q, p));
+            let m = cross(l, n);
+            let p0 = dot(sub(p, rho), m);
+            let l_minus = dot(sub(p, rho), l);
+            let l_plus = dot(sub(q, rho), l);
+            let r_minus = len(sub(r, p));
+            let r_plus = len(sub(r, q));
+            let r0_sq = p0 * p0 + h * h;
+            if r0_sq > 1e-12 * (r_minus * r_minus + r_plus * r_plus) {
+                let f = if l_minus >= 0.0 {
+                    libm::logf((r_plus + l_plus) / (r_minus + l_minus))
+                } else if l_plus <= 0.0 {
+                    libm::logf((r_minus - l_minus) / (r_plus - l_plus))
+                } else {
+                    libm::logf((r_plus + l_plus) * (r_minus - l_minus) / r0_sq)
+                };
+                pot += p0 * f;
+                beta += libm::atanf(p0 * l_plus / (r0_sq + abs_h * r_plus))
+                    - libm::atanf(p0 * l_minus / (r0_sq + abs_h * r_minus));
+            }
+        }
+        pot - abs_h * beta
+    }
+
+    /// `magnetic_field` of potential.wgsl in f32 (B_z / b_ref).
+    fn magnetic_field_f32(params: &PotentialParams, items: &[[f32; 4]], p: [f32; 2]) -> f32 {
+        let first_magnet = (params.counts.x + params.counts.y + params.counts.z) as usize;
+        let first_loop = first_magnet + params.counts.w as usize;
+        let first_segment = first_loop + params.counts2.x as usize;
+        let dist =
+            |a: [f32; 2], b: [f32; 2]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+        let mut b = params.uniform.z;
+        for m in &items[first_magnet..first_loop] {
+            let r = dist(p, [m[0], m[1]]).max(1e-3);
+            b -= m[2] / (r * r * r);
+        }
+        for l in &items[first_loop..first_segment] {
+            let a = l[2];
+            let rho = dist(p, [l[0], l[1]]);
+            let alpha2 = ((a - rho) * (a - rho)).max(1e-8);
+            let beta2 = (a + rho) * (a + rho);
+            let (k, e) = elliptic_ke_f32(4.0 * a * rho / beta2, alpha2 / beta2);
+            b += 2.0 * l[3] / (alpha2 * beta2.sqrt()) * ((a * a - rho * rho) * e + alpha2 * k);
+        }
+        for i in 0..params.counts2.y as usize {
+            let s = items[first_segment + 2 * i];
+            let kappa = items[first_segment + 2 * i + 1][0];
+            let (ra, rb) = ([s[0] - p[0], s[1] - p[1]], [s[2] - p[0], s[3] - p[1]]);
+            let (la, lb) = (
+                (ra[0] * ra[0] + ra[1] * ra[1]).sqrt(),
+                (rb[0] * rb[0] + rb[1] * rb[1]).sqrt(),
+            );
+            let cross_z = ra[0] * rb[1] - ra[1] * rb[0];
+            let denom = (la * lb * (la * lb + ra[0] * rb[0] + ra[1] * rb[1])).max(1e-12);
+            b += kappa * cross_z * (la + lb) / denom;
+        }
+        let first_antenna = first_segment + 2 * params.counts2.y as usize;
+        let first_ferrite =
+            first_antenna + params.counts2.z as usize + 4 * params.counts2.w as usize;
+        let r3 = [p[0], p[1], 0.0_f32];
+        let len = |a: [f32; 3]| (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+        let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        let v3 = |v: [f32; 4]| [v[0], v[1], v[2]];
+        for i in 0..params.ferrite_panels as usize {
+            let k = first_ferrite + 4 * i;
+            let cq = items[k];
+            let dc = len(sub(r3, v3(cq)));
+            if dc > params.panel_far {
+                b -= 2.0 * cq[3] * cq[2] / (dc * dc * dc);
+                continue;
+            }
+            let (ta, tb, tc) = (items[k + 1], items[k + 2], items[k + 3]);
+            let (pa, pb, pc) = (v3(ta), v3(tb), v3(tc));
+            if dc < 2.0 * tb[3] {
+                b -= 2.0 * ta[3] * panel_grad_z_f32(r3, pa, pb, pc);
+            } else {
+                let w = |x: f32, y: f32, z: f32| {
+                    [
+                        (x * pa[0] + y * pb[0] + z * pc[0]) / 6.0,
+                        (x * pa[1] + y * pb[1] + z * pc[1]) / 6.0,
+                        (x * pa[2] + y * pb[2] + z * pc[2]) / 6.0,
+                    ]
+                };
+                let mut s = 0.0_f32;
+                for y in [w(4.0, 1.0, 1.0), w(1.0, 4.0, 1.0), w(1.0, 1.0, 4.0)] {
+                    let d = len(sub(r3, y));
+                    s += y[2] / (d * d * d);
+                }
+                b -= 2.0 * ta[3] * tc[3] * s / 3.0;
+            }
+        }
+        b
+    }
+
+    /// `panel_grad_z` of potential.wgsl in f32.
+    fn panel_grad_z_f32(r: [f32; 3], a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> f32 {
+        let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let cross = |a: [f32; 3], b: [f32; 3]| {
+            [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+            ]
+        };
+        let len = |a: [f32; 3]| dot(a, a).sqrt();
+        let norm = |a: [f32; 3]| {
+            let l = len(a);
+            [a[0] / l, a[1] / l, a[2] / l]
+        };
+        let n = norm(cross(sub(b, a), sub(c, a)));
+        let h = dot(n, sub(r, a));
+        let abs_h = h.abs();
+        let rho = [r[0] - n[0] * h, r[1] - n[1] * h, r[2] - n[2] * h];
+        let (mut gz, mut beta) = (0.0_f32, 0.0_f32);
+        for (p, q) in [(a, b), (b, c), (c, a)] {
+            let l = norm(sub(q, p));
+            let m = cross(l, n);
+            let p0 = dot(sub(p, rho), m);
+            let l_minus = dot(sub(p, rho), l);
+            let l_plus = dot(sub(q, rho), l);
+            let r_minus = len(sub(r, p));
+            let r_plus = len(sub(r, q));
+            let r0_sq = p0 * p0 + h * h;
+            if r0_sq > 1e-12 * (r_minus * r_minus + r_plus * r_plus) {
+                let f = if l_minus >= 0.0 {
+                    libm::logf((r_plus + l_plus) / (r_minus + l_minus))
+                } else if l_plus <= 0.0 {
+                    libm::logf((r_minus - l_minus) / (r_plus - l_plus))
+                } else {
+                    libm::logf((r_plus + l_plus) * (r_minus - l_minus) / r0_sq)
+                };
+                gz -= m[2] * f;
+                beta += libm::atanf(p0 * l_plus / (r0_sq + abs_h * r_plus))
+                    - libm::atanf(p0 * l_minus / (r0_sq + abs_h * r_minus));
+            }
+        }
+        let sign = if h > 0.0 {
+            1.0
+        } else if h < 0.0 {
+            -1.0
+        } else {
+            0.0
+        };
+        gz - n[2] * sign * beta
+    }
+
+    /// `elliptic_ke` of potential.wgsl in f32.
+    fn elliptic_ke_f32(m: f32, m1: f32) -> (f32, f32) {
+        let (mut a, mut b, mut c) = (1.0_f32, m1.sqrt(), m.sqrt());
+        let mut sum = 0.5 * c * c;
+        let mut p = 0.5_f32;
+        for _ in 0..12 {
+            let an = 0.5 * (a + b);
+            let bn = (a * b).sqrt();
+            c = 0.5 * (a - b);
+            a = an;
+            b = bn;
+            p *= 2.0;
+            sum += p * c * c;
+        }
+        let k = std::f32::consts::PI / (2.0 * a);
+        (k, k * (1.0 - sum))
+    }
+
+    /// A measured value PHYSICS.md quotes (DEC-22, as the physics tests' `common::measured`):
+    /// written to `target/measured/<id>` to `digits` significant digits, from where
+    /// `python scripts/measured.py update` puts it between the document's markers.
+    fn measured(id: &str, value: f64, digits: usize) {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/measured");
+        let sci = format!("{:.*e}", digits.saturating_sub(1), value);
+        let exp: i32 = sci
+            .split('e')
+            .nth(1)
+            .and_then(|e| e.parse().ok())
+            .unwrap_or(0);
+        let text = if (-3..4).contains(&exp) {
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_possible_wrap,
+                clippy::cast_sign_loss
+            )]
+            let decimals = (digits as i32 - 1 - exp).max(0) as usize;
+            format!("{value:.decimals$}")
+        } else {
+            sci
+        };
+        if std::fs::create_dir_all(&dir).is_ok() {
+            let _ = std::fs::write(dir.join(id), text);
+        }
+    }
+
+    /// The particle levels' maps against the physics (CLAUDE.md: every shown result agrees
+    /// with what is known independently, here the f64 field the flight flies in,
+    /// `LevelField::sample`): for every shipped particle level and flight, the potential map
+    /// (U/T₀ with its contours every quarter and the turning line) and the magnetic map
+    /// (B_z/b_ref, contours every quarter), the shader's sums emulated in f32
+    /// (`potential_3d_f32`, `magnetic_field_f32`) from `params`' items at the preview
+    /// resolution the map uses once the flight is in, at points on a 50 × 50 grid over the
+    /// board outside the solids. A level whose field changes in time (a circuit, a ramp) is
+    /// checked at the launch and at a quarter and a half of `t_max`. Required (set from what
+    /// shows, before measuring): `shows` below 1 everywhere: no contour or turning line a
+    /// pixel (0.01 cells, a zoomed view) off, no speckle, no colour off by a quarter of an
+    /// 8-bit step. It found (2026-11-29): the display mesh's electrodes up to 14 pixels off
+    /// the flight's next to them, the ferrites missing from the magnetic map (680), a
+    /// circuit's electrodes shown at their bias all flight long (3000), NaN on an
+    /// electrode's edge (the physics' `Panel::integrals`).
+    #[test]
+    #[allow(clippy::cast_precision_loss)]
+    fn particle_maps_agree_with_the_physics() {
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../levels");
+        let mut paths: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| level::is_level_file(p))
+            .collect();
+        paths.sort();
+        let (mut worst, mut failures, mut checked) = ((0.0_f64, String::new()), Vec::new(), 0);
+        for path in paths {
+            let name = path.file_stem().unwrap().to_string_lossy().to_string();
+            let level = level::Level::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            if level.is_tube() {
+                continue;
+            }
+            for flight in 0..level.flight_count() {
+                let (shot, d) = level.flight_of(flight);
+                let scn = level.scenario_at(
+                    shot,
+                    d,
+                    &level.reference_solution,
+                    physics::conductor::Resolution::Preview,
+                );
+                let times: &[f64] = if scn.field.drives.is_some() || scn.field.has_ramps() {
+                    &[0.0, 0.25, 0.5]
+                } else {
+                    &[0.0]
+                };
+                for &frac in times {
+                    let t = frac * level.physics.t_max;
+                    let (u, b, at) = particle_map_check(&level, &scn, t);
+                    checked += 1;
+                    let label = format!("{name} flight {flight} t {t}: {at}");
+                    for v in [u, b] {
+                        if v.is_nan() || v >= 1.0 {
+                            failures.push(label.clone());
+                        }
+                        if v > worst.0 {
+                            worst = (v, label.clone());
+                        }
+                    }
+                }
+            }
+        }
+        println!(
+            "{checked} maps; the worst {:.3} of what shows ({})",
+            worst.0, worst.1
+        );
+        measured("particle_maps_worst", worst.0, 2);
+        assert!(checked > 100, "{checked} maps checked");
+        assert!(failures.is_empty(), "maps off: {failures:#?}");
+    }
+
+    /// How far a map's f32 value `k32` (its contour variable: contours at the integers)
+    /// is from the physics' `k64` at (x, y), in units of what would show (> 1: it shows):
+    /// a contour or the turning line displaced by a pixel (`PIXEL` cells), a speckle of
+    /// half the pixel-to-pixel change, the colour `tanh(k/6)` by 2e-3 (a quarter of an
+    /// 8-bit step of its 0.55 range). A displacement or a speckle shows only where a
+    /// contour lies within its reach (the difference and two pixels' change of the
+    /// nearest level): elsewhere both values colour the pixel alike. Where the contours
+    /// crowd closer than 4 pixels the shader fades them out, and only the colour counts.
+    fn shows(k32: &dyn Fn(f64, f64) -> f64, k64: &dyn Fn(f64, f64) -> f64, x: f64, y: f64) -> f64 {
+        const PIXEL: f64 = 0.01;
+        let (a32, a64) = (k32(x, y), k64(x, y));
+        let colour = (libm::tanh(a32 / 6.0) - libm::tanh(a64 / 6.0)).abs() / 2e-3;
+        let (dx32, dx64) = (k32(x + PIXEL, y) - a32, k64(x + PIXEL, y) - a64);
+        let (dy32, dy64) = (k32(x, y + PIXEL) - a32, k64(x, y + PIXEL) - a64);
+        let fw = dx64.abs() + dy64.abs();
+        if fw > 0.25 || !fw.is_finite() {
+            return colour;
+        }
+        let noise = (dx32 - dx64).abs() + (dy32 - dy64).abs();
+        let reach = (a32 - a64).abs() + noise + 2.0 * fw;
+        if (a64 - libm::round(a64)).abs() > reach {
+            return colour;
+        }
+        let shift = (a32 - a64).abs() / (fw + 1e-3);
+        let speckle = noise / (0.5 * fw + 1e-3);
+        colour.max(shift).max(speckle)
+    }
+
+    /// One flight's potential and magnetic maps at flight time `t` against its f64 field,
+    /// on a grid over the board outside the solids: the worst of `shows` for each and where.
+    #[allow(clippy::cast_possible_truncation, clippy::too_many_lines)]
+    fn particle_map_check(
+        level: &level::Level,
+        scn: &Scenario<LevelField>,
+        t: f64,
+    ) -> (f64, f64, String) {
+        let kin = physics::dynamics::Kinematics::new(scn.particle.mass, scn.c);
+        let t_launch = kin.kinetic_energy(scn.p0);
+        let radii = (
+            level.physics.charge_radius,
+            level.physics.magnet_radius,
+            level.physics.antenna_radius,
+        );
+        let f = static_part(&scn.field);
+        let bounds = level.bounds();
+        let n = 50;
+        let grid = |i: u32, j: u32| {
+            (
+                bounds.min.x + (bounds.max.x - bounds.min.x) * (f64::from(i) + 0.5) / f64::from(n),
+                bounds.min.y + (bounds.max.y - bounds.min.y) * (f64::from(j) + 0.5) / f64::from(n),
+            )
+        };
+        let at = |x: f64, y: f64| physics::DVec3::new(x, y, 0.0);
+        // Launched at rest, the game's energy unit is the flight's peak kinetic energy: at
+        // most the largest drop of q φ on the board, used here.
+        let unit = if t_launch <= 0.0 {
+            let u0 = f.sample(scn.x0, t).phi;
+            let mut drop = 0.0_f64;
+            for j in 0..n {
+                for i in 0..n {
+                    let (x, y) = grid(i, j);
+                    drop = drop.max(scn.particle.charge * (u0 - f.sample(at(x, y), t).phi));
+                }
+            }
+            drop
+        } else {
+            t_launch
+        };
+        let (params, items) = super::params(scn, &[], radii, MapMode::Potential, unit, t);
+        let t0 = t_launch.max(unit).max(1e-300);
+        let (q, m) = (scn.particle.charge, scn.particle.moment);
+        let p_unit = kin
+            .momentum_from_kinetic_energy(t0, physics::DVec3::X)
+            .length();
+        let b_ref = if q != 0.0 {
+            (p_unit / (q.abs() * GYRO_REFERENCE)).max(1e-300)
+        } else if m != 0.0 {
+            t0 / m.abs()
+        } else {
+            1.0
+        };
+        // The shader's zero of a uniform field's potential is the launch point.
+        let e_shift = f
+            .external
+            .iter()
+            .map(|ext| ext.sample(physics::DVec3::ZERO, 0.0).e)
+            .sum::<physics::DVec3>()
+            .dot(scn.x0);
+        let u_a = {
+            let s = f.sample(scn.x0, t);
+            (q * (s.phi + e_shift) - m * s.b.z) / t0
+        };
+        let k64 = |x: f64, y: f64| {
+            let s = f.sample(at(x, y), t);
+            4.0 * ((q * (s.phi + e_shift) - m * s.b.z) / t0 - u_a)
+        };
+        let k32 = |x: f64, y: f64| {
+            let p = [x as f32, y as f32];
+            let phi = potential_3d_f32(&params, &items, p);
+            let mut u = params.phi_weight * phi - params.u_a;
+            if params.moment_weight != 0.0 {
+                u += params.moment_weight * magnetic_field_f32(&params, &items, p);
+            }
+            f64::from(4.0 * u)
+        };
+        let b64 = |x: f64, y: f64| 4.0 * f.sample(at(x, y), t).b.z / b_ref;
+        let b32 = |x: f64, y: f64| {
+            f64::from(4.0 * magnetic_field_f32(&params, &items, [x as f32, y as f32]))
+        };
+        // The solids the shader blacks out, and a margin of a pixel or two.
+        let mut solids: Vec<([f64; 2], f64)> = Vec::new();
+        for c in &items[..params.counts.x as usize] {
+            solids.push(([f64::from(c[0]), f64::from(c[1])], f64::from(c[3]) + 0.05));
+        }
+        for d in &f.dipoles {
+            solids.push(([d.position.x, d.position.y], radii.1 + 0.05));
+        }
+        for a in &f.antennas {
+            solids.push(([a.position.x, a.position.y], radii.2 + 0.05));
+        }
+        let wire = f64::from(params.origin.w) + 0.05;
+        let in_solid = |x: f64, y: f64| {
+            solids.iter().any(|(c, r)| (c[0] - x).hypot(c[1] - y) < *r)
+                || f.loops
+                    .iter()
+                    .any(|l| ((l.center.x - x).hypot(l.center.y - y) - l.radius).abs() < wire)
+                || f.polygons.iter().any(|poly| {
+                    let v = &poly.vertices;
+                    (0..v.len()).any(|i| {
+                        let (a, b) = (v[i], v[(i + 1) % v.len()]);
+                        let (abx, aby) = (b.x - a.x, b.y - a.y);
+                        let s = (((x - a.x) * abx + (y - a.y) * aby) / (abx * abx + aby * aby))
+                            .clamp(0.0, 1.0);
+                        (a.x + s * abx - x).hypot(a.y + s * aby - y) < wire
+                    })
+                })
+        };
+        let (mut worst_u, mut worst_b) = ((0.0_f64, (0.0, 0.0)), (0.0_f64, (0.0, 0.0)));
+        for j in 0..n {
+            for i in 0..n {
+                let (x, y) = grid(i, j);
+                if in_solid(x, y) {
+                    continue;
+                }
+                if params.phi_weight != 0.0 || params.moment_weight != 0.0 {
+                    let r = shows(&k32, &k64, x, y);
+                    if r.is_nan() || r > worst_u.0 {
+                        worst_u = (r, (x, y));
+                    }
+                }
+                let r = shows(&b32, &b64, x, y);
+                if r.is_nan() || r > worst_b.0 {
+                    worst_b = (r, (x, y));
+                }
+            }
+        }
+        (
+            worst_u.0,
+            worst_b.0,
+            format!(
+                "potential {:.2e} at ({:.1}, {:.1}), magnetic {:.2e} at ({:.1}, {:.1})",
+                worst_u.0, worst_u.1.0, worst_u.1.1, worst_b.0, worst_b.1.0, worst_b.1.1
+            ),
+        )
+    }
+
+    /// The tube levels' maps against the run's own field (CLAUDE.md: a shown result is
+    /// judged against what it is shown beside; here the field arrows drawn over the map,
+    /// `TubeRun::e_at`, and the probe's `field_at`, on the frame the map draws): for every
+    /// shipped tube level, a run to t = 1 at the preview's resolution, its last frame merged
+    /// as the map merges it (`map_frame`), the potential map (the carriers' energy, contours
+    /// every quarter of its unit) and the electric map (|E| over its unit, the 99th
+    /// percentile, contours every quarter decade, nothing below 1.5 decades) emulated in f32
+    /// from `tube_params`' items, at points on a 30 × 30 grid over the drawn area outside the
+    /// metals by a cell (inside, the probe, the arrows and the map each show another
+    /// realisation of the macroparticles' noise about a nearly zero mean). Required (from
+    /// what shows, as `particle_maps_agree_with_the_physics`): `shows` below 1. It found
+    /// (2026-11-30): the particles softened as `log(r² + ε²)`, never Coulomb's, where the run
+    /// takes rods (4 to 1350 times what shows on every vacuum tube); the board's uniform
+    /// field and an AC solenoid's induced field missing; the f32 sums of large cancelling
+    /// terms (the segments' closed form far away, the line charges' logarithms, a metal's net
+    /// charge against its screening) speckling the contours of levels whose potential's unit
+    /// is small, and the background lumps' f32 charges, all rounded alike, off by 1e-5 in
+    /// total (Eddy currents 29, Field-tuned damping 14, Eddy silicon 3.2).
+    #[test]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        clippy::too_many_lines
+    )]
+    fn tube_maps_agree_with_the_run() {
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../levels");
+        let mut paths: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| level::is_level_file(p))
+            .collect();
+        paths.sort();
+        let (mut worst, mut failures, mut checked) = ((0.0_f64, String::new()), Vec::new(), 0);
+        let mut merged_off = (0.0_f64, String::new());
+        for path in paths {
+            let name = path.file_stem().unwrap().to_string_lossy().to_string();
+            let level = level::Level::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let Some(spec) = level.tube.as_ref() else {
+                continue;
+            };
+            let run = level.tube_run(&level.reference_solution, 1, 1.0);
+            let raw = run.frames.last().unwrap();
+            let binned = map_frame(raw);
+            let (params, items) = tube_params(
+                &run,
+                &binned,
+                raw,
+                spec.cathode,
+                spec.charge_per_mass.signum(),
+                false,
+                1.0,
+                1.0,
+                1.5,
+                false,
+            );
+            let segs = &items[..2 * params.line_segments as usize];
+            let charges =
+                &items[2 * params.line_segments as usize..][..params.line_charges as usize];
+            let at = |x: f64, y: f64| physics::DVec3::new(x, y, 0.0);
+            let phi32 = |x: f64, y: f64| {
+                let p = [x as f32, y as f32];
+                tube_potential_f32(&params, segs, charges, p)
+                    - params.uniform.x * (p[0] - params.origin.x)
+                    - params.uniform.y * (p[1] - params.origin.y)
+            };
+            let e32 = |x: f64, y: f64| tube_field_f32(&params, segs, charges, [x as f32, y as f32]);
+            let (pw, ua) = (f64::from(params.phi_weight), f64::from(params.u_a));
+            let k32 =
+                |x: f64, y: f64| f64::from(4.0 * (params.phi_weight * phi32(x, y) - params.u_a));
+            let k64 = |x: f64, y: f64| 4.0 * (pw * run.field_at(&binned, at(x, y)).0 - ua);
+            let k_raw = |x: f64, y: f64| 4.0 * (pw * run.field_at(raw, at(x, y)).0 - ua);
+            let bounds = level.bounds();
+            let n = 30;
+            let grid = |i: u32, j: u32| {
+                (
+                    bounds.min.x
+                        + (bounds.max.x - bounds.min.x) * (f64::from(i) + 0.5) / f64::from(n),
+                    bounds.min.y
+                        + (bounds.max.y - bounds.min.y) * (f64::from(j) + 0.5) / f64::from(n),
+                )
+            };
+            let mut mags: Vec<f64> = (0..n * n)
+                .map(|k| {
+                    let (x, y) = grid(k % n, k / n);
+                    run.e_at(&binned, at(x, y)).length()
+                })
+                .collect();
+            mags.sort_by(f64::total_cmp);
+            let e_ref = mags[(0.99 * f64::from(n * n)) as usize].max(1e-30);
+            let ke = |e: f64| 4.0 * libm::log10((e / e_ref).max(1e-30)).max(-1.5);
+            let ke32 = |x: f64, y: f64| {
+                let (ex, ey) = e32(x, y);
+                ke(f64::from(ex).hypot(f64::from(ey)))
+            };
+            let ke64 = |x: f64, y: f64| ke(run.e_at(&binned, at(x, y)).length());
+            let near_metal = |x: f64, y: f64| {
+                run.metals.iter().any(|m| {
+                    m.pieces().iter().any(|(lo, hi)| {
+                        x > lo.x - 1.0 && x < hi.x + 1.0 && y > lo.y - 1.0 && y < hi.y + 1.0
+                    })
+                })
+            };
+            let (mut u, mut e, mut r) = (0.0_f64, 0.0_f64, 0.0_f64);
+            for j in 0..n {
+                for i in 0..n {
+                    let (x, y) = grid(i, j);
+                    if near_metal(x, y) {
+                        continue;
+                    }
+                    for (w, v) in [
+                        (&mut u, shows(&k32, &k64, x, y)),
+                        (&mut e, shows(&ke32, &ke64, x, y)),
+                        (&mut r, shows(&k64, &k_raw, x, y)),
+                    ] {
+                        if v.is_nan() || v > *w {
+                            *w = v;
+                        }
+                    }
+                }
+            }
+            checked += 1;
+            let label = format!("{name}: potential {u:.2e}, electric {e:.2e}");
+            if u.is_nan() || e.is_nan() || u >= 1.0 || e >= 1.0 {
+                failures.push(label.clone());
+            }
+            if u.max(e) > worst.0 {
+                worst = (u.max(e), label);
+            }
+            if r > merged_off.0 {
+                merged_off = (r, name.clone());
+            }
+        }
+        println!(
+            "{checked} tube levels; the worst {:.3} of what shows ({}); the merged frame against \
+             every particle (the probe's): up to {:.1} ({})",
+            worst.0, worst.1, merged_off.0, merged_off.1
+        );
+        measured("tube_maps_worst", worst.0, 2);
+        measured("tube_maps_merged_off", merged_off.0, 2);
+        assert!(checked >= 30, "{checked} tube levels checked");
+        assert!(failures.is_empty(), "maps off: {failures:#?}");
+    }
+
+    /// `tube_field` of potential.wgsl in f32, with the uniform and induced fields
+    /// (`electric_colour`).
+    fn tube_field_f32(
+        params: &PotentialParams,
+        segs: &[[f32; 4]],
+        charges: &[[f32; 4]],
+        p: [f32; 2],
+    ) -> (f32, f32) {
+        let (mut ex, mut ey) = (0.0_f32, 0.0_f32);
+        for k in 0..segs.len() / 2 {
+            let (s, q) = (segs[2 * k], segs[2 * k + 1]);
+            if q[1] < 0.0 {
+                continue;
+            }
+            let (dx, dy) = (s[2] - s[0], s[3] - s[1]);
+            let l = (dx * dx + dy * dy).sqrt();
+            let t = [dx / l, dy / l];
+            let n = [-t[1], t[0]];
+            let r = [p[0] - s[0], p[1] - s[1]];
+            let u = r[0] * t[0] + r[1] * t[1];
+            let v = r[0] * n[0] + r[1] * n[1];
+            let w1 = u - l;
+            let s0 = (u * u + v * v).max(1e-12);
+            let s1 = (w1 * w1 + v * v).max(1e-12);
+            let ev = if v.abs() > 1e-9 {
+                2.0 * (libm::atanf(u / v) - libm::atanf(w1 / v))
+            } else {
+                0.0
+            };
+            let eu = libm::logf(s0) - libm::logf(s1);
+            ex += q[0] * (eu * t[0] + ev * n[0]);
+            ey += q[0] * (eu * t[1] + ev * n[1]);
+        }
+        for c in charges.iter().filter(|c| c[3] >= 0.0) {
+            let (dx, dy) = (p[0] - c[0], p[1] - c[1]);
+            let w = c[2] * 2.0 / (dx * dx + dy * dy).max(c[3]);
+            ex += w * dx;
+            ey += w * dy;
+        }
+        let ind = params.induced;
+        ex += params.uniform.x + ind.z * (p[1] - ind.y);
+        ey += params.uniform.y + ind.z * (ind.x - p[0]);
+        (ex, ey)
+    }
+
+    /// `tube_potential` of potential.wgsl in f32: the segments and the line charges by
+    /// groups against the reference, its total charge's term added last.
+    fn tube_potential_f32(
+        params: &PotentialParams,
+        segs: &[[f32; 4]],
+        charges: &[[f32; 4]],
+        p: [f32; 2],
+    ) -> f32 {
+        let (dx, dy) = (p[0] - params.reference.x, p[1] - params.reference.y);
+        let r02 = (dx * dx + dy * dy).max(1e-6);
+        let phi = tube_segments_potential_f32(segs, p, r02);
+        phi + tube_charges_potential_f32(charges, p, r02) - params.reference.z * libm::logf(r02)
+    }
+
+    /// The segments' part of `tube_potential` (potential.wgsl) in f32: by groups, each
+    /// segment against its group's reference (`segment_potential_rel`), the sums apart.
+    fn tube_segments_potential_f32(segs: &[[f32; 4]], p: [f32; 2], r02: f32) -> f32 {
+        let (mut re2, mut groups, mut members) = (1.0_f32, 0.0_f32, 0.0_f32);
+        for k in 0..segs.len() / 2 {
+            let (s, q) = (segs[2 * k], segs[2 * k + 1]);
+            if q[1] < 0.0 {
+                let (dx, dy) = (p[0] - s[0], p[1] - s[1]);
+                re2 = (dx * dx + dy * dy).max(1e-6);
+                groups -= q[0] * libm::logf(re2 / r02);
+                continue;
+            }
+            let (a, b) = ([s[0], s[1]], [s[2], s[3]]);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let l = (dx * dx + dy * dy).sqrt();
+            let m = [p[0] - 0.5 * (a[0] + b[0]), p[1] - 0.5 * (a[1] + b[1])];
+            let r2 = m[0] * m[0] + m[1] * m[1];
+            let term = if r2 <= 16.0 * l * l {
+                line_segment_potential_f32(p, a, b) + l * libm::logf(re2)
+            } else {
+                let um = (m[0] * dx + m[1] * dy) / l;
+                let c2 = (2.0 * um * um - r2) / r2;
+                let c4 = 2.0 * c2 * c2 - 1.0;
+                let x2 = 0.25 * l * l / r2;
+                -l * (libm::logf(r2 / re2) - x2 * c2 / 3.0 - 0.1 * x2 * x2 * c4)
+            };
+            members += q[0] * term;
+        }
+        members + groups
+    }
+
+    /// `line_segment_potential` of potential.wgsl in f32.
+    fn line_segment_potential_f32(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let l = (d[0] * d[0] + d[1] * d[1]).sqrt();
+        let t = [d[0] / l, d[1] / l];
+        let r = [p[0] - a[0], p[1] - a[1]];
+        let u = r[0] * t[0] + r[1] * t[1];
+        let v = r[0] * -t[1] + r[1] * t[0];
+        let (w0, w1) = (u, u - l);
+        let s0 = (w0 * w0 + v * v).max(1e-12);
+        let s1 = (w1 * w1 + v * v).max(1e-12);
+        let mut g0 = w0 * libm::logf(s0) - 2.0 * w0;
+        let mut g1 = w1 * libm::logf(s1) - 2.0 * w1;
+        if v.abs() > 1e-9 {
+            g0 += 2.0 * v * libm::atanf(w0 / v);
+            g1 += 2.0 * v * libm::atanf(w1 / v);
+        }
+        -(g0 - g1)
     }
 
     /// The segments' field in `tube_field` (potential.wgsl): the derivatives of

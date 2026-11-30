@@ -1340,7 +1340,8 @@ fn contents(ui: &mut egui::Ui, game: &mut Game, radiation: &crate::radiation::Ra
         Some(MapMode::Potential) if time_dependent => (
             "Red uphill, blue downhill (the static part)",
             "Red: uphill for this shot's particle, blue: downhill (the static part of the \
-             field; plates and coils driven by circuits as they are at t = 0). No dark \
+             field; plates and coils driven by circuits and ramped coils as they are at the \
+             time shown, at the launch with the animation off). No dark \
              region: the time-dependent fields (a ramped or driven coil's induced field, \
              driven plates, antennas, waves) do work on the particle, so energy \
              conservation forbids nothing here.",
@@ -1351,22 +1352,23 @@ fn contents(ui: &mut egui::Ui, game: &mut Game, radiation: &crate::radiation::Ra
              Dark: forbidden by energy conservation for every particle shown (all shots \
              with \"show all\"; a beam counts with its most energetic particle). The \
              flight's own static field, with the disturbance shown and magnets: exact for \
-             charges, clouds, coils, antennas and stray fields; metal from its picture \
-             model (spheres to about 1e-4, electrodes on a coarser mesh, within about 0.5 % \
-             of their potential). With interacting beam particles only a guide, since \
-             they exchange energy.",
+             charges, clouds, coils, antennas and stray fields; metal as the flight has it \
+             once its preview is in (electrodes on its mesh: within a pixel of that field \
+             everywhere; a coarser mesh for the moment before). With interacting beam \
+             particles only a guide, since they exchange energy.",
         ),
         Some(MapMode::Magnetic) if shot.particle.charge == 0.0 && shot.particle.moment != 0.0 => (
             "B_z: orange out of the plane, teal into it",
-            "B perpendicular to the plane. Orange: out of the plane, teal: into it. \
-             Value 1 = field in which this particle's magnetic energy |m B| equals T₀; \
-             contours every 0.25.",
+            "B perpendicular to the plane (magnets, coils and the ferrites they \
+             magnetize). Orange: out of the plane, teal: into it. Value 1 = field in which \
+             this particle's magnetic energy |m B| equals T₀; contours every 0.25.",
         ),
         Some(MapMode::Magnetic) => (
             "B_z: orange out of the plane, teal into it",
-            "B perpendicular to the plane. Orange: out of the plane, teal: into it. \
-             Value 1 = field in which this particle circles with a 5-cell radius; \
-             contours every 0.25.",
+            "B perpendicular to the plane (magnets, coils and the ferrites they \
+             magnetize; driven and ramped coils at the time shown). Orange: out of the \
+             plane, teal: into it. Value 1 = field in which this particle circles with a \
+             5-cell radius; contours every 0.25.",
         ),
         Some(MapMode::Waves) => (
             "Antennas' and waves' fields: colour B_z, arrows E",
@@ -1381,7 +1383,8 @@ fn contents(ui: &mut egui::Ui, game: &mut Game, radiation: &crate::radiation::Ra
             "The total field at the animation time: level charges, magnets and coils, \
              antennas, waves and disturbances, and the particle's own field (retarded, \
              Liénard–Wiechert). The static part is computed in double precision on 6 \
-             points per cell and interpolated between them (metal from its picture model); \
+             points per cell and interpolated between them (metal from its picture model; \
+             driven plates and coils at the time shown); \
              antennas, waves and the particle are evaluated per pixel. The particle's field \
              is usually far weaker than the electrodes'; raise the range to see it. Colour: \
              B_z or |E| on the chosen scale (bar above); arrows: E.",

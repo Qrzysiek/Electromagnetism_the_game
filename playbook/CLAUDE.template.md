@@ -134,7 +134,10 @@ it works and how it is validated, `README.md` how to run it.
   cannot judge it: then take a set of approximations whose domains together cover the
   system as far as possible. A disagreement is resolved, never explained away: name what
   the approximation neglects, predict how that would show, test the prediction; if it
-  fails, the result is wrong.
+  fails, the result is wrong. A shown result is judged against what it is shown beside
+  (a drawn path, a reading, another view), at the same state and time and with every
+  source that model has, in units of what shows (a pixel, a colour step), not by a
+  fraction that sounds small; disclosing a gap does not resolve it.
 - New guides from failures (P-19): when an error escapes the checks or a guide is shown
   wrong or incomplete, generalize instead of patching: find the independent knowledge that
   would have exposed the error and why the guides did not; widen from the instance to its

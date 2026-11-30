@@ -31,14 +31,27 @@ impl Level {
     }
 
     /// One flight's scenario (shot, disturbance) with metal at display resolution (for
-    /// pictures: potential map, field lines, field views).
+    /// pictures before the flight's own field is built: the display mesh's electrodes are
+    /// up to a dozen pixels off the preview's next to them, 2026-11-29).
     pub fn display_scenario(
         &self,
         shot: usize,
         disturbance: usize,
         player: &[Element],
     ) -> Scenario<LevelField> {
-        let (field, obstacles) = self.field_at(player, Resolution::Display);
+        self.scenario_at(shot, disturbance, player, Resolution::Display)
+    }
+
+    /// One flight's scenario (shot, disturbance) with metal at `resolution`: the pictures'
+    /// at `Resolution::Preview` are of the field the flight shown flies in.
+    pub fn scenario_at(
+        &self,
+        shot: usize,
+        disturbance: usize,
+        player: &[Element],
+        resolution: Resolution,
+    ) -> Scenario<LevelField> {
+        let (field, obstacles) = self.field_at(player, resolution);
         self.scenario_with(shot, disturbance, field, obstacles)
     }
 

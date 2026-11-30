@@ -428,6 +428,13 @@ For an interactive simulation or educational game (this project's levels):
   - The first rules written after the map bug named its particulars (harmonic potentials,
     f32 budgets, displays): the owner judged them too specific to catch the next error of
     the kind, and asked for the approach, and for the rule that generates such guides.
+  - The audit that followed (2026-11-29) found a map drawn from a coarser model than the
+    path drawn over it: its error had been measured and disclosed in the legend as a small
+    fraction of a potential, yet put the turning line a dozen pixels off the path; the
+    same map left out a source kind added later and froze a time-dependent one. Hence the
+    rule's addition: judge a shown result against what it is shown beside, at the same
+    state and time and with every source, in units of what shows; a disclosed gap is not a
+    resolved one.
 - **Alternatives:** a growing list of specific rules, one per failure (each catches its
   instance and little else, and the list hides the principle); leaving displays out of
   validation ("visual only": how the map bug lived).

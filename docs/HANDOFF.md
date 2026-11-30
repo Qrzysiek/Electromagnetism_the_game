@@ -1,14 +1,66 @@
-# Handoff (2026-11-28): where the work stands and what comes next
+# Handoff (2026-11-29): where the work stands and what comes next
 
 Read this instead of the previous sessions' transcripts. Project rules: `CLAUDE.md`; the
 self-field plan and its log: `docs/DARWIN.md` §4–5; the metals' plan: `docs/DRUDE.md`
-"Implementation plan"; decisions: `docs/DECISIONS.md` (DEC-53 the latest).
+"Implementation plan"; decisions: `docs/DECISIONS.md` (DEC-55 the latest).
 
 Levels are named here, not numbered: the numbers move when a level is added (the Corbino
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
 quoted (#34, #61) are a past session's list, kept as labels only.
 
-## Start here (the session of 2026-11-28: the uniform field validated, put on the player's supply, and Plasma resonance built)
+## Start here (the session of 2026-11-29: the audit's first part, the particle levels' maps)
+
+**State.** `worktree-tubes-next`, two commits past `origin/main` (`fe44f55`): the physics'
+panel edge (`20690b9`) and the maps (DEC-55, DEC-56). Not pushed: a push needs the owner's leave, and the
+heavy run (`python scripts/affected.py run`: every level, ~25 min; the physics changed, in
+a branch no flight reaches, so every golden hash should hold) comes first.
+
+The audit's method (CLAUDE.md's agreement rule): emulate what is shown (the shader's f32
+sums from its items) and compare it with the model it is shown beside (the flight's f64
+field), in units of what shows (a pixel at 0.01 cells, a speckle, a quarter of an 8-bit
+colour step). For the particle levels' potential and magnetic maps:
+`particle_maps_agree_with_the_physics` (fast tier, 36 s; 195 maps, at most 0.57). It found:
+
+1. **The display mesh** (1-cell electrode panels) 1.2–14 times what shows off the flight's
+   preview field next to electrodes (Shielding 14, Beam pipe 12; the preview within 1.3 of
+   the verification mesh). The maps, field lines, total view and probe now use the preview
+   mesh once the flight is in (cached systems); the shader sums far panels (beyond 8 panel
+   sizes) as centroid charges to keep its cost (GPU 1.4–1.5× the old map). DEC-55.
+2. **Ferrites missing** from the magnetic map (680): now in the shader (`ferrite_field`).
+3. **A circuit's electrodes at their bias** all flight long (Pulse sorter 3000, its
+   charged plates never drawn), ramped coils at t = 0: the maps, the probe and the total
+   view's static grid (split by parts, summed at the time; `static_parts_sum_to_the_field`)
+   now follow the flight time shown.
+4. **NaN in `Panel::integrals`** on an electrode's edge (`0 · ∞`; ∞ within ~1e-6 beside
+   it): the identity form there, the old form kept bit for bit elsewhere (test P4).
+
+The guide amended (CLAUDE.md, playbook P-19): a shown result is judged against what it is
+shown beside, at the same state and time, with every source, in units of what shows; a
+disclosed gap is not a resolved one (DEC-50's history).
+
+**The tube levels' maps (2026-11-30, DEC-56):** against the run's own field (the probe's
+`field_at`, the arrows' `e_at`) on the frame drawn, `tube_maps_agree_with_the_run` (fast
+tier, ~25 s; 33 levels, at most 0.72): rods instead of the softening (4–1350 on every
+vacuum tube), the uniform and induced fields added, the f32 sums by reference (Eddy
+currents 29, Field-tuned damping 14, Eddy silicon 3.2). **Open, next:** the merged frame
+(map, arrows) against every particle (probe): up to 739 a cell outside a metal
+(Self-inductance; the bins lose their quadrupoles); choose between the probe on the merged
+frame (saying so) and lumps that keep the second moments.
+
+**Next in the audit** (the rest of the class, same method):
+- the radiation view (`radiation.wgsl`): the near field against the static one, the far
+  field 1/R with the dipole pattern, against `physics::lienard` in f64;
+- the tube magnetic and energy-flow maps (the em grid's interpolation; the quasi-static
+  limit of the FDTD field against Biot–Savart of the run's currents);
+- the numbers shown: the probe's lines, the plots, the scales panel (`scales.rs`: its
+  qEℓ/kT and ω/ω_p against the run's fields), the reality remarks' and level texts'
+  figures, the level documents' numbers not yet compared with the game's;
+- the physics tests whose reference is a single model (a second regime where one model
+  cannot judge, as U4 needed the kinetic theory).
+Field lines on the preview mesh take about twice as long (Tune the lens 9.1 s on its own
+thread, 5 s before; Power supply 2.0 s, 0.9): a candidate for the shader's far-field rule on the CPU.
+
+## The session of 2026-11-28: the uniform field validated, put on the player's supply, and Plasma resonance built
 
 **State.** `worktree-tubes-next` is three commits past `origin/main` (`5dbcb92`, pushed by the
 owner's leave at the session's start): `eb91493` U4, `bf78797` the field's supply, `9094bc6`
@@ -42,7 +94,7 @@ none of 131 selected), ready to push on the owner's word.
    its difficulty (`generator analyze`, too slow on metal levels: none of the recent ones has
    it), a level document.
 
-**First: the audit the new rules ask for** (CLAUDE.md, the owner, 2026-11-28: agreement
+**The audit the new rules ask for** (begun 2026-11-29, above; CLAUDE.md, the owner, 2026-11-28: agreement
 with what is known independently; new guides from failures). The class the map bug belongs
 to: a result checked only by the method that produced it. The tube maps' f32 rounding is
 found and fixed (DEC-54, test `tube_map_rounding_stays_below_what_shows`). The other places

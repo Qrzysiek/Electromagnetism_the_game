@@ -249,9 +249,27 @@ fn slice_fields(game: &Game, at: DVec3) -> Option<Section> {
     if *revision != game.sent_revision {
         return None;
     }
-    let s = field.sample(at, 0.0);
+    // A circuit or a ramped coil changes the field: at the time shown (the active shot's
+    // launch plus the animation's flight time; its launch when the animation is off), as
+    // the maps draw it. The field's own clock is the lab's.
+    let t = if field.is_static() {
+        0.0
+    } else {
+        let launch = game
+            .editor
+            .level
+            .shots
+            .get(game.active_shot)
+            .map_or(0.0, |s| s.launch.time);
+        launch + if game.animate { game.anim_time } else { 0.0 }
+    };
+    let s = field.sample(at, t);
     Some(Section {
-        title: "Fields (at t = 0)".into(),
+        title: if field.is_static() {
+            "Fields (static)".into()
+        } else {
+            format!("Fields (at t = {})", fmt_num(t))
+        },
         lines: vec![
             format!("E = {}", vector(s.e)),
             format!("B = {} along z", fmt_num(s.b.z)),

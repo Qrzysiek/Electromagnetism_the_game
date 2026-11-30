@@ -47,6 +47,11 @@ struct Params {
     // it still coloured.
     e_ref: f32,
     e_decades: f32,
+    // Electrode and ferrite panels farther than this from a pixel are summed as point
+    // sources at their centroids (eight of the meshes' largest panel sizes).
+    panel_far: f32,
+    // Ferrite panels (magnetic surface charge), after the electrode panels.
+    ferrite_panels: u32,
     // Tube levels: the particles as a glow of their charge's density (z > 0): x = 1/(2 s^2)
     // of a Gaussian of width s, y and w = 1/(|q| at full glow) of the negative and the
     // positive particles, z = 1 + the number of line charges that glow (the first ones;
@@ -57,6 +62,12 @@ struct Params {
     // decades coloured (f32 bits).
     grid: vec4<f32>,
     grid_n: vec4<u32>,
+    // Tube levels with an AC solenoid: the field its changing B induces, circulating about
+    // its axis (x, y): E = s (y - a_y, -(x - a_x)) with s = z (half of dB/dt); no potential.
+    induced: vec4<f32>,
+    // Tube levels: the reference of the potential's groups (`tube_potential`): a point
+    // (x, y), the board's centre, and the total charge z of the segments and line charges.
+    reference: vec4<f32>,
 };
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> params: Params;
@@ -64,9 +75,13 @@ struct Params {
 // (x, y, Q, radius), clouds (x, y, Q, R), induced charges (x, y, Q, z), magnets
 // (x, y, mu / b_ref, radius), coils (x, y, radius, kappa / b_ref), segments (two each:
 // (ax, ay, bx, by), (kappa / b_ref, 0, 0, 0)), static antennas (x, y, px, py), electrode
-// panels (three each: (a, sigma), (b, size), (c, area)), charged segments of a
+// panels (four each: (centroid, sigma area), (a, sigma), (b, size), (c, area): a far
+// panel reads only the first), ferrite panels (the same, sigma their magnetic surface
+// charge / b_ref, the mirror's opposite), charged segments of a
 // z-invariant level (two each: (ax, ay, bx, by), (sigma, 0, 0, 0)), line charges
-// (x, y, lambda, epsilon^2: softening).
+// (x, y, lambda, epsilon^2: the rods' radius squared), the metals' after a header
+// (x, y, Q_m, -1e30): their centre and total charge, then by cell, each cell's after a
+// header (x, y, Q_c, -epsilon^2): its centre and net charge.
 @group(#{MATERIAL_BIND_GROUP}) @binding(1) var<storage, read> items: array<vec4<f32>>;
 
 fn first_cloud() -> u32 {
@@ -90,8 +105,11 @@ fn first_antenna() -> u32 {
 fn first_panel() -> u32 {
     return first_antenna() + params.counts2.z;
 }
+fn first_ferrite() -> u32 {
+    return first_panel() + 4u * params.counts2.w;
+}
 fn first_line_segment() -> u32 {
-    return first_panel() + 3u * params.counts2.w;
+    return first_ferrite() + 4u * params.ferrite_panels;
 }
 fn first_line_charge() -> u32 {
     return first_line_segment() + 2u * params.line_segments;
@@ -275,6 +293,87 @@ fn panel_potential(r: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> f3
     return pot - abs_h * beta_sum;
 }
 
+// d/dz of the potential of a uniformly charged triangle (unit density) at r (the z part
+// of physics::panel's gradient, -sum m f - n sign(h) beta, with f as in panel_potential;
+// 0 on an edge's line, where f diverges).
+fn panel_grad_z(r: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> f32 {
+    let n = normalize(cross(b - a, c - a));
+    let h = dot(n, r - a);
+    let abs_h = abs(h);
+    let rho = r - n * h;
+    var gz = 0.0;
+    var beta_sum = 0.0;
+    for (var e = 0; e < 3; e = e + 1) {
+        var p = a;
+        var q = b;
+        if (e == 1) {
+            p = b;
+            q = c;
+        } else if (e == 2) {
+            p = c;
+            q = a;
+        }
+        let l = normalize(q - p);
+        let m = cross(l, n);
+        let p0 = dot(p - rho, m);
+        let l_minus = dot(p - rho, l);
+        let l_plus = dot(q - rho, l);
+        let r_minus = length(r - p);
+        let r_plus = length(r - q);
+        let r0_sq = p0 * p0 + h * h;
+        if (r0_sq > 1e-12 * (r_minus * r_minus + r_plus * r_plus)) {
+            var f = 0.0;
+            if (l_minus >= 0.0) {
+                f = log((r_plus + l_plus) / (r_minus + l_minus));
+            } else if (l_plus <= 0.0) {
+                f = log((r_minus - l_minus) / (r_plus - l_plus));
+            } else {
+                f = log((r_plus + l_plus) * (r_minus - l_minus) / r0_sq);
+            }
+            gz = gz - m.z * f;
+            beta_sum = beta_sum + atan(p0 * l_plus / (r0_sq + abs_h * r_plus))
+                - atan(p0 * l_minus / (r0_sq + abs_h * r_minus));
+        }
+    }
+    return gz - n.z * sign(h) * beta_sum;
+}
+
+// The ferrites' B_z / b_ref at p (z = 0): each panel with magnetic surface charge sigma and
+// its mirror with -sigma give B = -sigma grad(I - I_mirror), in the plane (0, 0,
+// -2 sigma dI/dz) (physics::bem::Ferrites::field); exactly within two panel sizes, by the
+// three-point rule to `panel_far`, as a point source at the centroid beyond.
+fn ferrite_field(p: vec2<f32>) -> f32 {
+    let r3 = vec3<f32>(p, 0.0);
+    var bz = 0.0;
+    for (var i = 0u; i < params.ferrite_panels; i = i + 1u) {
+        let k = first_ferrite() + 4u * i;
+        let cq = items[k];
+        let d = r3 - cq.xyz;
+        let dc = length(d);
+        // d/dz (1/R) at z = 0: y_z / R^3.
+        if (dc > params.panel_far) {
+            bz = bz - 2.0 * cq.w * cq.z / (dc * dc * dc);
+            continue;
+        }
+        let ta = items[k + 1u];
+        let tb = items[k + 2u];
+        let tc = items[k + 3u];
+        if (dc < 2.0 * tb.w) {
+            bz = bz - 2.0 * ta.w * panel_grad_z(r3, ta.xyz, tb.xyz, tc.xyz);
+        } else {
+            let y1 = (4.0 * ta.xyz + tb.xyz + tc.xyz) / 6.0;
+            let y2 = (ta.xyz + 4.0 * tb.xyz + tc.xyz) / 6.0;
+            let y3 = (ta.xyz + tb.xyz + 4.0 * tc.xyz) / 6.0;
+            let d1 = distance(r3, y1);
+            let d2 = distance(r3, y2);
+            let d3 = distance(r3, y3);
+            let s = y1.z / (d1 * d1 * d1) + y2.z / (d2 * d2 * d2) + y3.z / (d3 * d3 * d3);
+            bz = bz - 2.0 * ta.w * tc.w * s / 3.0;
+        }
+    }
+    return bz;
+}
+
 // The electric potential of the static sources at p (z = 0).
 // The potential of every static source: the 3D ones, a tube level's segments and line
 // charges, the uniform stray field.
@@ -286,12 +385,19 @@ fn potential(p: vec2<f32>) -> f32 {
 // The tube terms' field, summed term by term (the electric map's; differencing their
 // potential over 0.04 magnified its f32 rounding: 2026-11-28): a charged segment's, the
 // derivatives of `line_segment_potential` (along it ln(s0/s1), across it
-// 2[atan(w0/v) - atan(w1/v)]), and a line charge's 2 lambda d/(d^2 + epsilon^2).
+// 2[atan(w0/v) - atan(w1/v)]), and a line charge's as a uniformly charged rod of radius
+// epsilon, 2 lambda d / max(d^2, epsilon^2): Coulomb's beyond it, as `TubeRun::field_at`
+// and `e_at` (the probe, the arrows) have it. Softened as d/(d^2 + epsilon^2), which never
+// becomes Coulomb's, the map stood 4 to 1350 times what shows off them (2026-11-30).
 fn tube_field(p: vec2<f32>) -> vec2<f32> {
     var e = vec2<f32>(0.0);
     for (var i = 0u; i < params.line_segments; i = i + 1u) {
         let k = first_line_segment() + 2u * i;
         let s = items[k];
+        // A group's header carries no field.
+        if (items[k + 1u].y < 0.0) {
+            continue;
+        }
         let d = s.zw - s.xy;
         let l = length(d);
         let t = d / l;
@@ -310,28 +416,105 @@ fn tube_field(p: vec2<f32>) -> vec2<f32> {
     }
     for (var i = 0u; i < params.line_charges; i = i + 1u) {
         let c = items[first_line_charge() + i];
+        // A metal cell's header (its reference for the potential) adds no field.
+        if (c.w < 0.0) {
+            continue;
+        }
         let d = p - c.xy;
-        e = e + c.z * 2.0 * d / (dot(d, d) + c.w);
+        e = e + c.z * 2.0 * d / max(dot(d, d), c.w);
     }
     return e;
 }
 
-// Tube levels: charged segments and line charges (potential -2 lambda ln r).
+// A segment's potential (unit density) relative to the reference distance^2 `re2`: near
+// (its midpoint within 4 lengths) the closed form plus L ln re2; far, its multipole series
+// about the midpoint, -L [ln(r^2/re2) - (1/3)(a/r)^2 cos 2t - (1/10)(a/r)^4 cos 4t] (a = L/2,
+// t the angle from the segment's direction; from ln|r - s e|^2 = ln r^2 - sum (2/n)(s/r)^n
+// cos nt integrated over s in [-a, a]; the next term (a/r)^6/21, below 2e-7 there). The
+// closed form's two terms, ~w ln w^2 each, cancelled to ~1e-5 in f32 for far segments: a
+// speckle on levels whose potential's unit is small (Field-tuned damping, 2026-11-30).
+fn segment_potential_rel(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, re2: f32) -> f32 {
+    let d = b - a;
+    let l = length(d);
+    let m = p - 0.5 * (a + b);
+    let r2 = dot(m, m);
+    if (r2 <= 16.0 * l * l) {
+        return line_segment_potential(p, a, b) + l * log(re2);
+    }
+    let t = d / l;
+    let um = dot(m, t);
+    let c2 = (2.0 * um * um - r2) / r2;
+    let c4 = 2.0 * c2 * c2 - 1.0;
+    let x2 = 0.25 * l * l / r2;
+    return -l * (log(r2 / re2) - x2 * c2 / 3.0 - 0.1 * x2 * x2 * c4);
+}
+
+// Tube levels: charged segments and line charges (potential -2 lambda ln r). Each group's
+// term is taken against the board's centre, -Q_g ln(R_g^2 / R_0^2), and the total charge's
+// -Q ln R_0^2 added once: a metal's net charge and the contacts' charge screening it made
+// two group sums of ~11 that cancel (Field-tuned damping, 2026-11-30).
 fn tube_potential(p: vec2<f32>) -> f32 {
+    let d0 = p - params.reference.xy;
+    let r02 = max(dot(d0, d0), 1e-6);
     var phi = 0.0;
+    // The segments by groups (a header, its second item's y = -1: the group's centre and
+    // its charge Q = sum sigma L, its term -Q ln R^2), each segment against its group's
+    // reference, the groups' terms in a sum of their own (as the line charges below).
+    var re2 = 1.0;
+    var seg_groups = 0.0;
+    var seg_members = 0.0;
     for (var i = 0u; i < params.line_segments; i = i + 1u) {
         let k = first_line_segment() + 2u * i;
         let s = items[k];
-        phi = phi + items[k + 1u].x * line_segment_potential(p, s.xy, s.zw);
+        let q = items[k + 1u];
+        if (q.y < 0.0) {
+            let d = p - s.xy;
+            re2 = max(dot(d, d), 1e-6);
+            seg_groups = seg_groups - q.x * log(re2 / r02);
+            continue;
+        }
+        seg_members = seg_members + q.x * segment_potential_rel(p, s.xy, s.zw, re2);
     }
+    phi = seg_members + seg_groups;
+    // Each charge relative to a reference distance, so that the terms and the running sum
+    // stay small (2026-11-30: a level whose potential's unit is small, Eddy currents', had
+    // its contours speckled by the f32 sum of terms -lambda ln r^2 of ~0.6 each): 1 for the
+    // particles outside metals; for the metals' charges, a header for all of them (w <
+    // -1e29: their centre and total charge Q_m, its term -Q_m ln R_m^2), and one for each
+    // cell (w = -epsilon^2: its centre and net charge Q_c, the term -Q_c ln(R_c^2 / R_m^2)),
+    // the cell's charges then -lambda ln(r^2 / R_c^2), ratios near 1 far away. The identity
+    // holds for any references > 0. The three kinds of terms go to their own sums, added
+    // at the end: a group's net charge (a metal on a circuit) made its term ~10 and the
+    // running sum's rounding with it.
+    var rm2 = 1.0;
+    var rc2 = 1.0;
+    var groups = 0.0;
+    var cells = 0.0;
+    var members = 0.0;
     for (var i = 0u; i < params.line_charges; i = i + 1u) {
         let c = items[first_line_charge() + i];
         let d = p - c.xy;
-        // Softened by w = epsilon^2 (the map shows the space charge, not each
-        // macroparticle).
-        phi = phi - c.z * log(dot(d, d) + c.w);
+        let r2 = dot(d, d);
+        if (c.w < -1e29) {
+            rm2 = max(r2, 1e-6);
+            rc2 = rm2;
+            groups = groups - c.z * log(rm2 / r02);
+            continue;
+        }
+        if (c.w < 0.0) {
+            rc2 = max(r2, -c.w);
+            cells = cells - c.z * log(rc2 / rm2);
+            continue;
+        }
+        // A uniformly charged rod of radius epsilon (w = epsilon^2: the map shows the
+        // space charge, not each macroparticle), as `TubeRun::field_at` has it.
+        if (r2 >= c.w) {
+            members = members - c.z * log(r2 / rc2);
+        } else {
+            members = members - c.z * (log(c.w / rc2) - 1.0 + r2 / c.w);
+        }
     }
-    return phi;
+    return phi + (members + cells + groups) - params.reference.z * log(r02);
 }
 
 // The 3D sources' potential (the particle levels').
@@ -365,15 +548,22 @@ fn potential_3d(p: vec2<f32>) -> f32 {
         phi = phi + dot(d, a.zw) / (r * r * r);
     }
     // Electrode panels and their mirror images (equal in the plane): exactly within two
-    // panel sizes, by the three-point rule beyond.
+    // panel sizes, by the three-point rule to `panel_far`, as a point charge at the
+    // centroid beyond (the flight's preview mesh has 2.5 times the display mesh's panels:
+    // the centroid, one load, keeps the map's cost; `potential::tests`).
     let r3 = vec3<f32>(p, 0.0);
     for (var i = 0u; i < params.counts2.w; i = i + 1u) {
-        let k = first_panel() + 3u * i;
-        let ta = items[k];
-        let tb = items[k + 1u];
-        let tc = items[k + 2u];
-        let centroid = (ta.xyz + tb.xyz + tc.xyz) / 3.0;
-        if (distance(r3, centroid) < 2.0 * tb.w) {
+        let k = first_panel() + 4u * i;
+        let cq = items[k];
+        let dc = distance(r3, cq.xyz);
+        if (dc > params.panel_far) {
+            phi = phi + 2.0 * cq.w / dc;
+            continue;
+        }
+        let ta = items[k + 1u];
+        let tb = items[k + 2u];
+        let tc = items[k + 3u];
+        if (dc < 2.0 * tb.w) {
             phi = phi + 2.0 * ta.w * panel_potential(r3, ta.xyz, tb.xyz, tc.xyz);
         } else {
             let y1 = (4.0 * ta.xyz + tb.xyz + tc.xyz) / 6.0;
@@ -472,6 +662,10 @@ fn magnetic_field(p: vec2<f32>) -> f32 {
         let denom = max(la * lb * (la * lb + dot(ra, rb)), 1e-12);
         b = b + kappa * cross_z * (la + lb) / denom;
     }
+    // Ferrite bodies, magnetized by the magnets and coils.
+    if (params.ferrite_panels > 0u) {
+        b = b + ferrite_field(p);
+    }
     return b;
 }
 
@@ -533,7 +727,9 @@ fn electric_colour(p: vec2<f32>) -> vec3<f32> {
         / (2.0 * h);
     let ey = -(potential_3d(p + vec2<f32>(0.0, h)) - potential_3d(p - vec2<f32>(0.0, h)))
         / (2.0 * h);
-    let field = vec2<f32>(ex, ey) + tube_field(p) + params.uniform_field.xy;
+    let ind = params.induced;
+    let field = vec2<f32>(ex, ey) + tube_field(p) + params.uniform_field.xy
+        + ind.z * vec2<f32>(p.y - ind.y, ind.x - p.x);
     let e = length(field) / max(params.e_ref, 1e-30);
     let l = log(max(e, 1e-6)) / log(10.0);
     let range = max(params.e_decades, 0.1);
@@ -572,6 +768,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let glowing = min(u32(params.glow.z) - 1u, params.line_charges);
         for (var i = 0u; i < glowing; i = i + 1u) {
             let c = items[first_line_charge() + i];
+            // The headers of the sum's groups (w < 0) are not particles.
+            if (c.w < 0.0) {
+                continue;
+            }
             let d = p - c.xy;
             let r2 = dot(d, d) * params.glow.x;
             if (r2 < 9.0) {

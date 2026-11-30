@@ -2018,6 +2018,21 @@ Entries are numbered in order and never renumbered.
     failures (generalize the instance to its class and to every place it can occur, then
     apply it there). CLAUDE.md, playbook P-19; the audit in HANDOFF.md widened from the
     displays to every result checked only by the method that made it.
+  - 2026-11-29: the audit's first part, the particle levels' maps against the flight's own
+    field (DEC-55), found four escapes: the display mesh's electrodes up to 14 times what
+    shows off the flight's field (its error had been measured, 4.2e-3 of a plate's
+    potential, and "stated in the legend": a gap disclosed, not resolved, and judged by a
+    fraction that sounded small rather than by what it shows beside the drawn path); the
+    ferrites missing from the magnetic map, and a circuit's electrodes frozen at their bias
+    (no check compared a map with the physics across every source and time; the audit of
+    2026-09-28 looked at renders for NaN and saturation); NaN in the physics' panel
+    integral on an electrode's edge (a point no flight reaches, the contact shell, but a
+    picture does). The guide amended (CLAUDE.md's agreement rule, playbook P-19): a shown
+    result is judged against what it is shown beside, at the same state and time, with
+    every source, in units of what shows; disclosing a gap does not resolve it. Applied:
+    the field lines, the total view and the probe follow the flight's field and time; the
+    tube levels' maps, their numbers and the radiation view are the audit's next items.
+    The heavy run for the physics change: before the push.
 
 ## DEC-51: Tuned tank (level 127): Ringing tank's circuit driven at its resonance
 
@@ -2204,3 +2219,96 @@ Entries are numbered in order and never renumbered.
   `prototypes/map_rounding/f32_map.py`; PHYSICS.md §2.11 (*Display*).
 - **History:**
   - 2026-11-28: chosen.
+  - 2026-11-30: extended (DEC-56): the interleaving kept, the sums now by reference (each
+    charge against its cell's centre, each cell's against its group's, the groups' against
+    the sources' centre, under headers with the exact charges), the segments by groups with
+    far ones as multipoles; the potential within 4.9e-5 here, and every tube level's maps
+    within what shows against the run's field.
+
+## DEC-55: The particle levels' maps show the flight's own field, at the time shown
+
+- **Status:** in use (since 2026-11-29)
+- **Area:** display (physics agreement)
+- **Choice:** the potential and magnetic maps, the field lines, the total view's static
+  part and the probe show the field the flight shown flies in: its electrodes on the
+  preview mesh (0.5 cells) once the worker has built it (`Level::scenario_at`; the systems
+  are cached by then, so the render thread rebuilds the field quickly), the display mesh
+  (1 cell) only for the moment before; the ferrites on the magnetic map (the shader sums
+  their panels' `−2σ ∂I/∂z`); a circuit's electrodes and coils and a ramped coil as they are
+  at the flight time shown (`potential::params(…, t)`, `Electrodes::panels_shifted`; the
+  total view's static grid split into the parts the circuit and the ramps scale, summed at
+  the time shown). To keep the GPU's cost with 2.5 times the panels, the shader sums a
+  panel farther than eight of the mesh's largest panel sizes as a point charge at its
+  centroid, its first item (`PANEL_FAR`); the field lines and the static grid use the
+  picture rule on the preview mesh.
+- **Purpose:** what is shown together comes from the same model at the same state, judged
+  by what shows (CLAUDE.md, agreement with what is known independently). Measured by
+  `particle_maps_agree_with_the_physics` (the shader's sums emulated in f32 against the
+  flight's f64 field, in units of what shows: a pixel at 0.01 cells, a speckle, a quarter of
+  an 8-bit colour step), which found: the display mesh 1.2 to 14 times what shows off the
+  preview's next to electrodes (the preview within 1.3 of the verification mesh), so the
+  turning line and the contours stood off the drawn path; the ferrites missing from the
+  magnetic map (680); Pulse sorter's charged plates never drawn (3000: the circuit's
+  electrodes at their bias all flight long); NaN on an electrode's edge (the physics'
+  `Panel::integrals`, fixed with it). Now at most 0.57 of what shows on 195 maps.
+- **Alternatives:** a finer display mesh (the preview's, solved again on the render
+  thread: seconds per change); projecting the preview's charge onto the display mesh (its
+  far field right, its near field, where the gap was, not); clusters of panels by their
+  multipoles (more code; the octupole term needs a large near zone); three-point sums for
+  every preview panel (3.6 ms of GPU a frame against 1.7 on Tune the lens at 1400 × 860:
+  ~100 frames a second at the owner's 1440p); rendering the static map once to a texture
+  (Bevy plumbing, and still a cost while panning); the centroid from 6 panel sizes (0.54 of
+  what shows) or 12 (0.13, more cost). The total view's grid recomputed at every frame
+  (~1e8 panel evaluations) instead of summed by parts.
+- **Cost:** the map 1.4–1.5 times the display mesh's on the GPU (Tune the lens: the frame
+  2.3 ms against 1.7; Beam pipe 1.8 against 1.4); the field lines about twice as long, on
+  their own thread (Power supply 2.0 s against 0.9, Tune the lens 9.1 against 5.2); the test
+  36 s of the game's fast tier.
+- **Where:** `crates/game/src/potential.rs` (`params`, `PANEL_FAR`, the test and its f32
+  emulation), `potential.wgsl` (`potential_3d`, `ferrite_field`, `panel_grad_z`),
+  `maps.rs`, `radiation.rs` (`StaticPart`, `static_parts`, `static_grid`, test
+  `static_parts_sum_to_the_field`), `probe.rs`; `crates/level/src/scenarios.rs`
+  (`scenario_at`); `crates/physics/src/bem.rs` (`panels_shifted`, `unit_system`),
+  `panel.rs`; PHYSICS.md §2.7 (*Pictures*, *Ferrites*), §10.
+- **History:**
+  - 2026-11-29: chosen, in the audit DEC-54's escape asked for (HANDOFF.md).
+
+## DEC-56: The tube maps draw the run's own field: rods, the applied fields, sums by reference
+
+- **Status:** in use (since 2026-11-30)
+- **Area:** display (physics agreement, numerics)
+- **Choice:** the tube levels' potential and electric maps draw what `TubeRun::field_at` and
+  `e_at` give (the probe and the field arrows shown over them), on the frame the map draws
+  (merged above 1500 particles, `map_frame`): each line charge a uniformly charged rod of
+  radius ε (Coulomb's beyond it); the board's uniform field (DEC-52) and an AC solenoid's
+  induced field added (`PotentialParams::uniform`, `induced`). The f32 potential is summed by
+  reference: line charges by group (the particles outside metals; the metals' carriers and
+  background) and by 1 × 1 cell under headers carrying the exact charges, each charge
+  `−λ ln(r²/R_c²)`, each cell `−Q_c ln(R_c²/R_g²)`, each group `−Q_g ln(R_g²/R₀²)` (R₀ to
+  the sources' centre), the kinds in sums of their own, `−Q ln R₀²` once; segments in groups
+  of 16 under headers, a far one (beyond 4 lengths) by its multipole series `−σL[ln(r²/R²) −
+  (1/3)(a/r)² cos 2θ − (1/10)(a/r)⁴ cos 4θ]`, a near one by the closed form.
+- **Purpose:** agreement with what the map is shown beside, in units of what shows
+  (CLAUDE.md). Test `tube_maps_agree_with_the_run` (every tube level, a run to t = 1, the
+  maps emulated in f32 outside the metals by a cell): at most 0.72 of what shows (Eddy
+  currents' potential), the electric maps 0.035. Found: the softening `log(r² + ε²)` (never
+  Coulomb's; 4 to 1350 times what shows on every vacuum tube); the applied fields missing
+  (Plasma resonance's drive, Eddy currents' induced field: the electric map black where the
+  arrows were long); f32 sums of large cancelling terms speckling the contours where the
+  potential's unit is small (a metal's charge screened by its contacts: Eddy currents 29,
+  Field-tuned damping 14); the background lumps' f32 charges, rounded alike, a net 1e-5 off
+  (Eddy silicon 3.2).
+- **Alternatives:** compensated sums (a compiler may reassociate them, DEC-54); f64 on the
+  GPU; the background as exact rectangles (their closed form cancels as badly in f32);
+  finer lumps (four times the items); the probe and the arrows on the softened form (their
+  rods were chosen for the Hall arrows, DEC-54's predecessor note in `field_at`).
+- **Open:** the merged frame against every particle (the probe's frame) differs by up to
+  <!--m:tube_maps_merged_off-->739<!--/m--> times what shows a cell outside a metal
+  (Self-inductance): merging per bin (up to a cell) loses each bin's quadrupole; inside the
+  metals the three views show different realisations of the macroparticles' noise. Next:
+  the probe on the merged frame and saying so, or lumps that keep the second moments.
+- **Where:** `crates/game/src/potential.rs` (`tube_params`, `push_grouped`, the tests),
+  `potential.wgsl` (`tube_potential`, `segment_potential_rel`, `tube_field`,
+  `electric_colour`); PHYSICS.md §2.11 (*Display*).
+- **History:**
+  - 2026-11-30: chosen, in the audit (DEC-55's).

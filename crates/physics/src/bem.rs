@@ -790,6 +790,35 @@ impl Electrodes {
             .zip(self.sigma.iter().copied())
     }
 
+    /// Panels (upper halves) with their densities, electrode `e`'s potential changed by
+    /// `d` for each `(e, d)` of `shifts`, as `sample_shifted` samples them (a circuit's
+    /// electrodes at a time, for the maps).
+    pub fn panels_shifted<'a>(
+        &'a self,
+        shifts: &'a [(usize, f64)],
+    ) -> impl Iterator<Item = (&'a Triangle, f64)> + 'a {
+        self.geometry.iter().flat_map(move |g| {
+            g.panels.iter().enumerate().map(move |(i, t)| {
+                let mut s = self.sigma[i];
+                for &(e, d) in shifts {
+                    s += d * g.unit[e][i];
+                }
+                (t, s)
+            })
+        })
+    }
+
+    /// Electrode `e`'s unit system: these electrodes with the densities of electrode `e` at
+    /// potential 1 and the others grounded (what `sample_shifted` adds per unit shift).
+    #[must_use]
+    pub fn unit_system(&self, e: usize) -> Self {
+        let mut u = self.clone();
+        if let Some(g) = &self.geometry {
+            u.sigma.clone_from(&g.unit[e]);
+        }
+        u
+    }
+
     /// Net charge of electrode `e` (both halves).
     pub fn charge(&self, e: usize) -> f64 {
         let Some(g) = &self.geometry else { return 0.0 };
