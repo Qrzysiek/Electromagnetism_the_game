@@ -2370,12 +2370,23 @@ Entries are numbered in order and never renumbered.
   cancelled badly in f32 over a whole metal (DEC-56), stays small over a cell near the pixel
   (terms up to ~16, rounding ~4e-6 of the cell's charge).
 - **Open:** the meter's time average (`average.rs`) averages the charges on quarter-cell bins
-  at their centroids, the same loss: on one frame (its worst case, a short τ), up to 284
-  times what shows a cell outside a metal (Field-tuned damping; Self-inductance 223, Eddy
-  currents 101; the Ion diode 4.7 and Bipolar diode 1.2 in vacuum), up to 997 inside
-  metals. Next: measure it at the slider's τ against the run's field averaged alike, then
-  either average each cell's moments exactly (they are linear in the charges) with sub-cell
-  bins for the near cells, or average the shown map on the GPU.
+  at their centroids, the same loss. On one frame (its worst case), up to 284 times what
+  shows a cell outside a metal (Field-tuned damping; Self-inductance 223, Eddy currents 101;
+  the Ion diode 4.7 and Bipolar diode 1.2 in vacuum), up to 997 inside metals. Through the
+  run's frames to t = 3 at τ = 0.3, 1 and 5, against the run's potential averaged alike (the
+  same recursion over `field_at`): it took the applied fields at the time shown, Plasma
+  resonance 8700 times what shows outside its plate; with them averaged (2026-11-30, below)
+  0.5–2.2 there. The lumps leave, outside the metals by a cell: Self-inductance 58, 31, 10;
+  Eddy currents 178, 80, 47; Field-tuned damping 12, 13, 54; the Ion diode 2.4, 2.3, 4.0
+  (its beam); inside the metals 87–975. The far cells' charge and moments averaged exactly
+  (linear) took Self-inductance to 7, 3, 2 and Eddy currents to 22, 12, 22, but not Field-
+  tuned damping (15–80), the Ion diode or the metals' inside: the near cells decide. Their
+  average is a sum over every frame of each particle's rod, which no fixed set of charges per
+  bin reproduces (a rod's kernel bends at its radius, so moments to any order miss it near a
+  pixel): exact only by averaging the shown map itself, the GPU's per-pixel values in f32 (a
+  compute pass into a storage texture: Bevy's cameras render through an 8-bit or half-float
+  target, too coarse for the contours), reset on zoom and pan; the arrows by averaging their
+  own field (`e_at` each frame, cheap). Not begun: the owner's call (about a day's work).
 - **Where:** `crates/game/src/map_cells.rs` (tests: the multipoles against the direct sums
   within the series' tail, a rectangle's moments against a sum, `cells_keep_the_symmetries`
   Y34), `potential.rs` (`tube_params`, the f32 emulation, `arrow_shows`,
@@ -2384,3 +2395,8 @@ Entries are numbered in order and never renumbered.
   `tube_views.rs` (`tube_field`); PHYSICS.md §2.11 (*Display*), § Symmetries (Y34).
 - **History:**
   - 2026-11-30: chosen (DEC-56's open item; HANDOFF.md's audit).
+  - 2026-11-30: the meter averages the applied fields' strengths too (`map_cells::Applied`:
+    the uniform field's waveform value and the solenoid's half rate, linear in the map), with
+    the charges and the electrodes; it had taken them at the time shown (Plasma resonance
+    8700 times what shows outside its plate, now 0.5–2.2). The arrows and the map take the
+    same strengths (raw frames: their own time's, bit for bit as before).

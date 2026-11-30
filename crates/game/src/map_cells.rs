@@ -24,6 +24,47 @@ use physics::DVec3;
 
 /// The cells' side (board cells).
 pub const CELL: f64 = 1.0;
+
+/// The applied fields' strengths on a frame's map, each a fixed shape times one number: the
+/// board's uniform field's waveform value (`UniformWave`: `E = f ê`, its potential
+/// `−f ê·(x − origin)`) and an AC solenoid's half rate (`SolenoidWave::induced`: half of
+/// `dB/dt`). At the frame's time, or averaged with it (the meter, `average.rs`: both enter
+/// the map linearly, so their average is the average map's; until 2026-11-30 the meter took
+/// them at the time shown, the applied field's instant over the average of the rest, up to
+/// 8700 times what shows on Plasma resonance).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Applied {
+    pub uniform: f64,
+    pub half_slope: f64,
+}
+
+impl Applied {
+    /// Their strengths at time `t`.
+    #[must_use]
+    pub fn at(run: &TubeRun, t: f64) -> Self {
+        Self {
+            uniform: run.e_wave.as_ref().map_or(0.0, |w| w.waveform.value(t)),
+            half_slope: run
+                .b_wave
+                .as_ref()
+                .map_or(0.0, |w| 0.5 * w.waveform.slope(t)),
+        }
+    }
+
+    /// Their field at `x` (as `UniformWave::field` and `SolenoidWave::induced`).
+    #[must_use]
+    pub fn field(&self, run: &TubeRun, x: DVec3) -> DVec3 {
+        let mut e = DVec3::ZERO;
+        if let Some(w) = &run.b_wave {
+            let half = self.half_slope;
+            e += DVec3::new(half * (x.y - w.axis.y), -half * (x.x - w.axis.x), 0.0);
+        }
+        if let Some(w) = &run.e_wave {
+            e += w.direction * self.uniform;
+        }
+        e
+    }
+}
 /// A cell acts by its multipoles at a point farther than this from its centre along either
 /// axis (in cells): its charges are then at least `NEAR − 1/2` cells away, beyond the rods'
 /// radius (`PREVIEW_SEGMENT`) and the glow's reach (`potential::GLOW_WIDTH`).
@@ -350,22 +391,23 @@ fn push_group(items: &mut Vec<[f32; 4]>, group: &Group, eps2: f64) -> usize {
 }
 
 /// The field the arrows and the electric map's scale show at `x`: as `TubeRun::e_at` (the
-/// segments by their fast form, the applied fields), its charges from `cells`.
+/// segments by their fast form), its charges from `cells`, the applied fields' strengths
+/// `applied`.
 #[must_use]
-pub fn e_at(run: &TubeRun, frame: &TubeFrame, cells: &MapCells, x: DVec3) -> DVec3 {
+pub fn e_at(
+    run: &TubeRun,
+    frame: &TubeFrame,
+    cells: &MapCells,
+    applied: Applied,
+    x: DVec3,
+) -> DVec3 {
     let mut e = DVec3::ZERO;
     for ((a, b), s) in run.segments.iter().zip(&frame.sigma) {
         e += physics::zinv::segment_field_fast(*a, *b, x) * f64::from(*s);
     }
     let (_, g) = cells.field([x.x, x.y]);
     e += DVec3::new(g[0], g[1], 0.0);
-    if let Some(w) = &run.b_wave {
-        e += w.induced(frame.t, x);
-    }
-    if let Some(w) = &run.e_wave {
-        e += w.field(frame.t);
-    }
-    e
+    e + applied.field(run, x)
 }
 
 #[cfg(test)]

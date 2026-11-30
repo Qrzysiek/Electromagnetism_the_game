@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use level::tube::TubeFrame;
 
 use crate::em::EmSnapshot;
+use crate::map_cells::Applied;
 
 /// The bins the particles' charge is averaged on (a quarter cell), each species' at its
 /// centroid: the averaged frame's charges, which the map then sums by cells (`map_cells`).
@@ -27,15 +28,24 @@ pub struct MapAverage {
     potentials: Vec<f64>,
     /// The carriers' own field (`TubeFrame::self_b`).
     self_b: Vec<f64>,
+    /// The applied fields' strengths (`map_cells::Applied`).
+    applied: Applied,
     em_revision: Option<u64>,
     em_t: f64,
     em: Vec<[f64; 3]>,
 }
 
 impl MapAverage {
-    /// The frame averaged with time constant `tau` up to `frame` (run `revision`).
+    /// The frame averaged with time constant `tau` up to `frame` (run `revision`), and the
+    /// applied fields' strengths averaged alike (`applied`: the frame's).
     #[allow(clippy::cast_possible_truncation)]
-    pub fn frame(&mut self, revision: u64, frame: &TubeFrame, tau: f64) -> TubeFrame {
+    pub fn frame(
+        &mut self,
+        revision: u64,
+        frame: &TubeFrame,
+        applied: Applied,
+        tau: f64,
+    ) -> (TubeFrame, Applied) {
         let mut now: BTreeMap<(i64, i64, u8), [f64; 3]> = BTreeMap::new();
         for ((x, q), kind) in frame.x.iter().zip(&frame.q).zip(&frame.kind) {
             let (px, py, q) = (f64::from(x[0]), f64::from(x[1]), f64::from(*q));
@@ -58,6 +68,7 @@ impl MapAverage {
             self.sigma = sigma;
             self.potentials = potentials;
             self.self_b = self_b;
+            self.applied = applied;
             self.t = frame.t;
         } else if frame.t > self.t {
             let w = 1.0 - libm_exp(-(frame.t - self.t) / tau.max(1e-9));
@@ -84,6 +95,8 @@ impl MapAverage {
             for (a, n) in self.self_b.iter_mut().zip(&self_b) {
                 *a += w * (n - *a);
             }
+            self.applied.uniform += w * (applied.uniform - self.applied.uniform);
+            self.applied.half_slope += w * (applied.half_slope - self.applied.half_slope);
             self.t = frame.t;
         }
         let mut out = TubeFrame {
@@ -104,7 +117,7 @@ impl MapAverage {
             out.kind.push(*kind);
             out.id.push(u32::try_from(k).unwrap_or(u32::MAX));
         }
-        out
+        (out, self.applied)
     }
 
     /// The electromagnetic field's snapshot averaged with time constant `tau`.

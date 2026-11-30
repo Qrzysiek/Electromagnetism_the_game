@@ -30,16 +30,20 @@ against 3.6 (Ion diode); frame rates the same or higher. Visible change: a brigh
 |E| along a metal's surfaces, the carriers' own near field the probe reads (the merged bins
 smoothed it away; captures `target/scratch/cmp_selfE.png`, `cmp_plasmaE.png`).
 
-**Next: the meter's time average** (DEC-57's open item, the same class): `average.rs`
-averages the charges on quarter-cell bins at their centroids. On one frame (the worst case,
-a short τ) up to 284 times what shows a cell outside a metal (Field-tuned damping;
-Self-inductance 223, Eddy currents 101, Ion diode 4.7, Bipolar diode 1.2) and 997 inside
-metals. First measure it at the slider's τ (0–20) against the run's field averaged with the
-same recursion (`x̄ ← x̄ + (x − x̄)(1 − e^{−Δt/τ})`, linear: the exact average of `field_at`
-over the frames); then either average each cell's charge and moments exactly (linear in the
-charges; far cells exact) with finer bins carrying their moments for the near cells, or
-average the shown map on the GPU (a texture, invalidated by zoom and pan). Then the rest of
-the audit below.
+**The meter's time average** (DEC-57's open item, the same class), measured through the
+run's frames at τ = 0.3, 1, 5 against the run's potential averaged alike: it took the
+applied fields at the time shown (Plasma resonance 8700 times what shows): now averaged
+(`map_cells::Applied`, the second commit of 2026-11-30). Left: its quarter-cell lumps,
+outside the metals by a cell up to 178 (Eddy currents; Self-inductance 58, Field-tuned
+damping 54, Ion diode 4), inside them up to 975. Exact moments for the far cells help only
+partly (Self-inductance 7, Eddy currents 22, not Field-tuned damping): the near cells decide,
+and their average (every frame's rods) has no finite representation. **Waiting on the
+owner:** the exact fix is to average the shown map per pixel on the GPU in f32 (a compute
+pass writing a storage texture, the map's functions shared with it; reset on zoom, pan,
+resize and a restart; the arrows by averaging their own `e_at`), about a day's work; or the
+meter limited to what averages exactly (the electrodes, the applied fields, the em maps'
+samples) with the particles' part said to be approximate; or left open. Meanwhile the rest
+of the audit below.
 
 ## The session of 2026-11-29: the audit's first part, the particle levels' maps
 

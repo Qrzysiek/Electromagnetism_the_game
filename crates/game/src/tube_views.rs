@@ -341,6 +341,7 @@ pub(super) fn tube_field(
     level: &Level,
     run: &level::tube::TubeRun,
     frame: &level::tube::TubeFrame,
+    applied: crate::map_cells::Applied,
 ) -> (f64, TubeArrows) {
     let m = level.grid.max_node();
     // At most about `TUBE_ARROWS` across (a large board's every second node was thousands
@@ -353,7 +354,7 @@ pub(super) fn tube_field(
     for y in (0..=m[1]).step_by(spacing) {
         for x in (0..=m[0]).step_by(spacing) {
             let p = level.grid.position([x, y, 0]);
-            let e = crate::map_cells::e_at(run, frame, &cells, p);
+            let e = crate::map_cells::e_at(run, frame, &cells, applied, p);
             magnitudes.push(e.length());
             arrows.push((draw::to_vec2(p), draw::to_vec2(e)));
         }

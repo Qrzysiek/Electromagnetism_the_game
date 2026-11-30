@@ -267,11 +267,12 @@ const TUBE_MAP_SOFTENING: f64 = level::tube::PREVIEW_SEGMENT;
 /// (`TubeRun::potential_range`: the electrodes' own potentials and their sources' over a
 /// period), divided by `gain` (contours every quarter). The electric map colours `decades`
 /// below `e_ref`. `frame` is the frame drawn: the run's, every particle, or the meter's
-/// average.
+/// average; `applied` the applied fields' strengths with it.
 #[allow(clippy::cast_possible_truncation, clippy::too_many_arguments)]
 pub fn tube_params(
     run: &level::tube::TubeRun,
     frame: &level::tube::TubeFrame,
+    applied: crate::map_cells::Applied,
     cathode: usize,
     sign: f64,
     electric: bool,
@@ -356,7 +357,7 @@ pub fn tube_params(
     // potential zero at its origin, and an AC solenoid's induced field. Until 2026-11-30 the
     // maps left them out.
     if let Some(w) = &run.e_wave {
-        let e = w.field(frame.t);
+        let e = w.direction * applied.uniform;
         out.uniform = Vec4::new(e.x as f32, e.y as f32, 0.0, 0.0);
         out.origin.x = w.origin.x as f32;
         out.origin.y = w.origin.y as f32;
@@ -405,7 +406,7 @@ pub fn tube_params(
         out.induced = Vec4::new(
             w.axis.x as f32,
             w.axis.y as f32,
-            (0.5 * w.waveform.slope(frame.t)) as f32,
+            applied.half_slope as f32,
             0.0,
         );
     }
@@ -641,6 +642,7 @@ pub fn params(
 pub fn tube_field_params(
     run: &level::tube::TubeRun,
     frame: &level::tube::TubeFrame,
+    applied: crate::map_cells::Applied,
     cathode: usize,
     snapshot: &crate::em::EmSnapshot,
     magnetic: bool,
@@ -648,8 +650,9 @@ pub fn tube_field_params(
     decades: f64,
     glow: bool,
 ) -> (PotentialParams, Vec<[f32; 4]>) {
-    let (mut params, mut items) =
-        tube_params(run, frame, cathode, -1.0, false, 1.0, 1.0, decades, glow);
+    let (mut params, mut items) = tube_params(
+        run, frame, applied, cathode, -1.0, false, 1.0, 1.0, decades, glow,
+    );
     items.extend(snapshot.samples.iter().map(|s| [s[0], s[1], s[2], 0.0]));
     params.mode = 3;
     params.grid = Vec4::new(
@@ -694,8 +697,19 @@ pub(crate) mod tests {
         let run = level.tube_run(&level.reference_solution, 1, 0.1);
         let raw = run.frames.last().unwrap();
         let spec = level.tube.as_ref().unwrap();
-        let (params, items) =
-            tube_params(&run, raw, spec.cathode, -1.0, false, 1.0, 1.0, 1.5, true);
+        let applied = crate::map_cells::Applied::at(&run, raw.t);
+        let (params, items) = tube_params(
+            &run,
+            raw,
+            applied,
+            spec.cathode,
+            -1.0,
+            false,
+            1.0,
+            1.0,
+            1.5,
+            true,
+        );
         let first = 2 * params.line_segments as usize;
         let charges = &items[first..first + params.line_charges as usize];
         let far = params.reference.w;
@@ -1483,9 +1497,11 @@ pub(crate) mod tests {
             };
             let run = level.tube_run(&level.reference_solution, 1, 1.0);
             let raw = run.frames.last().unwrap();
+            let applied = crate::map_cells::Applied::at(&run, raw.t);
             let (params, items) = tube_params(
                 &run,
                 raw,
+                applied,
                 spec.cathode,
                 spec.charge_per_mass.signum(),
                 false,
@@ -1511,7 +1527,8 @@ pub(crate) mod tests {
             let probe = |x: f64, y: f64| run.field_at(raw, at(x, y));
             let k64 = |x: f64, y: f64| 4.0 * (pw * probe(x, y).0 - ua);
             let cells = crate::map_cells::MapCells::new(&run, raw);
-            let arrow = |x: f64, y: f64| crate::map_cells::e_at(&run, raw, &cells, at(x, y));
+            let arrow =
+                |x: f64, y: f64| crate::map_cells::e_at(&run, raw, &cells, applied, at(x, y));
             let bounds = level.bounds();
             let n = 30;
             let grid = |i: u32, j: u32| {

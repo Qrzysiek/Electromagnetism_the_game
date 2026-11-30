@@ -90,10 +90,18 @@ pub(super) fn update_map(
     let (averaged, em_averaged) = if game.editor.level.is_tube() && game.map_tau > 0.0 {
         let (tau, revision) = (game.map_tau, game.sent_revision);
         let picture = game.tube_display_frame();
+        let applied = picture.as_ref().and_then(|p| {
+            game.tube_preview
+                .as_ref()
+                .map(|v| map_cells::Applied::at(&v.run, p.t))
+        });
         let snap = game.em_snapshot.clone();
         let g = &mut *game;
         (
-            picture.map(|p| g.map_average.frame(revision, &p, tau)),
+            picture.map(|p| {
+                g.map_average
+                    .frame(revision, &p, applied.unwrap_or_default(), tau)
+            }),
             snap.map(|s| g.map_average.snapshot(&s, tau)),
         )
     } else {
@@ -122,8 +130,11 @@ pub(super) fn update_map(
             (Some(spec), Some(v), Some(k), Some(picture)) if v.revision == game.sent_revision => 'arm: {
                 let run = &v.run;
                 // The frame drawn: the run's (every particle, by cells: `map_cells`), or
-                // averaged over time (the meter's).
-                let picture = averaged.as_ref().unwrap_or(picture);
+                // averaged over time (the meter's), with the applied fields' strengths.
+                let (picture, applied) = match &averaged {
+                    Some((frame, applied)) => (frame, *applied),
+                    None => (picture, map_cells::Applied::at(run, picture.t)),
+                };
                 // The metals' maps (`level::tube::TubeRun::metal_rates`): the current
                 // density or the field's power per area inside them, by cell, over the span
                 // before the time shown.
@@ -159,6 +170,7 @@ pub(super) fn update_map(
                     let (params, items) = potential::tube_field_params(
                         run,
                         picture,
+                        applied,
                         spec.cathode,
                         &snap,
                         heat,
@@ -289,6 +301,7 @@ pub(super) fn update_map(
                     let (params, items) = potential::tube_field_params(
                         run,
                         picture,
+                        applied,
                         spec.cathode,
                         snap,
                         magnetic,
@@ -317,7 +330,7 @@ pub(super) fn update_map(
                 // slideshow); its colour unit is the field at the verification window's end
                 // once the run has passed it, the frame's own until then.
                 let (now, arrows) = if mode == MapMode::Electric {
-                    let (s, a) = tube_field(level, run, picture);
+                    let (s, a) = tube_field(level, run, picture, applied);
                     (Some(s), a)
                 } else {
                     (None, Vec::new())
@@ -330,13 +343,17 @@ pub(super) fn update_map(
                         .filter(|f| f.t >= level.tube_verify_end())
                         .and_then(|_| run.frame_at(level.tube_verify_end()))
                     {
-                        Some(f) if mode == MapMode::Electric => (tube_field(level, run, f).0, true),
+                        Some(f) if mode == MapMode::Electric => (
+                            tube_field(level, run, f, map_cells::Applied::at(run, f.t)).0,
+                            true,
+                        ),
                         _ => (now.or(old.map(|f| f.scale)).unwrap_or(1.0), false),
                     },
                 };
                 let (params, items) = potential::tube_params(
                     run,
                     picture,
+                    applied,
                     spec.cathode,
                     spec.charge_per_mass.signum(),
                     mode == MapMode::Electric,
