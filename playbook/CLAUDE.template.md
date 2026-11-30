@@ -137,7 +137,10 @@ it works and how it is validated, `README.md` how to run it.
   fails, the result is wrong. A shown result is judged against what it is shown beside
   (a drawn path, a reading, another view), at the same state and time and with every
   source that model has, in units of what shows (a pixel, a colour step), not by a
-  fraction that sounds small; disclosing a gap does not resolve it.
+  fraction that sounds small; disclosing a gap does not resolve it. The result checked is
+  the one produced, in its own arithmetic: a check that redoes the method in another (a
+  GPU shader emulated on the CPU) misses that arithmetic's failures (denormals flushed to
+  zero, less exact elementary functions), so a picture is checked as drawn, read back.
 - New guides from failures (P-19): when an error escapes the checks or a guide is shown
   wrong or incomplete, generalize instead of patching: find the independent knowledge that
   would have exposed the error and why the guides did not; widen from the instance to its

@@ -2,6 +2,7 @@
 
 #![allow(clippy::disallowed_methods)] // pictures only: the flights come from `physics`
 
+mod audit;
 mod average;
 mod curriculum;
 mod draw;
@@ -904,7 +905,15 @@ fn main() {
                 .chain(),
         )
         .add_systems(EguiPrimaryContextPass, ui::panel)
-        .add_systems(Update, (dev_capture, dev_timing))
+        // The capture's held time after `animate`'s step, before anything draws it.
+        .add_systems(
+            Update,
+            dev_capture
+                .after(animate)
+                .before(radiation::update)
+                .before(draw::draw),
+        )
+        .add_systems(Update, (dev_timing, audit::dev_audit))
         .add_systems(Update, radiation::update.after(animate).before(draw::draw))
         .run();
 }

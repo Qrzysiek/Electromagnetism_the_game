@@ -18,7 +18,8 @@ in its own window, saves a screenshot of it and exits.
       [EM_RAD_ONLY=1] [EM_LINES=1] [EM_HARDCORE=1] [EM_TAU=<τ>] [EM_HOVER=<x,y>] [EM_PROBE=1]
       [EM_MAP_AT=<frame:map,...>] [EM_LEVEL_AT=<frame:level,...>] [EM_MINIMIZE=1]
       [EM_FRAME=<n>] [EM_WAIT=1] [EM_SPHERE_TEST=1] [EM_MODEL=1] [EM_REALITY=1] [EM_SCALES=1]
-      [EM_TIMING=1] target/.../game
+      [EM_TIMING=1] [EM_AUDIT=<report.json>] [EM_AUDIT_PIXELS=<n>] [EM_AUDIT_KEEP=1]
+      target/.../game
 
 The screenshot is taken at frame `EM_FRAME` (default 120; the game runs at several hundred
 frames per second), or with `EM_WAIT=1` at the first frame from then on where the verdicts
@@ -38,6 +39,32 @@ are in.
 | `EM_LEVEL_AT` | selects the given 1-based levels at the given frames (a check that no view of one level stays over the next) |
 | `EM_MINIMIZE=1` | minimizes the capture's own window at frame 20 and restores it at frame 40 (a check that minimizing does not crash) |
 | `EM_TIMING=1` | prints the frame rate, the longest frame and the time shown each second on stderr (a check that the animation plays on while a tube level verifies, DEC-39) |
+
+### The display audit (`EM_AUDIT`, DEC-58)
+
+`EM_AUDIT=<report.json>` (with `EM_CAPTURE`, `EM_TIME` and `EM_WAIT=1`) checks a field view
+(waves, particle field, total) as the GPU drew it against the CPU's f64 field, in 8-bit steps
+of what shows (`crates/game/src/audit.rs`). Once the capture has settled it takes three
+screenshots of the same state: the view's quad in an opaque probe colour (the pixels nothing
+else covers; repeated until the shader's pipeline has compiled), the view as shown (saved to
+`EM_CAPTURE`), and the view not drawn (what lies under it). At a sample of the uncovered
+pixels (`EM_AUDIT_PIXELS`, 20 000) the CPU's colour (`radiation::shown_colour`: `sample` or
+`flow_at`, the colour scale and the shader's last lines in f64) is blended over what lies
+under as the GPU blends (linear light into the 8-bit sRGB target), at the pixel's centre and
+a 4 × 4 grid of points within 0.45 pixels of it (the undrawn colour added where the signed
+value changes sign among them); the shown pixel must lie within one step of their range (the
+rounding, half a step, and the GPU's blend and encoding). The report counts the pixels beyond
+by kind (the colour; drawn where the CPU draws nothing; undrawn where it draws) with the worst
+of each, the bias and spread of the colours where both draw, and `<report>.png` marks those
+pixels over the dimmed view (red, yellow, blue). `EM_AUDIT_KEEP=1` keeps the other two
+screenshots and every checked pixel (`<report>.csv`).
+
+`python scripts/display_audit.py run [--only <part of a name>] [--time T]` runs it on every
+particle level's views (each map with B_z, |E| and, at finite c, the energy flow; the
+radiation alone; a beam's part left out by the model), through `runner.py` (job
+`display-audit`; a rerun after a change runs only the views whose game or level changed),
+about 2.5 s a view, ~650 views; `display_audit.py report [--all]` summarises the reports in
+`target/display_audit/`. Run it after a change to `radiation.rs` or `radiation.wgsl`.
 
 `python scripts/pairs.py [--gui] [--only <element>] [--separations 1 2]` puts every element
 next to every other (far to overlapping, Newtonian and relativistic) and runs each case

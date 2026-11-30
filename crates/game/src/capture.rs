@@ -66,7 +66,9 @@ impl Timing {
 /// the editor's cursor on node `EM_CURSOR` ("x,y"), holds
 /// the animation at `EM_TIME`, lets the
 /// physics settle, saves a screenshot of its own window and exits. With `EM_WAIT=1` the
-/// screenshot waits until the verdicts are in. No clicks or keys are sent to the desktop.
+/// screenshot waits until the verdicts are in; with `EM_AUDIT=<report.json>` the display
+/// audit (`audit.rs`) compares the field view with the CPU's before the exit. No clicks or
+/// keys are sent to the desktop.
 pub(super) fn dev_capture(
     mut commands: Commands,
     mut game: ResMut<Game>,
@@ -101,11 +103,16 @@ pub(super) fn dev_capture(
     let settled = game.progress() == Progress::Done && streamed && field;
     if shot_at.is_none() && *frame >= shot && (!wait || settled) {
         *shot_at = Some(*frame);
-        commands
-            .spawn(bevy::render::view::screenshot::Screenshot::primary_window())
-            .observe(bevy::render::view::screenshot::save_to_disk(path.clone()));
+        if audit::active() {
+            // The display audit takes its screenshots and exits once it has compared.
+            audit::start();
+        } else {
+            commands
+                .spawn(bevy::render::view::screenshot::Screenshot::primary_window())
+                .observe(bevy::render::view::screenshot::save_to_disk(path.clone()));
+        }
     }
-    if shot_at.is_some_and(|f| *frame == f + 60) {
+    if !audit::active() && shot_at.is_some_and(|f| *frame == f + 60) {
         exit.write(AppExit::Success);
     }
     if let Some(t) = std::env::var("EM_TIME")

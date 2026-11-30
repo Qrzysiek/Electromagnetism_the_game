@@ -2,13 +2,57 @@
 
 Read this instead of the previous sessions' transcripts. Project rules: `CLAUDE.md`; the
 self-field plan and its log: `docs/DARWIN.md` §4–5; the metals' plan: `docs/DRUDE.md`
-"Implementation plan"; decisions: `docs/DECISIONS.md` (DEC-57 the latest).
+"Implementation plan"; decisions: `docs/DECISIONS.md` (DEC-58 the latest).
 
 Levels are named here, not numbered: the numbers move when a level is added (the Corbino
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
 quoted (#34, #61) are a past session's list, kept as labels only.
 
-## Start here (2026-11-30, later: the tube maps sum every particle by cells, DEC-57)
+## Start here (2026-11-30, evening: the field views checked as drawn, DEC-58)
+
+**State.** Committed on `worktree-tubes-next`, not pushed (the owner pushes or gives leave):
+the display audit and the radiation view's fixes (DEC-58). Game crate, scripts and documents
+only; checked: fmt, clippy, the game's fast tier (29 passed), mypy and pytest; `affected.py`
+selects no heavy test (no engine or level change).
+
+**Done (the audit's next item, the radiation view).** Instead of an f32 emulation of
+`radiation.wgsl` (780 lines), the capture mode reads the drawn view back from the window
+(`EM_AUDIT`, `audit.rs`): a probe pass marks the pixels nothing covers, a hidden pass gives
+what lies under, and the CPU's f64 colour (`radiation::shown_colour`) blended over it must lie
+within one 8-bit step of the shown pixel's range over a 4 × 4 footprint.
+`scripts/display_audit.py run` sweeps every particle level's views (~650, ~20 min; `report`
+summarises; docs/TOOLS.md). Found and fixed: the energy flow's f32 underflow (fields ~1e-8:
+the GPU flushes subnormals, which a CPU emulation keeps; the guide amended, DEC-50's history;
+units alone then overflowed the antennas' flow, so lengths are taken scale-safe); the bodies'
+bilinear mask and the zeros inside them on the static grid; the coils', charges' and magnets'
+fields on the grid (now exact in the shader, the rest bicubic); B's cancellation at small β
+(Betatron); the moving charges' field in the waves view. The sweep after the fixes: PHYSICS.md
+§10 (*Held to what shows, as drawn*): 27 of 645 views, 297 of 10.25 million pixels
+over the range, all in the two open items below; elsewhere the colours' 99th percentile
+at most 0.61 steps (rounding alone ~0.5).
+
+**Open, next:**
+- a beam's part left out by the model speckles next to its particles (8 views, up to 170
+  steps: the f32 difference of two fields many times the saturation, whose true difference
+  tends to zero there). A cancellation-free form: near the present the true world line is the
+  last Hermite interval's polynomials, so the differences of their Taylor coefficients and the
+  continued past's can be formed in f64 on the CPU each frame and the field's difference
+  linearised in them; or the CPU's f64 in a disc around each particle. DEC-58 *Open*.
+- a few pixels next to electrode plates' ends and corners (19 views, up to 14 pixels and 2.1
+  steps, Beam pipe's flow): their field's edge singularity on the grid; the panels' field in
+  the shader needs the panel integrals' gradients (the potential map sums only their
+  potential, DEC-55).
+- the class's other places: the potential and tube maps (`potential.wgsl`) are checked only by
+  f32 emulations (`particle_maps_agree_with_the_physics`, `tube_maps_agree_with_the_run`).
+  The same readback needs their CPU colour (contours drawn by `fwidth`: compare a contour's
+  displacement in pixels, as `shows` does); a first step is the GPU's raw values, which the
+  meter already writes per pixel into f32 storage textures (`average.rs`), read back with
+  Bevy's `Readback` and compared by `shows`. The obvious instances are fixed meanwhile (the
+  tube maps' |S| and |E| divided by their units before their squares).
+- then the rest of the audit list below (the tube magnetic and energy-flow maps, the numbers
+  shown, single-reference physics tests).
+
+## The session of 2026-11-30, afternoon: the tube maps sum every particle by cells (DEC-57)
 
 **State.** Pushed by the owner's leave (2026-11-30): `84c2bdd` the cells, `d5ecbdc` the
 meter's applied fields, `835865e` the meter per pixel on the GPU, and this note's fix;

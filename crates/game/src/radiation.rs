@@ -128,12 +128,21 @@ pub struct FieldParams {
     /// Static grid width, height, 1 if present; number of charges.
     pub grid: UVec4,
     /// Antennas, waves, flags (1 radiation only, 2 left out by the model, 4 colour |E|,
-    /// 8 linear, 16 colour |S|, 32 colour of the charges' field alone), energy flow: part
+    /// 8 linear, 16 colour |S|, 32 colour of the charges' field alone; the display audit's
+    /// 64 opaque probe colour, 128 nothing drawn), energy flow: part
     /// (bits 0–1: total, own, exchange, external), 4 averaged over a period, number of
     /// frequency groups (bits 8–15).
     pub counts: UVec4,
-    /// Energy flow: saturation of the part shown, 0, 0, 0.
+    /// Energy flow: saturation of the part shown (in the units of E and B_z next), the
+    /// units of E and of B_z, 0.
     pub flow: Vec4,
+    /// The bodies the view leaves undrawn (after the waves in `items`, `body_items`), and
+    /// the total view's coils after them (`coil_items`): the bodies' number, the loops',
+    /// the segments', 0.
+    pub bodies: UVec4,
+    /// The total view's point sources after the coils (`point_items`): the charges' number,
+    /// the magnets', 0, 0.
+    pub points: UVec4,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -228,10 +237,30 @@ pub struct RadiationView {
     static_parts: Vec<(StaticPart, Vec<[f32; 4]>)>,
     /// The time (flight time) the uploaded static grid is for.
     static_time: f64,
+    /// The total view's static part (the coils' strengths at the time shown, `coil_items`).
+    static_field: LevelField,
     /// The shown flight's scenario, built once per (revision, flight, resolution): at the
     /// preview's resolution once the flight is in (the field it flew in; its systems are
     /// cached by then), at the display mesh's until then. It was rebuilt every frame.
     scenario: Option<(ScenarioKey, Box<physics::trajectory::Scenario<LevelField>>)>,
+    /// The display audit's passes (`audit.rs`; the shader's flags 64 and 128): the quad
+    /// drawn opaque in a probe colour, or nothing drawn; 0 as the view is.
+    pub audit_flags: u32,
+    /// What the view drew at its last frame: the display audit's reference (`shown_colour`).
+    shown: Option<Shown>,
+}
+
+/// What the view drew at a frame: the field and time sampled and the colour's style.
+struct Shown {
+    field: LevelField,
+    mode: MapMode,
+    t: f64,
+    c: f64,
+    quantity: FieldQuantity,
+    linear: bool,
+    range: f64,
+    part: FlowPart,
+    flow: bool,
 }
 
 /// What the Total view's cached scenario is for: the revision, the flight, and whether
@@ -314,6 +343,9 @@ pub fn setup(
         scenario: None,
         static_parts: Vec::new(),
         static_time: f64::NAN,
+        static_field: LevelField::default(),
+        audit_flags: 0,
+        shown: None,
     });
 }
 
@@ -471,6 +503,7 @@ pub fn update(
             }
             view.arrows.clear();
             view.tracers.clear();
+            view.shown = None;
             return;
         }
     };
@@ -714,12 +747,13 @@ pub fn update(
             }
         }
         // The static part of the total field on a grid, once per setup, split into the
-        // parts that a circuit or a ramp scales in time (summed at the time shown, below);
-        // for the particle field only the mask of the bodies (inside metal and other bodies
-        // nothing is drawn).
+        // parts that a circuit or a ramp scales in time (summed at the time shown, below).
+        // Nothing is drawn inside the bodies (the shader's exact mask, `body_items`); a
+        // texel there holds the field just outside the body's surface, so that the bilinear
+        // interpolation near it does not fall towards a value of the inside.
         view.static_parts.clear();
         view.static_time = f64::NAN;
-        let grid = if matches!(mode, MapMode::Total | MapMode::ParticleField) {
+        let grid = if mode == MapMode::Total {
             let (w, h) = (
                 (size.x * STATIC_PER_CELL).ceil().max(2.0) as u32,
                 (size.y * STATIC_PER_CELL).ceil().max(2.0) as u32,
@@ -727,11 +761,8 @@ pub fn update(
             let mut still = static_part(&field);
             // The picture evaluation of the flight's panels (test E6).
             still.electrodes.picture = true;
-            let parts = if mode == MapMode::Total {
-                static_parts(&still)
-            } else {
-                vec![(StaticPart::Fixed, LevelField::default())]
-            };
+            view.static_field = still.clone();
+            let parts = grid_parts(&still);
             let obstacles = &view.obstacles;
             let still = &still;
             let mut grids = Vec::new();
@@ -743,18 +774,7 @@ pub fn update(
                         let f = &f;
                         (0..w).map(move |i| {
                             let x = bounds.min.x + (f64::from(i) + 0.5) / f64::from(w) * size.x;
-                            let x = DVec3::new(x, y, 0.0);
-                            if obstacles.iter().any(|o| o.signed_distance(x) < 0.0) {
-                                // The mask (in the fixed part only: the sum keeps it).
-                                return if part == StaticPart::Fixed {
-                                    [0.0, 0.0, 0.0, 1.0]
-                                } else {
-                                    [0.0; 4]
-                                };
-                            }
-                            if mode != MapMode::Total {
-                                return [0.0; 4];
-                            }
+                            let x = outside(obstacles, DVec3::new(x, y, 0.0));
                             let s = part_sample(part, f, still, x);
                             [s[0] as f32, s[1] as f32, s[2] as f32, 0.0]
                         })
@@ -812,7 +832,14 @@ pub fn update(
     let mut samples: Vec<[f32; 4]> = Vec::new();
     let mut items: Vec<[f32; 4]> = Vec::new();
     let pasts = (view.neglected_only && c.is_finite()).then(|| pasts_at(&view, t, c));
-    for (i, s) in view.sources.iter().enumerate() {
+    // The waves view shows the antennas and waves alone, as its arrows and scales (`sample`);
+    // the shader added the moving charges' field there until 2026-11-30 (DEC-58).
+    let shown_sources = if mode == MapMode::Waves {
+        &view.sources[..0]
+    } else {
+        &view.sources[..]
+    };
+    for (i, s) in shown_sources.iter().enumerate() {
         items.push([
             (samples.len() / 2) as f32,
             s.samples.len() as f32,
@@ -898,6 +925,27 @@ pub fn update(
             n_waves += 1;
         }
     }
+    // The bodies, their exact shapes (the total and particle-field views draw nothing inside;
+    // the waves view draws everywhere, as `sample`).
+    let n_bodies = if mode == MapMode::Waves {
+        0
+    } else {
+        let bodies = body_items(&view.obstacles);
+        let n = bodies.len() / 3;
+        items.extend(bodies);
+        n as u32
+    };
+    // The total view's coils, charges and magnets, exact (`coil_items`, `point_items`; the
+    // grid leaves them out).
+    let (n_loops, n_segments, n_charges, n_magnets) = if mode == MapMode::Total {
+        let (coils, loops, segments) = coil_items(&view.static_field, t);
+        items.extend(coils);
+        let (points, charges, magnets) = point_items(&view.static_field);
+        items.extend(points);
+        (loops, segments, charges, magnets)
+    } else {
+        (0, 0, 0, 0)
+    };
     if let Some(mut b) = buffers.get_mut(&samples_h) {
         *b = buffer(samples);
     }
@@ -916,7 +964,8 @@ pub fn update(
         | (u32::from(quantity == FieldQuantity::E) << 2)
         | (u32::from(linear) << 3)
         | (u32::from(flow) << 4)
-        | (u32::from(charges_only) << 5);
+        | (u32::from(charges_only) << 5)
+        | view.audit_flags;
     let part = game.flow_part;
     let averaged = view.average && !view.groups.is_empty();
     let flow_bits = part.index() as u32
@@ -935,13 +984,19 @@ pub fn update(
             view.e_sat as f32,
             range as f32,
         );
-        m.params.grid.w = view.sources.len() as u32;
+        m.params.grid.w = shown_sources.len() as u32;
         m.params.counts = UVec4::new(field.antennas.len() as u32, n_waves, flags, flow_bits);
-        // The flow's saturation, with the constant c²/4π (the GPU forms E × B_z).
+        m.params.bodies = UVec4::new(n_bodies, n_loops, n_segments, 0);
+        m.params.points = UVec4::new(n_charges, n_magnets, 0, 0);
+        // The flow's saturation, with the constant c²/4π (the GPU forms E × B_z), its factors
+        // E and B_z in units of their scales (f32 would underflow in the game's units).
+        let unit = |s: f64| if s > 0.0 { s } else { 1.0 };
+        let (e_unit, b_unit) = (unit(view.e_sat), unit(view.b_sat));
         m.params.flow = Vec4::new(
-            (view.s_sat[part.index()] * 4.0 * std::f64::consts::PI / (c * c)) as f32,
-            0.0,
-            0.0,
+            (view.s_sat[part.index()] * 4.0 * std::f64::consts::PI / (c * c) / (e_unit * b_unit))
+                as f32,
+            e_unit as f32,
+            b_unit as f32,
             0.0,
         );
     }
@@ -950,6 +1005,19 @@ pub fn update(
         let center = (bounds.max + bounds.min) * 0.5;
         tr.translation = Vec3::new(center.x as f32, center.y as f32, -9.0);
         tr.scale = Vec3::new(size.x as f32, size.y as f32, 1.0);
+    }
+    if std::env::var_os("EM_AUDIT").is_some() {
+        view.shown = Some(Shown {
+            field: field.clone(),
+            mode,
+            t,
+            c,
+            quantity,
+            linear,
+            range,
+            part,
+            flow,
+        });
     }
 
     // Energy tracers: every frame, with the field at the time shown, at the animation's
@@ -1023,6 +1091,67 @@ pub fn update(
             started.elapsed().as_secs_f64() * 1e3
         );
     }
+}
+
+/// The point just outside the bodies nearest to `x` (`x` itself when it lies in none): moved
+/// along each containing body's distance gradient to a thousandth of a cell beyond its
+/// surface, a few times for bodies that overlap.
+fn outside(obstacles: &[Shape], mut x: DVec3) -> DVec3 {
+    const BEYOND: f64 = 1e-3;
+    const STEP: f64 = 1e-6;
+    for _ in 0..4 {
+        let Some(o) = obstacles.iter().find(|o| o.signed_distance(x) < 0.0) else {
+            return x;
+        };
+        let d = |dx: f64, dy: f64| o.signed_distance(x + DVec3::new(dx, dy, 0.0));
+        let g = DVec3::new(
+            d(STEP, 0.0) - d(-STEP, 0.0),
+            d(0.0, STEP) - d(0.0, -STEP),
+            0.0,
+        );
+        // On a wire's axis the gradient vanishes: out along x.
+        let n = g.try_normalize().unwrap_or(DVec3::X);
+        x += n * (BEYOND - o.signed_distance(x));
+    }
+    x
+}
+
+/// The bodies for the shader's mask (`radiation.wgsl` `body_distance`), three vec4 each:
+/// a sphere `(0, centre)`, `(radius, 0, 0, 0)`; a torus `(1, centre)`, `(normal, major)`,
+/// `(minor, 0, 0, 0)`; a capsule `(2, a)`, `(b, radius)`; a box `(3, centre)`, `(axis.x,
+/// axis.y, margin, 0)`, `(half)`. Their signed distances are the physics' (`Shape`), exact:
+/// the static grid's bilinear mask put a body's edge up to half a texel (a twelfth of a cell,
+/// 3 pixels) off and wavy (the display audit, 2026-11-30: a coil's wire).
+#[allow(clippy::cast_possible_truncation)]
+fn body_items(obstacles: &[Shape]) -> Vec<[f32; 4]> {
+    let v = |x: DVec3, w: f64| [x.x as f32, x.y as f32, x.z as f32, w as f32];
+    let mut out = Vec::with_capacity(3 * obstacles.len());
+    for o in obstacles {
+        let [a, b, c] = match o {
+            Shape::Sphere(s) => [
+                [0.0, s.center.x as f32, s.center.y as f32, s.center.z as f32],
+                [s.radius as f32, 0.0, 0.0, 0.0],
+                [0.0; 4],
+            ],
+            Shape::Torus(t) => [
+                [1.0, t.center.x as f32, t.center.y as f32, t.center.z as f32],
+                v(t.normal, t.major),
+                [t.minor as f32, 0.0, 0.0, 0.0],
+            ],
+            Shape::Capsule(c) => [
+                [2.0, c.a.x as f32, c.a.y as f32, c.a.z as f32],
+                v(c.b, c.radius),
+                [0.0; 4],
+            ],
+            Shape::Box(b) => [
+                [3.0, b.center.x as f32, b.center.y as f32, b.center.z as f32],
+                [b.axis.x as f32, b.axis.y as f32, b.margin as f32, 0.0],
+                v(b.half, 0.0),
+            ],
+        };
+        out.extend([a, b, c]);
+    }
+    out
 }
 
 /// A part of the static field on the Total view's grid and what scales it.
@@ -1101,6 +1230,81 @@ fn static_parts(still: &LevelField) -> Vec<(StaticPart, LevelField)> {
     }
     parts.insert(0, (StaticPart::Fixed, fixed));
     parts
+}
+
+/// The parts the total view's grid holds: `static_parts` without the coils' magnetic field,
+/// the fixed charges and the magnets, which the shader sums exactly (`coil_items`,
+/// `point_items`): they vary on the scale of a wire's radius (0.1 cells) or as 1/r² and
+/// 1/r³, below the grid's spacing near them, and the interpolation put the energy flow next
+/// to a coil's wire up to 6 colour steps off, two cells from a magnet 5 (the display audit,
+/// 2026-11-30). The coils' induced fields (−A per unit rate) stay on the grid: smooth
+/// (logarithmic) at the wire.
+fn grid_parts(still: &LevelField) -> Vec<(StaticPart, LevelField)> {
+    static_parts(still)
+        .into_iter()
+        .filter(|(p, _)| !matches!(p, StaticPart::LoopKappa(_) | StaticPart::PolygonKappa(_)))
+        .map(|(p, mut f)| {
+            if p == StaticPart::Fixed {
+                f.loops.clear();
+                f.polygons.clear();
+                f.coulomb = physics::field::Coulomb::default();
+                f.dipoles.clear();
+            }
+            (p, f)
+        })
+        .collect()
+}
+
+/// The total view's fixed charges and magnets for the shader (`radiation.wgsl`
+/// `points_field`): each charge `(position, q, cloud radius)` (0 for a point charge), each
+/// magnet `(position, m_z, 0)` (in the plane its B_z is `−m_z/r³`); with their numbers.
+#[allow(clippy::cast_possible_truncation)]
+fn point_items(still: &LevelField) -> (Vec<[f32; 4]>, u32, u32) {
+    let mut out = Vec::new();
+    for (p, q, r) in still.coulomb.sources() {
+        out.push([p.x as f32, p.y as f32, q as f32, r as f32]);
+    }
+    let charges = out.len() as u32;
+    for d in &still.dipoles {
+        out.push([
+            d.position.x as f32,
+            d.position.y as f32,
+            d.moment.z as f32,
+            0.0,
+        ]);
+    }
+    (out, charges, still.dipoles.len() as u32)
+}
+
+/// The total view's coils at flight time `t` for the shader (`radiation.wgsl` `coils_bz`):
+/// each loop `(centre, radius, κ)`, then each polygon's segments `(a, b)`, `(κ, 0, 0, 0)`,
+/// their strengths as the circuit or the ramp has them then (`part_coefficient`); with the
+/// numbers of loops and of segments. The coils lie in the board's plane (the level
+/// format's), as the potential map's shader takes them.
+#[allow(clippy::cast_possible_truncation)]
+fn coil_items(still: &LevelField, t: f64) -> (Vec<[f32; 4]>, u32, u32) {
+    let mut out = Vec::new();
+    for (i, l) in still.loops.iter().enumerate() {
+        let kappa = part_coefficient(StaticPart::LoopKappa(i), still, t);
+        out.push([
+            l.center.x as f32,
+            l.center.y as f32,
+            l.radius as f32,
+            kappa as f32,
+        ]);
+    }
+    let mut segments = 0;
+    for (k, poly) in still.polygons.iter().enumerate() {
+        let kappa = part_coefficient(StaticPart::PolygonKappa(k), still, t);
+        let v = &poly.vertices;
+        for i in 0..v.len() {
+            let (a, b) = (v[i], v[(i + 1) % v.len()]);
+            out.push([a.x as f32, a.y as f32, b.x as f32, b.y as f32]);
+            out.push([kappa as f32, 0.0, 0.0, 0.0]);
+            segments += 1;
+        }
+    }
+    (out, still.loops.len() as u32, segments)
 }
 
 /// A part's (E_x, E_y, B_z) at `x` at unit coefficient: the induced field per unit rate,
@@ -1357,6 +1561,80 @@ fn sample(
         }
         _ => charges(view, x, t, c),
     }
+}
+
+/// The colour the view shows at `x` by the CPU's f64 field (the display audit's reference,
+/// `audit.rs`): the fragment shader's last lines (`radiation.wgsl`), linear RGB and alpha;
+/// `None` where nothing is drawn (inside a body or an antenna, at a charge); with the signed
+/// colour value (−1 to 1). The field is what the view's arrows and scales take (`sample`,
+/// `flow_at`) at the time drawn.
+pub(crate) fn shown_colour(view: &RadiationView, x: DVec3) -> Option<([f64; 3], f64, f64)> {
+    let s = view.shown.as_ref()?;
+    let (mode, field, t, c) = (s.mode, &s.field, s.t, s.c);
+    // The particle-field view masks the bodies as the total view does (the static grid's
+    // mask); `charges` alone does not.
+    if mode == MapMode::ParticleField && view.obstacles.iter().any(|o| o.signed_distance(x) < 0.0) {
+        return None;
+    }
+    let (v, col) = if s.flow {
+        let (flow, _) = flow_at(view, field, mode, x, t, c, s.part)?;
+        (
+            colour_value(flow.length(), view.s_sat[s.part.index()], s.linear, s.range),
+            [0.55, 1.0, 0.62],
+        )
+    } else {
+        let (e, bz) = sample(view, field, mode, x, t, c)?;
+        if s.quantity == FieldQuantity::E {
+            (
+                colour_value(e.length(), view.e_sat, s.linear, s.range),
+                [1.0, 0.92, 0.55],
+            )
+        } else {
+            let v = colour_value(bz, view.b_sat, s.linear, s.range);
+            (
+                v,
+                if v >= 0.0 {
+                    [1.0, 0.59, 0.16]
+                } else {
+                    [0.16, 0.75, 1.0]
+                },
+            )
+        }
+    };
+    Some((col.map(|k: f64| k.powf(2.2)), v.abs().powf(0.8) * 0.9, v))
+}
+
+/// What the view drew at its last frame, in words (the display audit's report).
+pub(crate) fn shown_summary(view: &RadiationView) -> Option<String> {
+    let s = view.shown.as_ref()?;
+    Some(format!(
+        "{:?} {} t {:.4} c {} {} {} {}{}{}",
+        s.mode,
+        if s.flow {
+            format!("S {:?}", s.part)
+        } else {
+            format!("{:?}", s.quantity)
+        },
+        s.t,
+        s.c,
+        if s.linear { "linear gain" } else { "range" },
+        s.range,
+        if view.radiation_only {
+            " radiation only"
+        } else {
+            ""
+        },
+        if view.neglected_only {
+            " left out by the model"
+        } else {
+            ""
+        },
+        if s.flow && view.average && !view.groups.is_empty() {
+            " averaged"
+        } else {
+            ""
+        },
+    ))
 }
 
 /// `(E, B_z)` of the moving charges at `x`, time `t` (`None` right at one): retarded
@@ -1730,12 +2008,15 @@ pub fn draw_arrows(gizmos: &mut Gizmos, view: &RadiationView) {
 mod tests {
     use super::*;
 
-    /// The Total view's static grid, split by what changes it in time (`static_parts`) and
-    /// summed with the coefficients at the time shown (`part_coefficient`), is the field
-    /// the flight flies in (`LevelField::sample` at that time, f64): on every shipped
-    /// particle level with a circuit or a ramped coil, at the launch, a quarter and half of
-    /// `t_max`, at points over the board. Required: within 1e-9 of the field's size there
-    /// (the sum is exact but for rounding; the parts' grid is f32 on the GPU, 1e-7).
+    /// The Total view's static grid, split by what changes it in time (`static_parts`, the
+    /// coils' magnetic field, the charges and the magnets taken out, `grid_parts`) and summed
+    /// with the coefficients at the time shown (`part_coefficient`), plus the coils at their
+    /// strengths then, the charges and the magnets (`coil_items`, `point_items`, here in
+    /// f64), is the field the flight flies in (`LevelField::sample` at that time, f64): on
+    /// every shipped particle level with a coil, a charge, a magnet, a circuit or a ramped
+    /// coil, at the launch, a quarter and half of `t_max`, at points over the board. Required: within 1e-9
+    /// of the field's size there (the sum is exact but for rounding; the parts' grid is f32
+    /// on the GPU, 1e-7).
     #[test]
     fn static_parts_sum_to_the_field() {
         let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../levels");
@@ -1758,11 +2039,48 @@ mod tests {
                     physics::conductor::Resolution::Preview,
                 );
                 let still = static_part(&scn.field);
-                if still.drives.is_none() && !still.has_ramps() {
+                let split = still.drives.is_some() || still.has_ramps();
+                if !split
+                    && still.loops.is_empty()
+                    && still.polygons.is_empty()
+                    && still.dipoles.is_empty()
+                    && still.coulomb.sources().next().is_none()
+                {
                     continue;
                 }
-                let parts = static_parts(&still);
-                assert!(parts.len() > 1, "{}: nothing split", path.display());
+                if split {
+                    assert!(
+                        static_parts(&still).len() > 1,
+                        "{}: nothing split",
+                        path.display()
+                    );
+                }
+                let parts = grid_parts(&still);
+                // The coils' B_z at their strengths at time t (the shader's `coils_bz`).
+                let coils = |x: DVec3, t: f64| {
+                    let mut b = 0.0;
+                    for (i, l) in still.loops.iter().enumerate() {
+                        let kappa = part_coefficient(StaticPart::LoopKappa(i), &still, t);
+                        b += physics::magnetic::CircularLoop {
+                            kappa,
+                            rate: 0.0,
+                            ..*l
+                        }
+                        .field(x)
+                        .z;
+                    }
+                    for (k, p) in still.polygons.iter().enumerate() {
+                        let kappa = part_coefficient(StaticPart::PolygonKappa(k), &still, t);
+                        b += physics::magnetic::PolygonCoil {
+                            kappa,
+                            rate: 0.0,
+                            ..p.clone()
+                        }
+                        .field(x)
+                        .z;
+                    }
+                    b
+                };
                 let bounds = level.bounds();
                 for frac in [0.0, 0.25, 0.5] {
                     let t = frac * level.physics.t_max;
@@ -1778,7 +2096,9 @@ mod tests {
                             if scn.obstacles.iter().any(|o| o.signed_distance(x) < 0.0) {
                                 continue;
                             }
-                            let mut sum = [0.0; 3];
+                            let points = still.coulomb.sample(x, t).e;
+                            let magnets: f64 = still.dipoles.iter().map(|d| d.field(x).z).sum();
+                            let mut sum = [points.x, points.y, coils(x, t) + magnets];
                             for (part, f) in &parts {
                                 let c = part_coefficient(*part, &still, t);
                                 let s = part_sample(*part, f, &still, x);

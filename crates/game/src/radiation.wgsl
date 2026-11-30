@@ -18,12 +18,19 @@ struct Params {
     // Number of antennas, of waves; flags: 1 radiation part only, 2 only what the
     // quasi-static beam interaction leaves out, 4 colour |E| (else B_z), 8 linear
     // colour scale, 16 colour |S| (the energy flow), 32 colour of the charges' field alone
-    // (the particle-field view); energy flow: part (bits 0-1: total,
+    // (the particle-field view), the display audit's 64 opaque probe colour and 128 nothing
+    // drawn (audit.rs); energy flow: part (bits 0-1: total,
     // the charges' own, exchange, the rest's own), 4 averaged over a period, number of
     // frequency groups (bits 8-15).
     counts: vec4<u32>,
-    // Energy flow: saturation of |E x B_z| (the flow without its constant c^2/4 pi), 0, 0, 0.
+    // Energy flow: saturation of |E x B_z| in the units below (the flow without its
+    // constant c^2/4 pi), the units of E and of B_z its factors are taken in, 0.
     flow: vec4<f32>,
+    // The bodies (after the waves in `items`), and the total view's coils after them: the
+    // bodies' number, the loops', the segments', 0.
+    bodies: vec4<u32>,
+    // The total view's charges and magnets after the coils: their numbers, 0, 0.
+    points: vec4<u32>,
 };
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> params: Params;
@@ -36,9 +43,14 @@ struct Params {
 // (Λ² U₀, 0), and the jerk of their change along its path (Δȧ, T, 0);
 // then antennas, two vec4 each: (x, y, p0x, p0y), (ω, phase now, radius, frequency group
 // (255: static)); then waves, two vec4 each: (k̂x, k̂y, êx, êy), (E0, ω, phase now at x = 0,
-// frequency group).
+// frequency group); then the bodies, three vec4 each (radiation.rs `body_items`); then the
+// total view's coils: loops (cx, cy, radius, κ), segments (ax, ay, bx, by), (κ, 0, 0, 0)
+// (radiation.rs `coil_items`); then its charges (x, y, q, cloud radius) and magnets (x, y,
+// m_z, 0) (radiation.rs `point_items`).
 @group(#{MATERIAL_BIND_GROUP}) @binding(2) var<storage, read> items: array<vec4<f32>>;
-// Static field on a grid of texel centres: (Ex, Ey, Bz, inside a body).
+// Static field on a grid of texel centres: (Ex, Ey, Bz, 0); inside a body the field at its
+// surface (radiation.rs `outside`); the coils' B_z, the charges and the magnets are left out
+// (summed exactly, `coils_bz`, `points_field`).
 @group(#{MATERIAL_BIND_GROUP}) @binding(3) var<storage, read> statics: array<vec4<f32>>;
 
 struct State {
@@ -200,12 +212,20 @@ fn lienard(q: f32, c: f32, p: vec2<f32>, s: State, radiation_only: bool) -> Fiel
     let nb = n - beta;
     // n × (nb × β̇) in the plane: nb × β̇ is along z with value w; n × (w ẑ) = w (n.y, −n.x).
     let w = cross_z(nb, beta_dot);
-    let e_rad = vec2<f32>(n.y * w, -n.x * w) * (q / (c * k3 * dist));
+    let k_rad = q / (c * k3 * dist);
+    let e_rad = vec2<f32>(n.y * w, -n.x * w) * k_rad;
+    // B = n × E / c term by term, without forming n × n: the velocity part's E lies along
+    // n − β, and n × (n − β) = −n × β; formed from E, its n × n parts cancelled in f32 and
+    // left a relative error of ~1e-7/β (Betatron, c = 10⁴: ±12 % where B_z changes sign;
+    // the display audit, 2026-11-30). n × e_rad = −w |n|² k_rad.
     var e = e_rad;
+    var bz = -w * dot(n, n) * k_rad / c;
     if (!radiation_only) {
-        e = e + nb * (q * (1.0 - dot(beta, beta)) / (k3 * dist * dist));
+        let k_vel = q * (1.0 - dot(beta, beta)) / (k3 * dist * dist);
+        e = e + nb * k_vel;
+        bz = bz - cross_z(n, beta) * k_vel / c;
     }
-    return Field(e, cross_z(n, e) / c);
+    return Field(e, bz);
 }
 
 // The past of a charge now in state `s` continued back by τ (beam::tapered): constant
@@ -637,29 +657,180 @@ fn waves_at(p: vec2<f32>, dph: f32, group: i32) -> Field {
     return f;
 }
 
-// Static field, bilinear between grid points; `ok` false inside a body.
-fn static_field(p: vec2<f32>) -> Charges {
-    let w = params.grid.x;
-    let h = params.grid.y;
-    let u = (p.x - params.area.x) / params.area.z * f32(w) - 0.5;
-    let v = (p.y - params.area.y) / params.area.w * f32(h) - 0.5;
-    let i0 = u32(clamp(floor(u), 0.0, f32(w - 1u)));
-    let j0 = u32(clamp(floor(v), 0.0, f32(h - 1u)));
-    let i1 = min(i0 + 1u, w - 1u);
-    let j1 = min(j0 + 1u, h - 1u);
-    let fu = clamp(u - f32(i0), 0.0, 1.0);
-    let fv = clamp(v - f32(j0), 0.0, 1.0);
-    let s00 = statics[j0 * w + i0];
-    let s10 = statics[j0 * w + i1];
-    let s01 = statics[j1 * w + i0];
-    let s11 = statics[j1 * w + i1];
-    let s = mix(mix(s00, s10, fu), mix(s01, s11, fu), fv);
-    return Charges(Field(s.xy, s.z), s.w < 0.5);
+// The signed distance of body k (radiation.rs `body_items`, physics' `Shape`) at p, in the
+// plane.
+fn body_distance(k: u32, p: vec2<f32>) -> f32 {
+    let base = 7u * params.grid.w + 2u * params.counts.x + 2u * params.counts.y + 3u * k;
+    let h = items[base];
+    let a = items[base + 1u];
+    let b = items[base + 2u];
+    let x = vec3<f32>(p, 0.0);
+    let d = x - h.yzw;
+    let kind = u32(h.x + 0.5);
+    if (kind == 0u) {
+        return length(d) - a.x;
+    }
+    if (kind == 1u) {
+        let axial = dot(d, a.xyz);
+        let radial = length(d - a.xyz * axial);
+        return length(vec2<f32>(radial - a.w, axial)) - b.x;
+    }
+    if (kind == 2u) {
+        let ab = a.xyz - h.yzw;
+        let l2 = dot(ab, ab);
+        var t = 0.0;
+        if (l2 > 0.0) {
+            t = clamp(dot(d, ab) / l2, 0.0, 1.0);
+        }
+        return length(d - ab * t) - a.w;
+    }
+    let axis = vec3<f32>(a.x, a.y, 0.0);
+    let v = vec3<f32>(-a.y, a.x, 0.0);
+    let q = abs(vec3<f32>(dot(d, axis), dot(d, v), d.z)) - b.xyz;
+    return length(max(q, vec3<f32>(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0) - a.z;
 }
 
-// E × (b ẑ) in the plane: the energy flow without its constant c²/4π.
+// Whether p lies inside a body (nothing is drawn there).
+fn inside_body(p: vec2<f32>) -> bool {
+    for (var k = 0u; k < params.bodies.x; k = k + 1u) {
+        if (body_distance(k, p) < 0.0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Complete elliptic integrals K(m), E(m) by the arithmetic-geometric mean (as potential.wgsl).
+fn elliptic_ke(m: f32, m1: f32) -> vec2<f32> {
+    var a = 1.0;
+    var b = sqrt(m1);
+    var c = sqrt(m);
+    var sum = 0.5 * c * c;
+    var p = 0.5;
+    for (var i = 0; i < 12; i = i + 1) {
+        let an = 0.5 * (a + b);
+        let bn = sqrt(a * b);
+        c = 0.5 * (a - b);
+        a = an;
+        b = bn;
+        p = p * 2.0;
+        sum = sum + p * c * c;
+    }
+    let k = 3.14159265 / (2.0 * a);
+    return vec2<f32>(k, k * (1.0 - sum));
+}
+
+// B_z of the total view's coils at p, exact (as potential.wgsl `magnetic_field`): circular
+// loops in the plane, B_z = 2κ/(α²β) [(a² − ρ²) E + α² K]; straight segments.
+fn coils_bz(p: vec2<f32>) -> f32 {
+    let base = 7u * params.grid.w + 2u * params.counts.x + 2u * params.counts.y
+        + 3u * params.bodies.x;
+    var b = 0.0;
+    for (var i = 0u; i < params.bodies.y; i = i + 1u) {
+        let l = items[base + i];
+        let a = l.z;
+        let rho = distance(p, l.xy);
+        let alpha2 = max((a - rho) * (a - rho), 1e-8);
+        let beta2 = (a + rho) * (a + rho);
+        let ke = elliptic_ke(4.0 * a * rho / beta2, alpha2 / beta2);
+        b = b + 2.0 * l.w / (alpha2 * sqrt(beta2)) * ((a * a - rho * rho) * ke.y + alpha2 * ke.x);
+    }
+    let first = base + params.bodies.y;
+    for (var i = 0u; i < params.bodies.z; i = i + 1u) {
+        let s = items[first + 2u * i];
+        let kappa = items[first + 2u * i + 1u].x;
+        let ra = s.xy - p;
+        let rb = s.zw - p;
+        let la = length(ra);
+        let lb = length(rb);
+        let cz = ra.x * rb.y - ra.y * rb.x;
+        let denom = max(la * lb * (la * lb + dot(ra, rb)), 1e-12);
+        b = b + kappa * cz * (la + lb) / denom;
+    }
+    return b;
+}
+
+// E of the total view's charges (Coulomb's; a cloud's uniform sphere inside it) and B_z of
+// its magnets (−m_z/r³ in the plane) at p, exact.
+fn points_field(p: vec2<f32>) -> Field {
+    let base = 7u * params.grid.w + 2u * params.counts.x + 2u * params.counts.y
+        + 3u * params.bodies.x + params.bodies.y + 2u * params.bodies.z;
+    var f = Field(vec2<f32>(0.0), 0.0);
+    for (var i = 0u; i < params.points.x; i = i + 1u) {
+        let c = items[base + i];
+        let d = p - c.xy;
+        let r = max(length(d), 1e-6);
+        let rr = max(r, c.w);
+        f.e = f.e + d * (c.z / (rr * rr * rr));
+    }
+    for (var i = 0u; i < params.points.y; i = i + 1u) {
+        let m = items[base + params.points.x + i];
+        let r = max(distance(p, m.xy), 1e-6);
+        f.bz = f.bz - m.z / (r * r * r);
+    }
+    return f;
+}
+
+// Catmull-Rom weights of the four texels about a point at fraction t between the middle two.
+fn catmull_rom(t: f32) -> vec4<f32> {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    return 0.5 * vec4<f32>(
+        -t3 + 2.0 * t2 - t,
+        3.0 * t3 - 5.0 * t2 + 2.0,
+        -3.0 * t3 + 4.0 * t2 + t,
+        t3 - t2,
+    );
+}
+
+// Static field, bicubic (Catmull-Rom) between grid points (bilinear left 3 colour steps
+// in Real einzel lens's gap, the display audit 2026-11-30), with the coils, the charges and
+// the magnets exact.
+fn static_field(p: vec2<f32>) -> Charges {
+    let w = i32(params.grid.x);
+    let h = i32(params.grid.y);
+    let u = (p.x - params.area.x) / params.area.z * f32(w) - 0.5;
+    let v = (p.y - params.area.y) / params.area.w * f32(h) - 0.5;
+    let fi = clamp(floor(u), 0.0, f32(w - 1));
+    let fj = clamp(floor(v), 0.0, f32(h - 1));
+    let wu = catmull_rom(clamp(u - fi, 0.0, 1.0));
+    let wv = catmull_rom(clamp(v - fj, 0.0, 1.0));
+    let i0 = i32(fi);
+    let j0 = i32(fj);
+    var s = vec4<f32>(0.0);
+    for (var b = 0; b < 4; b = b + 1) {
+        let j = clamp(j0 + b - 1, 0, h - 1);
+        var row = vec4<f32>(0.0);
+        for (var a = 0; a < 4; a = a + 1) {
+            let i = clamp(i0 + a - 1, 0, w - 1);
+            row = row + statics[u32(j * w + i)] * wu[a];
+        }
+        s = s + row * wv[b];
+    }
+    let pf = points_field(p);
+    return Charges(Field(s.xy + pf.e, s.z + coils_bz(p) + pf.bz), true);
+}
+
+// The length of v without leaving f32's range in its squares: one view holds a particle's
+// fields (~1e-8 in the game's units) and an antenna's (~1e3), and the products and squares
+// of both span more than f32's normal range (1.2e-38 to 3.4e38); the GPU flushes what falls
+// below it to 0 (the display audit, 2026-11-30: the particle view's flow ended at the
+// launch's light front) and overflows above (an antenna's own flow, saturated everywhere).
+fn safe_length(v: vec2<f32>) -> f32 {
+    let m = max(abs(v.x), abs(v.y));
+    if (m == 0.0) {
+        return 0.0;
+    }
+    return m * length(v / m);
+}
+
+// E × (b ẑ) in the plane: the energy flow without its constant c²/4π, its factors in the
+// units `params.flow.yz` (the view's E and B scales), so that a particle's own products
+// stay far from f32's underflow over the 14 decades the colour's range reaches.
 fn flow_of(e: vec2<f32>, b: f32) -> vec2<f32> {
-    return vec2<f32>(e.y * b, -e.x * b);
+    let eu = e / params.flow.y;
+    let bu = b / params.flow.z;
+    return vec2<f32>(eu.y * bu, -eu.x * bu);
 }
 
 // The energy flow of the antennas and waves averaged over a period (without c²/4π): per
@@ -698,6 +869,14 @@ fn compress(v: f32, sat: f32, range: f32) -> f32 {
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    // The display audit's passes (audit.rs): the quad opaque in a probe colour (the
+    // pixels nothing covers), or nothing drawn (what lies under the view).
+    if ((params.counts.z & 64u) != 0u) {
+        return vec4<f32>(1.0, 0.0, 1.0, 1.0);
+    }
+    if ((params.counts.z & 128u) != 0u) {
+        return vec4<f32>(0.0);
+    }
     let p = in.world_position.xy;
     var f = Field(vec2<f32>(0.0), 0.0);
     var ok = true;
@@ -706,8 +885,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let s = static_field(p);
         st = s.f;
         f = s.f;
-        ok = ok && s.ok;
     }
+    ok = ok && !inside_body(p);
     let a = antennas(p);
     f.e = f.e + a.f.e;
     f.bz = f.bz + a.f.bz;
@@ -762,10 +941,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         } else if (part == 3u) {
             flow = s_rest;
         }
-        s = compress(length(flow), params.flow.x, range);
+        s = compress(safe_length(flow), params.flow.x, range);
         col = vec3<f32>(0.55, 1.0, 0.62);
     } else if ((params.counts.z & 4u) != 0u) {
-        s = compress(length(f.e), params.scales.z, range);
+        // In the units of E (`flow_of`): the range reaches 14 decades below a scale that
+        // can be ~1e-7, where the square of |E| would leave f32's normal range.
+        s = compress(safe_length(f.e / params.flow.y), params.scales.z / params.flow.y, range);
         col = vec3<f32>(1.0, 0.92, 0.55);
     } else {
         s = compress(f.bz, params.scales.y, range);

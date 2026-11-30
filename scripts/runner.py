@@ -85,7 +85,24 @@ else:
         return time.monotonic()
 
 
-def file_hashes(patterns):
+def file_hash(p, cache=None):
+    """sha256 of a file; with `cache` (one runner's), remembered by its path, size and
+    modification time: a plan's items share inputs (the display audit's 600 items each named
+    the 93 MB game, hashed anew for each item's fingerprint: a minute and a half before the
+    first item started). Per runner, not per process: a file rewritten within one tick of the
+    clock keeps its time (Windows' timestamps), and a later runner must see the new one."""
+    st = os.stat(p)
+    key = (os.path.abspath(p), st.st_size, st.st_mtime_ns)
+    if cache is None or key not in cache:
+        with open(p, "rb") as f:
+            digest = hashlib.sha256(f.read()).hexdigest()
+        if cache is None:
+            return digest
+        cache[key] = digest
+    return cache[key]
+
+
+def file_hashes(patterns, cache=None):
     """`(path, sha256)` of every file the patterns name, sorted; a missing one hashes as such."""
     out = []
     for pattern in patterns:
@@ -95,17 +112,16 @@ def file_hashes(patterns):
             out.append((pattern, "no match"))
         for p in found:
             try:
-                with open(p, "rb") as f:
-                    out.append((os.path.relpath(p, ROOT), hashlib.sha256(f.read()).hexdigest()))
+                out.append((os.path.relpath(p, ROOT), file_hash(p, cache)))
             except OSError:
                 out.append((os.path.relpath(p, ROOT), "missing"))
     return out
 
 
-def fingerprint(item, job_inputs):
+def fingerprint(item, job_inputs, cache=None):
     h = hashlib.sha256()
     h.update(json.dumps([item.cmd, sorted(item.env.items())]).encode())
-    for path, digest in file_hashes(list(job_inputs) + list(item.inputs)):
+    for path, digest in file_hashes(list(job_inputs) + list(item.inputs), cache):
         h.update(f"{path}\0{digest}\0".encode())
     return h.hexdigest()
 
@@ -175,6 +191,7 @@ class Runner:
         self.job_inputs, self.timeout_factor, self.min_timeout = list(job_inputs), timeout_factor, min_timeout
         self.on_done, self.use_ledger, self.idle, self.quiet = on_done, ledger, idle, quiet
         self.results = {}
+        self.hashes = {}  # file_hash's cache for this runner's fingerprints
         os.makedirs(DIR, exist_ok=True)
         self.log_path = os.path.join(DIR, f"{job}.log")
         self.out_dir = os.path.join(DIR, f"{job}.items")
@@ -205,7 +222,8 @@ class Runner:
         with open(ctl, "w", encoding="utf-8"):
             pass  # a fresh control file: earlier commands do not carry over
         ledger = read_ledger(self.job) if self.use_ledger else {}
-        prints = {it.id: fingerprint(it, self.job_inputs) for it in self.items} if self.use_ledger else {}
+        prints = ({it.id: fingerprint(it, self.job_inputs, self.hashes) for it in self.items}
+                  if self.use_ledger else {})
         pending = []
         for it in self.items:
             e = ledger.get(it.id)
@@ -354,7 +372,7 @@ class Runner:
     def finish(self, it, status, seconds, output, count, total):
         self.results[it.id] = status
         if self.use_ledger:
-            entry = {"id": it.id, "fingerprint": fingerprint(it, self.job_inputs), "status": status,
+            entry = {"id": it.id, "fingerprint": fingerprint(it, self.job_inputs, self.hashes), "status": status,
                      "seconds": round(seconds, 2),
                      "when": datetime.datetime.now().isoformat(timespec="seconds")}
             with open(ledger_path(self.job), "a", encoding="utf-8") as f:

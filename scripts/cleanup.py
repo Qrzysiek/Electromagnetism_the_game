@@ -49,6 +49,7 @@ KNOWN = {
     "measured": "scripts/measured.py: the numbers the tests measured",
     "level-docs": "scripts/level_docs.py: the level documents' builds",
     "pairs": "scripts/pairs.py",
+    "display_audit": "scripts/display_audit.py: the field views' reports and captures",
     "screenshots": "scripts/readme_shots.py: the captures before conversion",
     "scratch": "a session's scripts and outputs (pruned after SCRATCH_DAYS days)",
     "temp": "temporary target directories and outputs (deleted whole)",

@@ -164,7 +164,9 @@ fn grid_colour(p: vec2<f32>) -> vec3<f32> {
         }
         return base + k * vec3<f32>(0.05, 0.60, 0.65);
     }
-    let m = length(s.yz) / unit;
+    // Divided before the square (`length`): its square must stay in f32's normal range,
+    // which the GPU flushes below (the radiation view's flow, DEC-58).
+    let m = length(s.yz / unit);
     let l = log(max(m, 1e-12)) / log(10.0);
     let k = clamp((l + range) / range, 0.0, 1.0);
     return base + k * vec3<f32>(0.75, 0.55, 0.15);
@@ -898,7 +900,7 @@ fn electric_field(p: vec2<f32>) -> vec2<f32> {
 
 // The electric map's colour from the field at the pixel.
 fn electric_colour_of(field: vec2<f32>) -> vec3<f32> {
-    let e = length(field) / max(params.e_ref, 1e-30);
+    let e = length(field / max(params.e_ref, 1e-30));
     let l = log(max(e, 1e-6)) / log(10.0);
     let range = max(params.e_decades, 0.1);
     let s = clamp((l + range) / range, 0.0, 1.0);

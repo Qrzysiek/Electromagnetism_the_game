@@ -435,6 +435,12 @@ For an interactive simulation or educational game (this project's levels):
     rule's addition: judge a shown result against what it is shown beside, at the same
     state and time and with every source, in units of what shows; a disclosed gap is not a
     resolved one.
+  - Those maps' checks emulated each shader in f32 on the CPU. A field view's energy flow,
+    a product of fields ~1e-7 and ~1e-8 in the program's units, vanished on the GPU a few
+    decades below its colour's saturation: its squares fell below f32's normal range, which
+    the GPU flushes to zero and a CPU's f32 keeps. Only a check of the picture as drawn
+    (the screen read back and compared with the f64 field, pixel by pixel) found it. Hence:
+    the result checked is the one produced, in its own arithmetic.
 - **Alternatives:** a growing list of specific rules, one per failure (each catches its
   instance and little else, and the list hides the principle); leaving displays out of
   validation ("visual only": how the map bug lived).

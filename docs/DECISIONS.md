@@ -2033,6 +2033,23 @@ Entries are numbered in order and never renumbered.
     the field lines, the total view and the probe follow the flight's field and time; the
     tube levels' maps, their numbers and the radiation view are the audit's next items.
     The heavy run for the physics change: before the push.
+  - 2026-11-30: the audit's radiation view (DEC-58), checked as drawn (the window read back
+    against the CPU's f64 colour), found six escapes: the energy flow's f32 underflow (its
+    factors ~1e-8 and ~1e-7 in the game's units; the GPU flushes the square of their product
+    to zero a few decades under the saturation), the static grid's bilinear mask of the
+    bodies and its zeros inside them, the coils', magnets' and electrodes' fields on a grid
+    coarser than their variation, B formed as n × E/c (its n × n parts cancelled in f32 at
+    small β), and the charges' field added to the waves view. Why the guides missed them: no check
+    compared this view with anything; and the maps' checks, which the rule's audit had just
+    written, emulate their shaders in f32 on the CPU, whose arithmetic keeps subnormals: a
+    kind of check that redoes the method in another arithmetic cannot see the method's own.
+    The class: a result checked through a re-implementation rather than as produced. The
+    guide amended (CLAUDE.md's agreement rule, playbook P-19): the result checked is the one
+    produced, in its own arithmetic; a picture is checked as the GPU drew it. Applied: the
+    radiation views (the sweep, every particle level); the obvious instances in the other
+    shaders (the tube maps' |S| and |E| now divided before their squares); the potential and
+    tube maps' readback is the next item (HANDOFF.md). No heavy run: no engine or level
+    change.
 
 ## DEC-51: Tuned tank (level 127): Ringing tank's circuit driven at its resonance
 
@@ -2420,3 +2437,103 @@ Entries are numbered in order and never renumbered.
     two plain captures: the plate's carriers, the field's edge arrows). GPU: Self-inductance's
     map 1.9 ms a frame against 1.75 without the meter; four RGBA f32 textures of the window's
     size (77 MB at 1400 × 860).
+
+## DEC-58: The field views checked as drawn: the GPU's picture read back against the CPU's f64 field
+
+- **Status:** in use (since 2026-11-30)
+- **Area:** display (physics agreement), tools
+- **Choice:** the radiation views (waves, particle field, total; B_z, |E| and the energy
+  flow; the radiation alone, a beam's part left out by the model) are checked as the GPU
+  draws them: the capture mode's display audit (`EM_AUDIT`, `crates/game/src/audit.rs`)
+  takes three screenshots of one state (the view's quad in an opaque probe colour, which
+  marks the pixels nothing else covers, repeated until the shader's pipeline has compiled;
+  the view as shown; the view not drawn) and at ~16 000 uncovered pixels blends the CPU's
+  colour (`radiation::shown_colour`: the arrows' and scales' f64 field, `sample` or
+  `flow_at`, through the shader's last lines) over what lies under, as the GPU blends (linear
+  light into the 8-bit sRGB target); the shown pixel must lie within one 8-bit step of the
+  range over the pixel's centre and a 4 × 4 grid within 0.45 pixels of it (with the undrawn
+  colour where the value changes sign inside the pixel). `scripts/display_audit.py`
+  runs it on every particle level's views through `runner.py` (~650 views, ~20 min at 4 at
+  a time) and summarises. What it found, fixed:
+  - the energy flow formed from fields of ~1e-7 and ~1e-8 (the game's units for a particle's
+    field): the square of the product fell below f32's normal range (1.2e-38) a few decades
+    under the colour's saturation, and the GPU flushes it to zero, so the particle view's flow
+    ended at the launch's light front (up to 28 steps, 44 views). Taking the factors in units
+    of their colour scales alone then overflowed (3.4e38) the antennas' own flow on the RF
+    levels (dipole moments ~1e6: every pixel saturated, found by the next sweep); now the
+    factors in those units (`params.flow.yz`, for a particle's products over the 14 decades
+    the range reaches) and the lengths of the flow and of E taken scale-safe (`safe_length`:
+    the larger component divided out before the squares); the tube maps' |S| and |E| divided
+    by their units before their squares;
+  - the bodies' mask from the static grid's bilinear interpolation: every body's edge up to
+    half a texel (a twelfth of a cell, ~3 pixels) off and wavy, a coil's wire as a jagged
+    band (every level with a coil or a sphere); now each body's exact signed distance in the
+    shader (`body_items`, the physics' `Shape`s);
+  - the grid's texels inside a body held zero, and the interpolation darkened a fringe a
+    texel wide next to every body (up to 190 steps next to the high-voltage dome); a texel
+    there now holds the field just outside the body's surface (`outside`);
+  - a coil's B_z varies on its wire's radius (0.1 cells), below the grid's spacing (1/6):
+    the flow next to Synchrotron light's coil up to 6 steps off; likewise a magnet's 1/r³ two
+    cells from it (the undulator, 5); the coils (at their strengths at the time shown,
+    `coil_items`), the fixed charges and the magnets (`point_items`) are summed exactly in the
+    shader (`coils_bz`, `points_field`, as the potential map's), the grid holding the rest
+    (`grid_parts`), now interpolated bicubically (Catmull–Rom: bilinear left 3 steps in Real
+    einzel lens's gap);
+  - the waves view added the moving charges' field, which its arrows and scales leave out
+    (the bound electron's Coulomb field over Jackson §16.8's wave: 9300 of 13 900 pixels off,
+    up to 211 steps); now the antennas and waves alone;
+  - B = n × E / c formed from E: the velocity part's E lies along n − β, so its n × n parts
+    cancelled in f32, a relative error of ~1e-7/β (Betatron, c = 10⁴, β ~ 1e-4: up to ±12 %
+    where B_z changes sign, 217 pixels up to 2.2 steps); now term by term, −(n × β)·k/c and
+    −w·k_rad/c.
+- **Purpose:** CLAUDE.md's agreement rule: a shown result agrees with what it is shown beside
+  (the arrows, the scales, the probe: the CPU's f64 field), in units of what shows. The maps'
+  audits (DEC-55 to 57) emulated each shader in f32 on the CPU; an emulation has the CPU's
+  arithmetic, not the GPU's (subnormals kept, libm's elementary functions, no compiler
+  reassociation), and could not have found the underflow. The rule amended: the result
+  checked is the one produced, in its own arithmetic (DEC-50's history).
+- **Alternatives:** an f32 emulation of `radiation.wgsl` (780 lines: retarded times, Hermite
+  world lines, the continued pasts; it would miss the GPU's own arithmetic, as above);
+  reading the shader's raw values back from an f32 texture (exact numbers, but not what
+  shows: the blend, the encoding, what covers the view; a further render target); comparing
+  whole screenshots with a reference picture (no reference exists but the CPU's field, and a
+  picture's differences need a unit); a finer static grid for the coils (12 per cell: four
+  times the setup's CPU time for a wire still below the spacing); a footprint of the centre
+  and four corners (it missed a zero or a null inside the pixel: false findings where B_z
+  changes sign).
+- **Open:** (1) a beam's part left out by the model (the retarded field minus the
+  quasi-static interaction's): next to the particles both terms are many times the colour's
+  saturation and their f32 difference speckles (8 views, up to 170 steps, within about half
+  a cell); the true difference tends to zero there (the continued past osculates the world
+  line). A cancellation-free form: near the present the true world line is the last Hermite
+  interval's polynomials, so the differences of their Taylor coefficients and the continued
+  past's can be formed in f64 on the CPU each frame and the field's difference linearised in
+  them; or the CPU's f64 in a disc around each particle. (2) The electrodes' field next to a
+  plate's ends and corners (its edge singularity) on the grid: 19 views of electrode levels
+  with 1 to 14 of ~16 000 pixels over, at most 2.1 steps (Beam pipe's flow; bilinear: fewer
+  pixels, at most 3.4 steps in Real einzel lens's); their panels' field in the shader (the
+  potential map sums their potential, DEC-55; the field needs the panel integrals'
+  gradients). (3) The potential and tube maps (`potential.wgsl`) are checked only
+  by their f32 emulations: their readback is the class's next place (HANDOFF.md).
+- **Cost:** the audit ~2.5 s a view; in the game nothing when not auditing (the view keeps
+  what it drew only under `EM_AUDIT`); the shader's bodies, coils, charges and magnets a few
+  terms a pixel, the bicubic grid 16 reads instead of 4; the particle-field view no longer
+  builds a grid at all (it held only the mask). The total view's energy flow at 1400 × 860:
+  569 frames a second against 566 before (Calutron with space charge's beam), 785 against
+  803 (Synchrotron light), the same within the runs' spread.
+- **Where:** `crates/game/src/audit.rs`, `capture.rs` (`EM_AUDIT`, the held time now after
+  `animate`), `radiation.rs` (`shown_colour`, `body_items`, `outside`, `grid_parts`,
+  `coil_items`, `point_items`, test `static_parts_sum_to_the_field`), `radiation.wgsl`
+  (`lienard`, `body_distance`, `coils_bz`, `points_field`, `catmull_rom`, `safe_length`,
+  `flow_of`, the audit's passes, flags 64 and 128), `potential.wgsl`;
+  `scripts/display_audit.py` (test `scripts/tests/test_display_audit.py`), `scripts/runner.py`
+  (one runner's file hashes kept by path, size and time), `scripts/cleanup.py` (its folder,
+  `target/display_audit/`: ~0.5 GB of captures a sweep); docs/TOOLS.md, PHYSICS.md §10.
+- **History:**
+  - 2026-11-30: chosen (HANDOFF.md's audit, the radiation view). The sweeps: 170 of 645
+    views with pixels over the range at first; after the mask, the zeros inside bodies, the
+    flow's units and the waves view's charges, 53 (74 572 pixels: the units' overflow on the
+    RF levels among them); after the scale-safe lengths and the exact coils, 34 (499); after
+    the term-by-term B, the exact charges and magnets and the bicubic grid, 27 of 645 views,
+    297 of 10.25 million pixels, the open items above; where both draw, the colours' 99th
+    percentile at most 0.61 steps (rounding alone gives ~0.5).
