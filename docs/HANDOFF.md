@@ -10,11 +10,11 @@ quoted (#34, #61) are a past session's list, kept as labels only.
 
 ## Start here (2026-11-30, later: the tube maps sum every particle by cells, DEC-57)
 
-**State.** `worktree-tubes-next` is one commit past `origin/main` (this note's): the tube
-maps' merged frame replaced. Not pushed (a push needs the owner's leave). Game crate and
-documents only: `affected.py` selects no heavy test (131 of 131 ok on 2026-11-30); checked:
-fmt, clippy, the game's fast tier (27 passed). The old build used for the GPU timing is
-`target/temp/old/game.exe`: delete it (`cleanup.py run` does).
+**State.** Pushed by the owner's leave (2026-11-30): `84c2bdd` the cells, `d5ecbdc` the
+meter's applied fields, `835865e` the meter per pixel on the GPU, and this note's fix;
+`main`, `origin/main` and `worktree-tubes-next` agree. Game crate and documents only:
+`affected.py run` selected none of 131 heavy tests before the push; checked: fmt, clippy,
+the game's fast tier (29 passed). Nothing outstanding.
 
 **Done (DEC-56's open item):** the map, its glow, the arrows and the electric map's scale
 take every particle and the metals' background (exact rectangles) by cells of side 1
@@ -28,7 +28,7 @@ the tip, a quarter 8-bit step of the alpha); Y34 the cells' symmetries. GPU a fr
 against 4.7 (Self-inductance), 3.2 against 5.4 (Plasma resonance's electric map), 3.4
 against 3.6 (Ion diode); frame rates the same or higher. Visible change: a bright band of
 |E| along a metal's surfaces, the carriers' own near field the probe reads (the merged bins
-smoothed it away; captures `target/scratch/cmp_selfE.png`, `cmp_plasmaE.png`).
+smoothed it away; seen in captures of Self-inductance's and Plasma resonance's electric maps).
 
 **The meter's time average** (DEC-57's history, the same class), measured through the
 run's frames at τ = 0.3, 1, 5 against the run's potential averaged alike: it took the
