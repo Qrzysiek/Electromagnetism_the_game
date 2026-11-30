@@ -11,6 +11,7 @@ mod inspect;
 mod legend;
 mod level_docs;
 mod level_editor;
+mod map_cells;
 mod math;
 mod potential;
 mod probe;

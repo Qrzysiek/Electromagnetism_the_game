@@ -2224,6 +2224,9 @@ Entries are numbered in order and never renumbered.
     the sources' centre, under headers with the exact charges), the segments by groups with
     far ones as multipoles; the potential within 4.9e-5 here, and every tube level's maps
     within what shows against the run's field.
+  - 2026-11-30: the carriers no longer merged (DEC-57): each cell holds its every carrier
+    beside its background's exact rectangles (no quarter-cell lumps), so the interleaving by
+    cell is now the cells themselves; the potential within 3.2e-5 here.
 
 ## DEC-55: The particle levels' maps show the flight's own field, at the time shown
 
@@ -2303,7 +2306,7 @@ Entries are numbered in order and never renumbered.
   finer lumps (four times the items); the probe and the arrows on the softened form (their
   rods were chosen for the Hall arrows, DEC-54's predecessor note in `field_at`).
 - **Open:** the merged frame against every particle (the probe's frame) differs by up to
-  <!--m:tube_maps_merged_off-->739<!--/m--> times what shows a cell outside a metal
+  739 times what shows a cell outside a metal
   (Self-inductance): merging per bin (up to a cell) loses each bin's quadrupole; inside the
   metals the three views show different realisations of the macroparticles' noise. Next:
   the probe on the merged frame and saying so, or lumps that keep the second moments.
@@ -2312,3 +2315,72 @@ Entries are numbered in order and never renumbered.
   `electric_colour`); PHYSICS.md §2.11 (*Display*).
 - **History:**
   - 2026-11-30: chosen, in the audit (DEC-55's).
+  - 2026-11-30: the open item resolved by DEC-57: the merged frame and the background's
+    quarter-cell lumps replaced by every particle and exact background rectangles by cells,
+    a far cell by its multipoles; the references above kept (now group, cell and a near
+    cell's charges). The maps against the probe, metals included: at most 0.19 of what shows.
+
+## DEC-57: The tube maps sum every particle by cells: the near ones one by one, the far ones by multipoles
+
+- **Status:** in use (since 2026-11-30)
+- **Area:** display (physics agreement, numerics)
+- **Choice:** the tube levels' potential and electric maps, their glow, the field arrows and
+  the electric map's scale take every particle of the frame drawn and the metals'
+  background by cells of side 1 (`map_cells::MapCells`): two groups (the particles outside
+  metals, which glow; the metals' carriers with the background under them); in each cell its
+  particles, its background as exact rectangles (`physics::zinv::rect_integrals`' closed
+  form), its net charge and its moments `a_k = Σ λ (z′ − c)^k` about its centre to order 8
+  (a rectangle's in closed form, the corner sum of `w^{k+2}/((k + 1)(k + 2) i)`). A point
+  farther than 2 cells from a cell's centre along either axis takes the cell's multipoles,
+  `−Q ln|d|² + 2 Re Σ_k (a_k/k) d^{−k}` and `E_x − i E_y = 2Q/d + 2 Σ_k a_k d^{−k−1}`; a
+  nearer one its charges one by one (rods of radius ε, as `TubeRun::field_at`). The shader
+  walks the cells under DEC-56's references (group, cell, a near cell's charges against the
+  cell's centre), skipping a far cell's charges; the arrows sum the same cells in f64
+  (`map_cells::e_at`).
+- **Purpose:** the map, the arrows and the probe show one field, every particle's (CLAUDE.md:
+  a shown result judged against what it is shown beside, in units of what shows). Merged
+  above 1500 particles into one charge per bin (a quarter cell, doubled until under 1500) at
+  its centroid, the bins' quadrupoles were lost: sixteen metal levels above 1 of what shows a
+  cell outside a metal (Self-inductance 739, Eddy currents 366, Field-tuned damping 284,
+  Laminations 115, the Corbino disc's electric map 109), and inside the metals another
+  realisation of the carriers' noise than the probe's. Measured first on every tube level's
+  frame at t = 1 in f64 (cells of side 1, the far zone beyond R cells, order P): R 2, P 8 at
+  most 0.006 of what shows, both maps; P 6, 0.2 (Field-tuned damping); P 4, 7; P 2, 300 (a
+  cell's carriers and its background cancel in its charge, not in its moments); R 1.5, P 8,
+  0.08. Now (`tube_maps_agree_with_the_run`, the maps emulated in f32 from the shader's items
+  against the probe, the metals included): the maps at most 0.19 (Eddy currents' potential,
+  its f32 rounding), the arrows 0.016; the f32 potential 3.2e-5 off the same cells in f64
+  (`tube_map_rounding_stays_below_what_shows`). The cost: a pixel sums the cells (a
+  logarithm and eight complex products each when far) and the charges of the 16–25 cells
+  near it: on the metal levels ~100–770 terms against the 2000–5400 charges and lumps the
+  shader summed before. The GPU's time a frame (its 3D engine's busy share at the frame
+  rate, the capture's 1400 × 860 window): Self-inductance's potential map 1.8 ms against
+  4.7, Plasma resonance's electric map 3.2 against 5.4, the Ion diode at t = 10 (its beam's
+  particles one by one now, and their glow) 3.4 against 3.6; the frame rates the same (85,
+  74: the CPU's) or higher (the Ion diode, GPU-bound, 244 against 232).
+- **Alternatives:** the probe on the merged frame, saying so (it would no longer show the
+  run's field: a disclosed gap is not a resolved one); lumps keeping each bin's second
+  moments (two charges a bin: still `(h/d)³` at a cell's distance, and inside a metal every
+  moment of the near bins matters); more particles before merging (the cost grows with them,
+  the merged frame's error falls only as `h²`); a particle-mesh solve on a grid (a solver and
+  its interpolation for a display); order 6 (a margin of 5 against 170) or a far zone from
+  1.5 cells (no cheaper: the near zone holds 3 × 3 to 5 × 5 cells either way); the background
+  as quarter-cell lumps in the near cells (16 items a cell, each a rod: off the exact
+  rectangle within half a cell of the metal's edge). The rectangles' closed form, which
+  cancelled badly in f32 over a whole metal (DEC-56), stays small over a cell near the pixel
+  (terms up to ~16, rounding ~4e-6 of the cell's charge).
+- **Open:** the meter's time average (`average.rs`) averages the charges on quarter-cell bins
+  at their centroids, the same loss: on one frame (its worst case, a short τ), up to 284
+  times what shows a cell outside a metal (Field-tuned damping; Self-inductance 223, Eddy
+  currents 101; the Ion diode 4.7 and Bipolar diode 1.2 in vacuum), up to 997 inside
+  metals. Next: measure it at the slider's τ against the run's field averaged alike, then
+  either average each cell's moments exactly (they are linear in the charges) with sub-cell
+  bins for the near cells, or average the shown map on the GPU.
+- **Where:** `crates/game/src/map_cells.rs` (tests: the multipoles against the direct sums
+  within the series' tail, a rectangle's moments against a sum, `cells_keep_the_symmetries`
+  Y34), `potential.rs` (`tube_params`, the f32 emulation, `arrow_shows`,
+  `tube_maps_agree_with_the_run`, `tube_map_rounding_stays_below_what_shows`),
+  `potential.wgsl` (the cells' walk: `tube_potential`, `tube_field`, the glow), `maps.rs`,
+  `tube_views.rs` (`tube_field`); PHYSICS.md §2.11 (*Display*), § Symmetries (Y34).
+- **History:**
+  - 2026-11-30: chosen (DEC-56's open item; HANDOFF.md's audit).

@@ -334,7 +334,7 @@ pub(super) fn update_swing(game: &mut Game) {
 }
 
 /// The scale of a tube's electric field map, and its arrows: E at every
-/// `TUBE_ARROW_SPACING`-th node. The scale is the 99th percentile of |E| over the nodes
+/// `TUBE_ARROW_SPACING`-th node, every particle by cells (`map_cells::e_at`). The scale is the 99th percentile of |E| over the nodes
 /// (not the maximum: the singular corners would wash out the colours; the 90th
 /// saturated most of the board).
 pub(super) fn tube_field(
@@ -347,12 +347,13 @@ pub(super) fn tube_field(
     // of field sums per frame).
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let spacing = TUBE_ARROW_SPACING.max(m[0].max(m[1]).unsigned_abs() as usize / TUBE_ARROWS);
+    let cells = crate::map_cells::MapCells::new(run, frame);
     let mut arrows = Vec::new();
     let mut magnitudes = Vec::new();
     for y in (0..=m[1]).step_by(spacing) {
         for x in (0..=m[0]).step_by(spacing) {
             let p = level.grid.position([x, y, 0]);
-            let e = run.e_at(frame, p);
+            let e = crate::map_cells::e_at(run, frame, &cells, p);
             magnitudes.push(e.length());
             arrows.push((draw::to_vec2(p), draw::to_vec2(e)));
         }

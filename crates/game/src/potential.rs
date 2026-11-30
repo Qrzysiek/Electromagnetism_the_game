@@ -129,74 +129,15 @@ const GLOW_WIDTH: f32 = 0.3;
 /// that each species shows its own gradients and a thin, fast stream beside a dense, slow
 /// cloud of the other species still shows.
 const GLOW_FULL: f32 = 4.0;
-/// The map draws at most about this many particles one by one; above it, each species'
-/// particles merged per cell of `MAP_BIN` cells (doubled until under it), at their
-/// charge's centroid: the map softens the space charge over `TUBE_MAP_SOFTENING` anyway,
-/// and the shader sums every item at every pixel.
-const MAP_PARTICLES: usize = 1500;
-const MAP_BIN: f64 = 0.25;
-/// The cells (board cells) by which a metal's carriers and its background are sent to the
-/// map's shader together (`tube_params`): larger than the carriers' merging bins at the
-/// usual counts, so that each cell's net charge is small.
-const METAL_ORDER_CELL: f64 = 1.0;
-
-/// A frame for the map (its potential, field arrows and glow): the particles merged per
-/// species and cell when they are many (`MAP_PARTICLES`), projectiles always one by one;
-/// a frame with few particles as it is.
-#[allow(clippy::cast_possible_truncation)]
-pub fn map_frame(frame: &level::tube::TubeFrame) -> std::borrow::Cow<'_, level::tube::TubeFrame> {
-    if frame.x.len() <= MAP_PARTICLES {
-        return std::borrow::Cow::Borrowed(frame);
-    }
-    let mut bin = MAP_BIN;
-    loop {
-        let mut cells: std::collections::BTreeMap<(i64, i64, u8), [f64; 3]> =
-            std::collections::BTreeMap::new();
-        let mut out = level::tube::TubeFrame {
-            self_b: frame.self_b.clone(),
-            t: frame.t,
-            x: Vec::new(),
-            q: Vec::new(),
-            kind: Vec::new(),
-            id: Vec::new(),
-            sigma: frame.sigma.clone(),
-            potentials: frame.potentials.clone(),
-            currents: frame.currents.clone(),
-            heat: frame.heat,
-            paths: Vec::new(),
-            cells: Vec::new(),
-        };
-        for ((x, q), kind) in frame.x.iter().zip(&frame.q).zip(&frame.kind) {
-            if *kind == level::tube::KIND_PROJECTILE {
-                out.x.push(*x);
-                out.q.push(*q);
-                out.kind.push(*kind);
-                continue;
-            }
-            let key = (
-                (f64::from(x[0]) / bin).floor() as i64,
-                (f64::from(x[1]) / bin).floor() as i64,
-                *kind,
-            );
-            let c = cells.entry(key).or_insert([0.0; 3]);
-            let q = f64::from(*q);
-            c[0] += q;
-            c[1] += q * f64::from(x[0]);
-            c[2] += q * f64::from(x[1]);
-        }
-        if cells.len() <= MAP_PARTICLES || bin > 4.0 {
-            for ((_, _, kind), c) in cells {
-                if c[0] != 0.0 {
-                    out.x.push([(c[1] / c[0]) as f32, (c[2] / c[0]) as f32]);
-                    out.q.push(c[0] as f32);
-                    out.kind.push(kind);
-                }
-            }
-            return std::borrow::Cow::Owned(out);
-        }
-        bin *= 2.0;
-    }
-}
+/// A far cell's particles are beyond the glow's reach (`potential.wgsl`: a particle's glow
+/// is cut at 3 of its `√2 GLOW_WIDTH`, and a far cell's are `NEAR − 1/2` cells away).
+const _: () = assert!(
+    18.0 * (GLOW_WIDTH as f64) * (GLOW_WIDTH as f64)
+        < (crate::map_cells::NEAR - 0.5)
+            * (crate::map_cells::NEAR - 0.5)
+            * crate::map_cells::CELL
+            * crate::map_cells::CELL
+);
 
 /// Each species' charge at full glow (negative, positive): see `GLOW_FULL`.
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
@@ -325,12 +266,12 @@ const TUBE_MAP_SOFTENING: f64 = level::tube::PREVIEW_SEGMENT;
 /// then, in units of `|q|` times the largest potential difference to it over the run
 /// (`TubeRun::potential_range`: the electrodes' own potentials and their sources' over a
 /// period), divided by `gain` (contours every quarter). The electric map colours `decades`
-/// below `e_ref`.
+/// below `e_ref`. `frame` is the frame drawn: the run's, every particle, or the meter's
+/// average.
 #[allow(clippy::cast_possible_truncation, clippy::too_many_arguments)]
 pub fn tube_params(
     run: &level::tube::TubeRun,
     frame: &level::tube::TubeFrame,
-    raw: &level::tube::TubeFrame,
     cathode: usize,
     sign: f64,
     electric: bool,
@@ -375,79 +316,18 @@ pub fn tube_params(
         line_segments += 1 + group.len();
     }
     let eps2 = TUBE_MAP_SOFTENING * TUBE_MAP_SOFTENING;
-    // The particles: first those that glow, then a metal's carriers (its density is
-    // uniform: they would only veil the potential).
-    let in_metal = |x: &[f32; 2]| {
-        run.metals
-            .iter()
-            .any(|m| m.holds([f64::from(x[0]), f64::from(x[1])]))
-    };
-    #[allow(clippy::cast_possible_truncation)]
-    let cell_of = |x: f64, y: f64| {
-        (
-            (x / METAL_ORDER_CELL).floor() as i64,
-            (y / METAL_ORDER_CELL).floor() as i64,
-        )
-    };
-    // The particles outside metals (they glow: the first items, `glow.z`), grouped by cell
-    // as a metal's charges are (`push_grouped`).
-    let mut free: Vec<((i64, i64), [f32; 4], f64)> = Vec::new();
-    #[allow(clippy::cast_possible_truncation)]
-    for (x, q) in frame.x.iter().zip(&frame.q) {
-        if !in_metal(x) {
-            let key = cell_of(f64::from(x[0]), f64::from(x[1]));
-            free.push((key, [x[0], x[1], *q, eps2 as f32], f64::from(*q)));
-        }
-    }
-    let glowing = push_grouped(&mut items, free, eps2);
-    // The metals' carriers and backgrounds (the ions' charge: fixed line charges on the cells
-    // the carriers are binned on, `map_frame`, so that a neutral metal reads neutral, a
-    // ring's walls one by one), sent sorted by the cell of side `METAL_ORDER_CELL` they lie
-    // in, each cell's carriers beside the background under them. The shader sums them in
-    // f32 in this order: carriers and background apart, the running sum climbed to ~1e4
-    // (a thousand lumps of carriers' log potentials, then as many of the background's) and
-    // its rounding, ~0.02 of a potential, differed from pixel to pixel: the electric map's
-    // differences over 0.04 turned it into a speckle as large as the field (Plasma
-    // resonance, 2026-11-28). Interleaved, the sum stays near the cells' small net charges:
-    // its rounding ~1e-4, the far field within a few per cent
-    // (`prototypes/map_rounding/f32_map.py`: the shader's f32 sum against f64).
-    let mut metal_items: Vec<((i64, i64), [f32; 4], f64)> = Vec::new();
-    #[allow(clippy::cast_possible_truncation)]
-    for (x, q) in frame.x.iter().zip(&frame.q) {
-        if in_metal(x) {
-            let key = cell_of(f64::from(x[0]), f64::from(x[1]));
-            metal_items.push((key, [x[0], x[1], *q, eps2 as f32], f64::from(*q)));
-        }
-    }
-    for (m, (lo, hi)) in run
-        .metals
-        .iter()
-        .flat_map(|m| m.pieces().into_iter().map(move |p| (m, p)))
-    {
-        #[allow(clippy::cast_possible_truncation)]
-        let (i0, i1, j0, j1) = (
-            (lo.x / MAP_BIN).floor() as i64,
-            (hi.x / MAP_BIN).ceil() as i64,
-            (lo.y / MAP_BIN).floor() as i64,
-            (hi.y / MAP_BIN).ceil() as i64,
-        );
-        for j in j0..j1 {
-            for i in i0..i1 {
-                #[allow(clippy::cast_precision_loss)]
-                let (x0, y0) = (i as f64 * MAP_BIN, j as f64 * MAP_BIN);
-                let (ax, bx) = (x0.max(lo.x), (x0 + MAP_BIN).min(hi.x));
-                let (ay, by) = (y0.max(lo.y), (y0 + MAP_BIN).min(hi.y));
-                if bx > ax && by > ay {
-                    let (cx, cy) = (0.5 * (ax + bx), 0.5 * (ay + by));
-                    let q = m.background * (bx - ax) * (by - ay);
-                    metal_items.push((cell_of(cx, cy), v4(cx, cy, q, eps2), q));
-                }
-            }
-        }
-    }
-    let charges = glowing + push_grouped(&mut items, metal_items, eps2);
+    // Every particle and the metals' backgrounds by cells (`map_cells`, DEC-57): the
+    // particles outside metals first (they glow: the first items, `glow.z`), then the metals'
+    // carriers, each cell's beside the background under it. The shader sums a near cell's
+    // charges against the cell's reference and the cells against their group's, so that the
+    // f32 running sums stay near the cells' small net charges (DEC-54: a metal's carriers
+    // sent before its background made the sum climb to ~1e4 and speckled the electric map);
+    // a far cell by its multipoles.
+    let cells = crate::map_cells::MapCells::new(run, frame);
+    let (glowing, metal) = cells.push_items(&mut items, eps2);
+    let charges = glowing + metal;
     // The glow's scale per species (see `GLOW_FULL`), from the particles one by one.
-    let (full_neg, full_pos) = glow_full(raw);
+    let (full_neg, full_pos) = glow_full(frame);
     let inv = |f: f32| if f > 0.0 { 1.0 / f } else { 0.0 };
     let glow = if glow && (full_neg > 0.0 || full_pos > 0.0) {
         #[allow(clippy::cast_precision_loss)]
@@ -494,8 +374,8 @@ pub fn tube_params(
             take(a.x, a.y);
             take(b.x, b.y);
         }
-        for c in &items[2 * line_segments..] {
-            take(f64::from(c[0]), f64::from(c[1]));
+        for c in cells.centres() {
+            take(c[0], c[1]);
         }
         if lo[0].is_finite() {
             physics::DVec3::new(0.5 * (lo[0] + hi[0]), 0.5 * (lo[1] + hi[1]), 0.0)
@@ -514,7 +394,13 @@ pub fn tube_params(
             .filter(|c| c[3] < -1e29)
             .map(|c| f64::from(c[2]))
             .sum::<f64>();
-    out.reference = Vec4::new(centre.x as f32, centre.y as f32, total as f32, 0.0);
+    // w: the distance (along either axis) beyond which a cell acts by its multipoles.
+    out.reference = Vec4::new(
+        centre.x as f32,
+        centre.y as f32,
+        total as f32,
+        (crate::map_cells::NEAR * crate::map_cells::CELL) as f32,
+    );
     if let Some(w) = &run.b_wave {
         out.induced = Vec4::new(
             w.axis.x as f32,
@@ -524,59 +410,6 @@ pub fn tube_params(
         );
     }
     (out, items)
-}
-
-/// Pushes line charges for the tube map's shader grouped for its f32 sum
-/// (`tube_potential`): a header for the group (its bounding box's centre and total charge,
-/// w = −1e30), then cell by cell (of side `METAL_ORDER_CELL`, in a stable sort: a metal
-/// cell's carriers, then its background) a header with the cell's centre and net charge (w
-/// = −ε²) and its charges. The shader sums each charge's potential against its cell's
-/// reference and each cell's against the group's: small terms and a small running sum
-/// (2026-11-30). The headers carry the exact charges (each item's third component, f64):
-/// a cell's residual from its items' f32 charges then acts at its centre (a metal's
-/// background lumps, all rounded alike, were off by ~1e-5 in total, 3e-5 of a potential).
-/// The number of items pushed.
-fn push_grouped(
-    items: &mut Vec<[f32; 4]>,
-    mut group: Vec<((i64, i64), [f32; 4], f64)>,
-    eps2: f64,
-) -> usize {
-    if group.is_empty() {
-        return 0;
-    }
-    let before = items.len();
-    group.sort_by_key(|(key, _, _)| *key);
-    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-    let mut total = 0.0;
-    for (_, it, q) in &group {
-        for a in 0..2 {
-            lo[a] = lo[a].min(f64::from(it[a]));
-            hi[a] = hi[a].max(f64::from(it[a]));
-        }
-        total += q;
-    }
-    items.push(v4(
-        0.5 * (lo[0] + hi[0]),
-        0.5 * (lo[1] + hi[1]),
-        total,
-        -1e30,
-    ));
-    let mut k = 0;
-    while k < group.len() {
-        let key = group[k].0;
-        let end = k + group[k..].partition_point(|(c, _, _)| *c == key);
-        let net: f64 = group[k..end].iter().map(|(_, _, q)| q).sum();
-        #[allow(clippy::cast_precision_loss)]
-        items.push(v4(
-            (key.0 as f64 + 0.5) * METAL_ORDER_CELL,
-            (key.1 as f64 + 0.5) * METAL_ORDER_CELL,
-            net,
-            -eps2,
-        ));
-        items.extend(group[k..end].iter().map(|(_, item, _)| *item));
-        k = end;
-    }
-    items.len() - before
 }
 
 #[allow(clippy::cast_possible_truncation)]
@@ -808,7 +641,6 @@ pub fn params(
 pub fn tube_field_params(
     run: &level::tube::TubeRun,
     frame: &level::tube::TubeFrame,
-    raw: &level::tube::TubeFrame,
     cathode: usize,
     snapshot: &crate::em::EmSnapshot,
     magnetic: bool,
@@ -816,9 +648,8 @@ pub fn tube_field_params(
     decades: f64,
     glow: bool,
 ) -> (PotentialParams, Vec<[f32; 4]>) {
-    let (mut params, mut items) = tube_params(
-        run, frame, raw, cathode, -1.0, false, 1.0, 1.0, decades, glow,
-    );
+    let (mut params, mut items) =
+        tube_params(run, frame, cathode, -1.0, false, 1.0, 1.0, decades, glow);
     items.extend(snapshot.samples.iter().map(|s| [s[0], s[1], s[2], 0.0]));
     params.mode = 3;
     params.grid = Vec4::new(
@@ -837,21 +668,22 @@ pub fn tube_field_params(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The tube map's rounding (CLAUDE.md, agreement with what is known independently: far
     /// from its sources a field is the coarse-grained source's, smooth): Plasma resonance's
     /// frame, its 6400 heavy carriers and their background summed as the shader sums the line
-    /// charges, in f32 in `tube_params`' order, against the same items in f64, at points in
-    /// vacuum and in the plate and their neighbouring pixels (0.003 apart). Required (set
-    /// before measuring, from what shows): the potential within 2e-3 (~1e-4 of its colour
-    /// range, unseen at 1.5 decades of gain), the electric map's field within 10 % of the
-    /// f64 field (a few per cent of its log scale). The carriers sent before their background
-    /// (the order until 2026-11-28) put the potential ~0.02 off and the field in vacuum,
-    /// differenced over 0.04 as the shader then did, off by about its size
-    /// (`prototypes/map_rounding/f32_map.py`); interleaved, the difference was still 11 % off
-    /// a weak far field, so the shader sums the field term by term (`tube_field`), as here.
+    /// charges (the cells' walk, `map_cells`), in f32, against the same cells in f64
+    /// (`MapCells::field`), at points in vacuum and in the plate and their neighbouring
+    /// pixels (0.003 apart). Required (set before measuring, from what shows): the potential
+    /// within 2e-3 (~1e-4 of its colour range, unseen at 1.5 decades of gain), the electric
+    /// map's field within 10 % of the f64 field (a few per cent of its log scale). The
+    /// carriers sent before their background (the order until 2026-11-28) put the potential
+    /// ~0.02 off and the field in vacuum, differenced over 0.04 as the shader then did, off
+    /// by about its size (`prototypes/map_rounding/f32_map.py`); interleaved, the difference
+    /// was still 11 % off a weak far field, so the shader sums the field term by term
+    /// (`tube_field`), as here.
     #[test]
     fn tube_map_rounding_stays_below_what_shows() {
         let path = concat!(
@@ -861,60 +693,13 @@ mod tests {
         let level = level::Level::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
         let run = level.tube_run(&level.reference_solution, 1, 0.1);
         let raw = run.frames.last().unwrap();
-        let binned = map_frame(raw);
         let spec = level.tube.as_ref().unwrap();
-        let (params, items) = tube_params(
-            &run,
-            &binned,
-            raw,
-            spec.cathode,
-            -1.0,
-            false,
-            1.0,
-            1.0,
-            1.5,
-            true,
-        );
+        let (params, items) =
+            tube_params(&run, raw, spec.cathode, -1.0, false, 1.0, 1.0, 1.5, true);
         let first = 2 * params.line_segments as usize;
         let charges = &items[first..first + params.line_charges as usize];
-        let phi32 = |x: f32, y: f32| tube_charges_potential_f32(charges, [x, y], 1.0);
-        // The same charges in f64, each as a rod (the headers' references cancel).
-        let phi64 = |x: f64, y: f64| {
-            charges
-                .iter()
-                .filter(|c| c[3] >= 0.0)
-                .map(|c| {
-                    let (dx, dy) = (x - f64::from(c[0]), y - f64::from(c[1]));
-                    let (r2, h2) = (dx * dx + dy * dy, f64::from(c[3]));
-                    -f64::from(c[2])
-                        * if r2 >= h2 {
-                            libm::log(r2)
-                        } else {
-                            libm::log(h2) - 1.0 + r2 / h2
-                        }
-                })
-                .sum::<f64>()
-        };
-        let field32 = |x: f32, y: f32| {
-            let (mut ex, mut ey) = (0.0_f32, 0.0_f32);
-            for c in charges.iter().filter(|c| c[3] >= 0.0) {
-                let (dx, dy) = (x - c[0], y - c[1]);
-                let w = c[2] * 2.0 / (dx * dx + dy * dy).max(c[3]);
-                ex += w * dx;
-                ey += w * dy;
-            }
-            (ex, ey)
-        };
-        let field64 = |x: f64, y: f64| {
-            charges
-                .iter()
-                .filter(|c| c[3] >= 0.0)
-                .fold((0.0, 0.0), |(ex, ey), c| {
-                    let (dx, dy) = (x - f64::from(c[0]), y - f64::from(c[1]));
-                    let w = f64::from(c[2]) * 2.0 / (dx * dx + dy * dy).max(f64::from(c[3]));
-                    (ex + w * dx, ey + w * dy)
-                })
-        };
+        let far = params.reference.w;
+        let cells = crate::map_cells::MapCells::new(&run, raw);
         let (mut worst_phi, mut worst_e) = (0.0_f64, 0.0_f64);
         // In vacuum around the plate (8..24 by 7..23) and inside it.
         for (x0, y0) in [
@@ -929,10 +714,12 @@ mod tests {
                 let x = x0 + 0.003 * f64::from(k);
                 #[allow(clippy::cast_possible_truncation)]
                 let (xf, yf) = (x as f32, y0 as f32);
-                worst_phi = worst_phi.max((f64::from(phi32(xf, yf)) - phi64(x, y0)).abs());
-                let (a, b) = (field32(xf, yf), field64(x, y0));
-                let off = (f64::from(a.0) - b.0).hypot(f64::from(a.1) - b.1);
-                worst_e = worst_e.max(off / b.0.hypot(b.1).max(0.05));
+                let phi32 = tube_charges_potential_f32(charges, [xf, yf], 1.0, far);
+                let a = tube_charges_field_f32(charges, [xf, yf], far, (0.0, 0.0));
+                let (phi64, b) = cells.field([x, y0]);
+                worst_phi = worst_phi.max((f64::from(phi32) - phi64).abs());
+                let off = (f64::from(a.0) - b[0]).hypot(f64::from(a.1) - b[1]);
+                worst_e = worst_e.max(off / b[0].hypot(b[1]).max(0.05));
             }
         }
         println!(
@@ -947,28 +734,166 @@ mod tests {
         );
     }
 
+    fn cmul32(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
+        [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]]
+    }
+
+    /// `ln_r2`, `w_atan` and `rect_f`, `rect_fu` of potential.wgsl.
+    fn ln_r2_f32(u: f32, v: f32) -> f32 {
+        let r2 = u * u + v * v;
+        if r2 > 0.0 { libm::logf(r2) } else { 0.0 }
+    }
+    fn w_atan_f32(w: f32, z: f32) -> f32 {
+        if w == 0.0 {
+            0.0
+        } else {
+            w * libm::atanf(z / w)
+        }
+    }
+    fn rect_f_f32(u: f32, v: f32) -> f32 {
+        u * v * ln_r2_f32(u, v) - 3.0 * u * v + u * w_atan_f32(u, v) + v * w_atan_f32(v, u)
+    }
+    fn rect_fu_f32(u: f32, v: f32) -> f32 {
+        v * ln_r2_f32(u, v) - 2.0 * v + 2.0 * w_atan_f32(u, v)
+    }
+
     /// The line charges' part of `tube_potential` (potential.wgsl) in f32 as the shader sums
-    /// it: rods of radius ε, a metal cell's charges against its header's reference.
-    fn tube_charges_potential_f32(charges: &[[f32; 4]], p: [f32; 2], r02: f32) -> f32 {
-        let (mut rm2, mut rc2) = (1.0_f32, 1.0_f32);
+    /// it, by the cells' walk: groups and cells against their headers' references, a near
+    /// cell's charges (rods of radius ε, background rectangles) against its own, a far cell
+    /// by its multipoles.
+    fn tube_charges_potential_f32(charges: &[[f32; 4]], p: [f32; 2], r02: f32, far: f32) -> f32 {
+        let cm = crate::map_cells::CELL_HEADER - 1;
+        let mut rm2 = 1.0_f32;
         let (mut groups, mut cells, mut members) = (0.0_f32, 0.0_f32, 0.0_f32);
-        for c in charges {
-            let (dx, dy) = (p[0] - c[0], p[1] - c[1]);
-            let r2 = dx * dx + dy * dy;
+        let mut i = 0;
+        while i < charges.len() {
+            let c = charges[i];
+            let d = [p[0] - c[0], p[1] - c[1]];
+            let r2 = d[0] * d[0] + d[1] * d[1];
             if c[3] < -1e29 {
                 rm2 = r2.max(1e-6);
-                rc2 = rm2;
                 groups -= c[2] * libm::logf(rm2 / r02);
-            } else if c[3] < 0.0 {
-                rc2 = r2.max(-c[3]);
-                cells -= c[2] * libm::logf(rc2 / rm2);
-            } else if r2 >= c[3] {
-                members -= c[2] * libm::logf(r2 / rc2);
-            } else {
-                members -= c[2] * (libm::logf(c[3] / rc2) - 1.0 + r2 / c[3]);
+                i += 1;
+                continue;
             }
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let n = (-c[3]) as usize - 1;
+            let rc2 = r2.max(0.0625);
+            cells -= c[2] * libm::logf(rc2 / rm2);
+            if d[0].abs().max(d[1].abs()) > far {
+                let inv = [d[0] / r2, -d[1] / r2];
+                let mut dk = inv;
+                let mut s = 0.0_f32;
+                for m in 0..cm {
+                    let a = charges[i + 1 + m];
+                    #[allow(clippy::cast_precision_loss)]
+                    let k = (2 * m + 1) as f32;
+                    s += cmul32([a[0], a[1]], dk)[0] / k;
+                    dk = cmul32(dk, inv);
+                    s += cmul32([a[2], a[3]], dk)[0] / (k + 1.0);
+                    dk = cmul32(dk, inv);
+                }
+                members += 2.0 * s;
+            } else {
+                let start = i + 1 + cm;
+                let mut s = 0.0_f32;
+                let mut j = 0;
+                while j < n {
+                    let q = charges[start + j];
+                    if q[3] > 0.0 {
+                        let (dx, dy) = (p[0] - q[0], p[1] - q[1]);
+                        let r2 = dx * dx + dy * dy;
+                        if r2 >= q[3] {
+                            s -= q[2] * libm::logf(r2 / rc2);
+                        } else {
+                            s -= q[2] * (libm::logf(q[3] / rc2) - 1.0 + r2 / q[3]);
+                        }
+                        j += 1;
+                    } else {
+                        let hi = charges[start + j + 1];
+                        let (ua, ub) = (p[0] - hi[0], p[0] - q[0]);
+                        let (va, vb) = (p[1] - hi[1], p[1] - q[1]);
+                        let sum = rect_f_f32(ub, vb) - rect_f_f32(ua, vb) - rect_f_f32(ub, va)
+                            + rect_f_f32(ua, va);
+                        s += q[2] * ((hi[0] - q[0]) * (hi[1] - q[1]) * libm::logf(rc2) - sum);
+                        j += 2;
+                    }
+                }
+                members += s;
+            }
+            i += 1 + cm + n;
         }
         members + cells + groups
+    }
+
+    /// The line charges' part of `tube_field` (potential.wgsl) in f32, added to `e` (the
+    /// segments' field before them).
+    fn tube_charges_field_f32(
+        charges: &[[f32; 4]],
+        p: [f32; 2],
+        far: f32,
+        e: (f32, f32),
+    ) -> (f32, f32) {
+        let cm = crate::map_cells::CELL_HEADER - 1;
+        let (mut ex, mut ey) = e;
+        let mut i = 0;
+        while i < charges.len() {
+            let c = charges[i];
+            if c[3] < -1e29 {
+                i += 1;
+                continue;
+            }
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let n = (-c[3]) as usize - 1;
+            let d = [p[0] - c[0], p[1] - c[1]];
+            if d[0].abs().max(d[1].abs()) > far {
+                let r2 = d[0] * d[0] + d[1] * d[1];
+                let inv = [d[0] / r2, -d[1] / r2];
+                let mut s = [2.0 * c[2] * inv[0], 2.0 * c[2] * inv[1]];
+                let mut dk = cmul32(inv, inv);
+                for m in 0..cm {
+                    let a = charges[i + 1 + m];
+                    let t = cmul32([a[0], a[1]], dk);
+                    s = [s[0] + 2.0 * t[0], s[1] + 2.0 * t[1]];
+                    dk = cmul32(dk, inv);
+                    let t = cmul32([a[2], a[3]], dk);
+                    s = [s[0] + 2.0 * t[0], s[1] + 2.0 * t[1]];
+                    dk = cmul32(dk, inv);
+                }
+                ex += s[0];
+                ey += -s[1];
+            } else {
+                let start = i + 1 + cm;
+                let (mut sx, mut sy) = (0.0_f32, 0.0_f32);
+                let mut j = 0;
+                while j < n {
+                    let q = charges[start + j];
+                    if q[3] > 0.0 {
+                        let (dx, dy) = (p[0] - q[0], p[1] - q[1]);
+                        let w = q[2] * 2.0;
+                        let m = (dx * dx + dy * dy).max(q[3]);
+                        sx += w * dx / m;
+                        sy += w * dy / m;
+                        j += 1;
+                    } else {
+                        let hi = charges[start + j + 1];
+                        let (ua, ub) = (p[0] - hi[0], p[0] - q[0]);
+                        let (va, vb) = (p[1] - hi[1], p[1] - q[1]);
+                        let fx = rect_fu_f32(ub, vb) - rect_fu_f32(ua, vb) - rect_fu_f32(ub, va)
+                            + rect_fu_f32(ua, va);
+                        let fy = rect_fu_f32(vb, ub) - rect_fu_f32(vb, ua) - rect_fu_f32(va, ub)
+                            + rect_fu_f32(va, ua);
+                        sx += q[2] * fx;
+                        sy += q[2] * fy;
+                        j += 2;
+                    }
+                }
+                ex += sx;
+                ey += sy;
+            }
+            i += 1 + cm + n;
+        }
+        (ex, ey)
     }
 
     /// `potential_3d` of potential.wgsl, in f32 as the shader sums it (sqrt, log and atan
@@ -1232,7 +1157,7 @@ mod tests {
     /// A measured value PHYSICS.md quotes (DEC-22, as the physics tests' `common::measured`):
     /// written to `target/measured/<id>` to `digits` significant digits, from where
     /// `python scripts/measured.py update` puts it between the document's markers.
-    fn measured(id: &str, value: f64, digits: usize) {
+    pub(crate) fn measured(id: &str, value: f64, digits: usize) {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/measured");
         let sci = format!("{:.*e}", digits.saturating_sub(1), value);
         let exp: i32 = sci
@@ -1492,24 +1417,48 @@ mod tests {
         )
     }
 
-    /// The tube levels' maps against the run's own field (CLAUDE.md: a shown result is
-    /// judged against what it is shown beside; here the field arrows drawn over the map,
-    /// `TubeRun::e_at`, and the probe's `field_at`, on the frame the map draws): for every
-    /// shipped tube level, a run to t = 1 at the preview's resolution, its last frame merged
-    /// as the map merges it (`map_frame`), the potential map (the carriers' energy, contours
-    /// every quarter of its unit) and the electric map (|E| over its unit, the 99th
-    /// percentile, contours every quarter decade, nothing below 1.5 decades) emulated in f32
-    /// from `tube_params`' items, at points on a 30 × 30 grid over the drawn area outside the
-    /// metals by a cell (inside, the probe, the arrows and the map each show another
-    /// realisation of the macroparticles' noise about a nearly zero mean). Required (from
-    /// what shows, as `particle_maps_agree_with_the_physics`): `shows` below 1. It found
+    /// How far a field arrow drawn from `e` is from one drawn from the reference `e0`, in
+    /// units of what shows (`draw.rs`: an arrow 0.8 cells long along the field, its alpha
+    /// `0.7 a` with `a = (log10(|E|/scale) + 1.5)/1.5` clamped to 0..1, none at `a ≤ 0.05`):
+    /// its tip displaced by a pixel (0.01 cells), its alpha by a quarter of an 8-bit step.
+    fn arrow_shows(e: physics::DVec3, e0: physics::DVec3, scale: f64) -> f64 {
+        let fade = |m: f64| {
+            if m > 0.0 {
+                ((libm::log10(m / scale) + 1.5) / 1.5).clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        };
+        let (a, a0) = (fade(e.length()), fade(e0.length()));
+        if a.max(a0) <= 0.05 {
+            return 0.0;
+        }
+        let alpha = 0.7 * (a - a0).abs() / (0.25 / 255.0);
+        let angle = libm::atan2(e.cross(e0).z, e.dot(e0)).abs();
+        alpha.max(0.4 * angle / 0.01)
+    }
+
+    /// The tube levels' maps and field arrows against the run's own field (CLAUDE.md: a shown
+    /// result is judged against what it is shown beside; here the probe's `field_at`, every
+    /// particle of the frame drawn): for every shipped tube level, a run to t = 1 at the
+    /// preview's resolution, the potential map (the carriers' energy, contours every quarter
+    /// of its unit) and the electric map (|E| over its unit, the arrows' 99th percentile,
+    /// contours every quarter decade, nothing below 1.5 decades) emulated in f32 from
+    /// `tube_params`' items, and the arrows (`map_cells::e_at`, `arrow_shows`), at points on a
+    /// 30 × 30 grid over the drawn area, the metals included. Required (from what shows, as
+    /// `particle_maps_agree_with_the_physics`): `shows` and `arrow_shows` below 1. It found
     /// (2026-11-30): the particles softened as `log(r² + ε²)`, never Coulomb's, where the run
     /// takes rods (4 to 1350 times what shows on every vacuum tube); the board's uniform
     /// field and an AC solenoid's induced field missing; the f32 sums of large cancelling
     /// terms (the segments' closed form far away, the line charges' logarithms, a metal's net
     /// charge against its screening) speckling the contours of levels whose potential's unit
     /// is small, and the background lumps' f32 charges, all rounded alike, off by 1e-5 in
-    /// total (Eddy currents 29, Field-tuned damping 14, Eddy silicon 3.2).
+    /// total (Eddy currents 29, Field-tuned damping 14, Eddy silicon 3.2); then the frame the
+    /// map and the arrows drew merged above 1500 particles, one charge per bin at its
+    /// centroid, the bins' quadrupoles lost: a cell outside a metal up to 739 times what
+    /// shows (Self-inductance; Eddy currents 366, Field-tuned damping 284, 16 metal levels
+    /// above 1), and inside the metals another realisation of the carriers' noise than the
+    /// probe's. Now every particle by cells (`map_cells`, DEC-57).
     #[test]
     #[allow(
         clippy::cast_possible_truncation,
@@ -1525,7 +1474,7 @@ mod tests {
             .collect();
         paths.sort();
         let (mut worst, mut failures, mut checked) = ((0.0_f64, String::new()), Vec::new(), 0);
-        let mut merged_off = (0.0_f64, String::new());
+        let mut worst_arrow = (0.0_f64, String::new());
         for path in paths {
             let name = path.file_stem().unwrap().to_string_lossy().to_string();
             let level = level::Level::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -1534,10 +1483,8 @@ mod tests {
             };
             let run = level.tube_run(&level.reference_solution, 1, 1.0);
             let raw = run.frames.last().unwrap();
-            let binned = map_frame(raw);
             let (params, items) = tube_params(
                 &run,
-                &binned,
                 raw,
                 spec.cathode,
                 spec.charge_per_mass.signum(),
@@ -1561,8 +1508,10 @@ mod tests {
             let (pw, ua) = (f64::from(params.phi_weight), f64::from(params.u_a));
             let k32 =
                 |x: f64, y: f64| f64::from(4.0 * (params.phi_weight * phi32(x, y) - params.u_a));
-            let k64 = |x: f64, y: f64| 4.0 * (pw * run.field_at(&binned, at(x, y)).0 - ua);
-            let k_raw = |x: f64, y: f64| 4.0 * (pw * run.field_at(raw, at(x, y)).0 - ua);
+            let probe = |x: f64, y: f64| run.field_at(raw, at(x, y));
+            let k64 = |x: f64, y: f64| 4.0 * (pw * probe(x, y).0 - ua);
+            let cells = crate::map_cells::MapCells::new(&run, raw);
+            let arrow = |x: f64, y: f64| crate::map_cells::e_at(&run, raw, &cells, at(x, y));
             let bounds = level.bounds();
             let n = 30;
             let grid = |i: u32, j: u32| {
@@ -1573,10 +1522,11 @@ mod tests {
                         + (bounds.max.y - bounds.min.y) * (f64::from(j) + 0.5) / f64::from(n),
                 )
             };
+            // The colour scale as the game takes it (`tube_views::tube_field`): the arrows'.
             let mut mags: Vec<f64> = (0..n * n)
                 .map(|k| {
                     let (x, y) = grid(k % n, k / n);
-                    run.e_at(&binned, at(x, y)).length()
+                    arrow(x, y).length()
                 })
                 .collect();
             mags.sort_by(f64::total_cmp);
@@ -1586,25 +1536,15 @@ mod tests {
                 let (ex, ey) = e32(x, y);
                 ke(f64::from(ex).hypot(f64::from(ey)))
             };
-            let ke64 = |x: f64, y: f64| ke(run.e_at(&binned, at(x, y)).length());
-            let near_metal = |x: f64, y: f64| {
-                run.metals.iter().any(|m| {
-                    m.pieces().iter().any(|(lo, hi)| {
-                        x > lo.x - 1.0 && x < hi.x + 1.0 && y > lo.y - 1.0 && y < hi.y + 1.0
-                    })
-                })
-            };
-            let (mut u, mut e, mut r) = (0.0_f64, 0.0_f64, 0.0_f64);
+            let ke64 = |x: f64, y: f64| ke(probe(x, y).1.length());
+            let (mut u, mut e, mut a) = (0.0_f64, 0.0_f64, 0.0_f64);
             for j in 0..n {
                 for i in 0..n {
                     let (x, y) = grid(i, j);
-                    if near_metal(x, y) {
-                        continue;
-                    }
                     for (w, v) in [
                         (&mut u, shows(&k32, &k64, x, y)),
                         (&mut e, shows(&ke32, &ke64, x, y)),
-                        (&mut r, shows(&k64, &k_raw, x, y)),
+                        (&mut a, arrow_shows(arrow(x, y), probe(x, y).1, e_ref)),
                     ] {
                         if v.is_nan() || v > *w {
                             *w = v;
@@ -1613,24 +1553,24 @@ mod tests {
                 }
             }
             checked += 1;
-            let label = format!("{name}: potential {u:.2e}, electric {e:.2e}");
-            if u.is_nan() || e.is_nan() || u >= 1.0 || e >= 1.0 {
+            let label = format!("{name}: potential {u:.2e}, electric {e:.2e}, arrows {a:.2e}");
+            if u.is_nan() || e.is_nan() || a.is_nan() || u >= 1.0 || e >= 1.0 || a >= 1.0 {
                 failures.push(label.clone());
             }
             if u.max(e) > worst.0 {
                 worst = (u.max(e), label);
             }
-            if r > merged_off.0 {
-                merged_off = (r, name.clone());
+            if a > worst_arrow.0 {
+                worst_arrow = (a, name.clone());
             }
         }
         println!(
-            "{checked} tube levels; the worst {:.3} of what shows ({}); the merged frame against \
-             every particle (the probe's): up to {:.1} ({})",
-            worst.0, worst.1, merged_off.0, merged_off.1
+            "{checked} tube levels; the maps' worst {:.3} of what shows ({}); the arrows' {:.3} \
+             ({})",
+            worst.0, worst.1, worst_arrow.0, worst_arrow.1
         );
         measured("tube_maps_worst", worst.0, 2);
-        measured("tube_maps_merged_off", merged_off.0, 2);
+        measured("tube_maps_arrows", worst_arrow.0, 2);
         assert!(checked >= 30, "{checked} tube levels checked");
         assert!(failures.is_empty(), "maps off: {failures:#?}");
     }
@@ -1668,12 +1608,7 @@ mod tests {
             ex += q[0] * (eu * t[0] + ev * n[0]);
             ey += q[0] * (eu * t[1] + ev * n[1]);
         }
-        for c in charges.iter().filter(|c| c[3] >= 0.0) {
-            let (dx, dy) = (p[0] - c[0], p[1] - c[1]);
-            let w = c[2] * 2.0 / (dx * dx + dy * dy).max(c[3]);
-            ex += w * dx;
-            ey += w * dy;
-        }
+        let (mut ex, mut ey) = tube_charges_field_f32(charges, p, params.reference.w, (ex, ey));
         let ind = params.induced;
         ex += params.uniform.x + ind.z * (p[1] - ind.y);
         ey += params.uniform.y + ind.z * (ind.x - p[0]);
@@ -1691,7 +1626,8 @@ mod tests {
         let (dx, dy) = (p[0] - params.reference.x, p[1] - params.reference.y);
         let r02 = (dx * dx + dy * dy).max(1e-6);
         let phi = tube_segments_potential_f32(segs, p, r02);
-        phi + tube_charges_potential_f32(charges, p, r02) - params.reference.z * libm::logf(r02)
+        phi + tube_charges_potential_f32(charges, p, r02, params.reference.w)
+            - params.reference.z * libm::logf(r02)
     }
 
     /// The segments' part of `tube_potential` (potential.wgsl) in f32: by groups, each

@@ -66,7 +66,9 @@ struct Params {
     // its axis (x, y): E = s (y - a_y, -(x - a_x)) with s = z (half of dB/dt); no potential.
     induced: vec4<f32>,
     // Tube levels: the reference of the potential's groups (`tube_potential`): a point
-    // (x, y), the board's centre, and the total charge z of the segments and line charges.
+    // (x, y), the board's centre, and the total charge z of the segments and line charges;
+    // w, the distance along either axis beyond which a cell of line charges acts by its
+    // multipoles (`map_cells.rs`).
     reference: vec4<f32>,
 };
 
@@ -78,10 +80,8 @@ struct Params {
 // panels (four each: (centroid, sigma area), (a, sigma), (b, size), (c, area): a far
 // panel reads only the first), ferrite panels (the same, sigma their magnetic surface
 // charge / b_ref, the mirror's opposite), charged segments of a
-// z-invariant level (two each: (ax, ay, bx, by), (sigma, 0, 0, 0)), line charges
-// (x, y, lambda, epsilon^2: the rods' radius squared), the metals' after a header
-// (x, y, Q_m, -1e30): their centre and total charge, then by cell, each cell's after a
-// header (x, y, Q_c, -epsilon^2): its centre and net charge.
+// z-invariant level (two each: (ax, ay, bx, by), (sigma, 0, 0, 0)), line charges by
+// groups and cells (the cells' walk, below `tube_field`).
 @group(#{MATERIAL_BIND_GROUP}) @binding(1) var<storage, read> items: array<vec4<f32>>;
 
 fn first_cloud() -> u32 {
@@ -414,14 +414,160 @@ fn tube_field(p: vec2<f32>) -> vec2<f32> {
         }
         e = e + items[k + 1u].x * ((log(s0) - log(s1)) * t + ev * n);
     }
-    for (var i = 0u; i < params.line_charges; i = i + 1u) {
-        let c = items[first_line_charge() + i];
-        // A metal cell's header (its reference for the potential) adds no field.
-        if (c.w < 0.0) {
-            continue;
+    let first = first_line_charge();
+    var i = 0u;
+    loop {
+        if (i >= params.line_charges) {
+            break;
         }
-        let d = p - c.xy;
-        e = e + c.z * 2.0 * d / max(dot(d, d), c.w);
+        let c = items[first + i];
+        // A group's header adds no field.
+        if (c.w < -1e29) {
+            i = i + 1u;
+        } else {
+            let n = u32(-c.w) - 1u;
+            let d = p - c.xy;
+            if (max(abs(d.x), abs(d.y)) > params.reference.w) {
+                e = e + cell_multipole_field(first + i, c.z, d);
+            } else {
+                e = e + cell_near_field(first + i + 1u + CELL_MOMENTS, n, p);
+            }
+            i = i + 1u + CELL_MOMENTS + n;
+        }
+    }
+    return e;
+}
+
+// The cells' walk: the tube map's line charges (`map_cells.rs`, DEC-57), as
+// `tube_potential`, `tube_field` and the glow read them. Two groups (the particles outside
+// metals, which glow; the metals' carriers and backgrounds), each a header (x, y, Q_g,
+// -1e30: its centre and net charge) and its cells; a cell a header (x, y, Q_c, -(1 + n): its
+// centre and net charge), its moments a_1..a_8 about its centre in CELL_MOMENTS items
+// ((a_1, a_2), (a_3, a_4), ..., complex), and n items of charges: particles (x, y, lambda,
+// epsilon^2 > 0: rods of radius epsilon) and background rectangles, two items each
+// ((lo, sigma, 0), (hi, 0, 0)). A cell farther from the pixel than params.reference.w
+// along either axis acts by its multipoles (z = x + iy, d = z - c): its charges' potential
+// -Q ln|d|^2 + 2 Re sum_k (a_k/k) d^-k, their field E_x - i E_y = 2Q/d + 2 sum_k a_k
+// d^-(k+1); a nearer one by its charges one by one.
+const CELL_MOMENTS: u32 = 4u;
+
+fn cmul(a: vec2<f32>, b: vec2<f32>) -> vec2<f32> {
+    return vec2<f32>(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
+}
+
+// A far cell's potential less its charge's, 2 Re sum_k (a_k/k) d^-k (`base`: its header).
+fn cell_multipole_potential(base: u32, d: vec2<f32>) -> f32 {
+    let inv = vec2<f32>(d.x, -d.y) / dot(d, d);
+    var dk = inv;
+    var s = 0.0;
+    for (var m = 0u; m < CELL_MOMENTS; m = m + 1u) {
+        let a = items[base + 1u + m];
+        let k = f32(2u * m + 1u);
+        s = s + cmul(a.xy, dk).x / k;
+        dk = cmul(dk, inv);
+        s = s + cmul(a.zw, dk).x / (k + 1.0);
+        dk = cmul(dk, inv);
+    }
+    return 2.0 * s;
+}
+
+// A far cell's field, with its charge q's.
+fn cell_multipole_field(base: u32, q: f32, d: vec2<f32>) -> vec2<f32> {
+    let inv = vec2<f32>(d.x, -d.y) / dot(d, d);
+    var c = 2.0 * q * inv;
+    var dk = cmul(inv, inv);
+    for (var m = 0u; m < CELL_MOMENTS; m = m + 1u) {
+        let a = items[base + 1u + m];
+        c = c + 2.0 * cmul(a.xy, dk);
+        dk = cmul(dk, inv);
+        c = c + 2.0 * cmul(a.zw, dk);
+        dk = cmul(dk, inv);
+    }
+    return vec2<f32>(c.x, -c.y);
+}
+
+// ln(u^2 + v^2), 0 at the corner itself; w atan(z/w), 0 at w = 0 (its limit).
+fn ln_r2(u: f32, v: f32) -> f32 {
+    let r2 = u * u + v * v;
+    return select(0.0, log(r2), r2 > 0.0);
+}
+fn w_atan(w: f32, z: f32) -> f32 {
+    return select(w * atan(z / w), 0.0, w == 0.0);
+}
+
+// A rectangle of unit charge per area (a metal's background in a cell), as
+// `physics::zinv::rect_integrals`: phi = -(the corner sum of F), F = u v ln(u^2 + v^2) - 3uv
+// + u^2 atan(v/u) + v^2 atan(u/v); here relative to the reference rc2 (+ area ln rc2).
+fn rect_f(u: f32, v: f32) -> f32 {
+    return u * v * ln_r2(u, v) - 3.0 * u * v + u * w_atan(u, v) + v * w_atan(v, u);
+}
+fn rect_potential_rel(p: vec2<f32>, lo: vec2<f32>, hi: vec2<f32>, rc2: f32) -> f32 {
+    let ua = p.x - hi.x;
+    let ub = p.x - lo.x;
+    let va = p.y - hi.y;
+    let vb = p.y - lo.y;
+    let sum = rect_f(ub, vb) - rect_f(ua, vb) - rect_f(ub, va) + rect_f(ua, va);
+    return (hi.x - lo.x) * (hi.y - lo.y) * log(rc2) - sum;
+}
+// Its field: the corner sums of dF/du = v ln(u^2 + v^2) - 2v + 2u atan(v/u) and of dF/dv
+// (the same with u and v exchanged).
+fn rect_fu(u: f32, v: f32) -> f32 {
+    return v * ln_r2(u, v) - 2.0 * v + 2.0 * w_atan(u, v);
+}
+fn rect_field(p: vec2<f32>, lo: vec2<f32>, hi: vec2<f32>) -> vec2<f32> {
+    let ua = p.x - hi.x;
+    let ub = p.x - lo.x;
+    let va = p.y - hi.y;
+    let vb = p.y - lo.y;
+    let ex = rect_fu(ub, vb) - rect_fu(ua, vb) - rect_fu(ub, va) + rect_fu(ua, va);
+    let ey = rect_fu(vb, ub) - rect_fu(vb, ua) - rect_fu(va, ub) + rect_fu(va, ua);
+    return vec2<f32>(ex, ey);
+}
+
+// A near cell's charges' potential relative to rc2 (`start`: its first charge; n items).
+fn cell_near_potential(start: u32, n: u32, p: vec2<f32>, rc2: f32) -> f32 {
+    var s = 0.0;
+    var j = 0u;
+    loop {
+        if (j >= n) {
+            break;
+        }
+        let c = items[start + j];
+        if (c.w > 0.0) {
+            // A uniformly charged rod of radius epsilon (as `TubeRun::field_at`).
+            let d = p - c.xy;
+            let r2 = dot(d, d);
+            if (r2 >= c.w) {
+                s = s - c.z * log(r2 / rc2);
+            } else {
+                s = s - c.z * (log(c.w / rc2) - 1.0 + r2 / c.w);
+            }
+            j = j + 1u;
+        } else {
+            s = s + c.z * rect_potential_rel(p, c.xy, items[start + j + 1u].xy, rc2);
+            j = j + 2u;
+        }
+    }
+    return s;
+}
+
+// A near cell's charges' field.
+fn cell_near_field(start: u32, n: u32, p: vec2<f32>) -> vec2<f32> {
+    var e = vec2<f32>(0.0);
+    var j = 0u;
+    loop {
+        if (j >= n) {
+            break;
+        }
+        let c = items[start + j];
+        if (c.w > 0.0) {
+            let d = p - c.xy;
+            e = e + c.z * 2.0 * d / max(dot(d, d), c.w);
+            j = j + 1u;
+        } else {
+            e = e + c.z * rect_field(p, c.xy, items[start + j + 1u].xy);
+            j = j + 2u;
+        }
     }
     return e;
 }
@@ -478,40 +624,40 @@ fn tube_potential(p: vec2<f32>) -> f32 {
     phi = seg_members + seg_groups;
     // Each charge relative to a reference distance, so that the terms and the running sum
     // stay small (2026-11-30: a level whose potential's unit is small, Eddy currents', had
-    // its contours speckled by the f32 sum of terms -lambda ln r^2 of ~0.6 each): 1 for the
-    // particles outside metals; for the metals' charges, a header for all of them (w <
-    // -1e29: their centre and total charge Q_m, its term -Q_m ln R_m^2), and one for each
-    // cell (w = -epsilon^2: its centre and net charge Q_c, the term -Q_c ln(R_c^2 / R_m^2)),
-    // the cell's charges then -lambda ln(r^2 / R_c^2), ratios near 1 far away. The identity
-    // holds for any references > 0. The three kinds of terms go to their own sums, added
-    // at the end: a group's net charge (a metal on a circuit) made its term ~10 and the
-    // running sum's rounding with it.
+    // its contours speckled by the f32 sum of terms -lambda ln r^2 of ~0.6 each), by the
+    // cells' walk: each group's header (its centre and net charge Q_g, its term
+    // -Q_g ln(R_g^2 / R_0^2)), each cell's (its centre and net charge Q_c, the term
+    // -Q_c ln(R_c^2 / R_g^2)), a near cell's charges then -lambda ln(r^2 / R_c^2), ratios near
+    // 1, a far cell's its multipoles. The identity holds for any references > 0. The three
+    // kinds of terms go to their own sums, added at the end: a group's net charge (a metal
+    // on a circuit) made its term ~10 and the running sum's rounding with it.
     var rm2 = 1.0;
-    var rc2 = 1.0;
     var groups = 0.0;
     var cells = 0.0;
     var members = 0.0;
-    for (var i = 0u; i < params.line_charges; i = i + 1u) {
-        let c = items[first_line_charge() + i];
+    let first = first_line_charge();
+    var i = 0u;
+    loop {
+        if (i >= params.line_charges) {
+            break;
+        }
+        let c = items[first + i];
         let d = p - c.xy;
         let r2 = dot(d, d);
         if (c.w < -1e29) {
             rm2 = max(r2, 1e-6);
-            rc2 = rm2;
             groups = groups - c.z * log(rm2 / r02);
-            continue;
-        }
-        if (c.w < 0.0) {
-            rc2 = max(r2, -c.w);
-            cells = cells - c.z * log(rc2 / rm2);
-            continue;
-        }
-        // A uniformly charged rod of radius epsilon (w = epsilon^2: the map shows the
-        // space charge, not each macroparticle), as `TubeRun::field_at` has it.
-        if (r2 >= c.w) {
-            members = members - c.z * log(r2 / rc2);
+            i = i + 1u;
         } else {
-            members = members - c.z * (log(c.w / rc2) - 1.0 + r2 / c.w);
+            let n = u32(-c.w) - 1u;
+            let rc2 = max(r2, 0.0625);
+            cells = cells - c.z * log(rc2 / rm2);
+            if (max(abs(d.x), abs(d.y)) > params.reference.w) {
+                members = members + cell_multipole_potential(first + i, d);
+            } else {
+                members = members + cell_near_potential(first + i + 1u + CELL_MOMENTS, n, p, rc2);
+            }
+            i = i + 1u + CELL_MOMENTS + n;
         }
     }
     return phi + (members + cells + groups) - params.reference.z * log(r02);
@@ -765,22 +911,39 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if (params.glow.z > 0.5) {
         var neg = 0.0;
         var pos = 0.0;
+        // The first group's cells (the cells' walk, below `tube_field`): a far cell's
+        // particles lie beyond the glow's reach (potential.rs, `GLOW_WIDTH`).
         let glowing = min(u32(params.glow.z) - 1u, params.line_charges);
-        for (var i = 0u; i < glowing; i = i + 1u) {
-            let c = items[first_line_charge() + i];
-            // The headers of the sum's groups (w < 0) are not particles.
-            if (c.w < 0.0) {
-                continue;
+        let first = first_line_charge();
+        var i = 0u;
+        loop {
+            if (i >= glowing) {
+                break;
             }
-            let d = p - c.xy;
-            let r2 = dot(d, d) * params.glow.x;
-            if (r2 < 9.0) {
-                let w = abs(c.z) * exp(-r2);
-                if (c.z < 0.0) {
-                    neg = neg + w;
-                } else {
-                    pos = pos + w;
+            let c = items[first + i];
+            if (c.w < -1e29) {
+                i = i + 1u;
+            } else {
+                let n = u32(-c.w) - 1u;
+                let dc = p - c.xy;
+                if (max(abs(dc.x), abs(dc.y)) <= params.reference.w) {
+                    let start = first + i + 1u + CELL_MOMENTS;
+                    // The first group holds particles only.
+                    for (var j = 0u; j < n; j = j + 1u) {
+                        let q = items[start + j];
+                        let d = p - q.xy;
+                        let r2 = dot(d, d) * params.glow.x;
+                        if (r2 < 9.0) {
+                            let w = abs(q.z) * exp(-r2);
+                            if (q.z < 0.0) {
+                                neg = neg + w;
+                            } else {
+                                pos = pos + w;
+                            }
+                        }
+                    }
                 }
+                i = i + 1u + CELL_MOMENTS + n;
             }
         }
         let gn = 1.0 - exp(-neg * params.glow.y);

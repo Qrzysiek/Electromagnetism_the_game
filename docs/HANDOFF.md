@@ -2,13 +2,46 @@
 
 Read this instead of the previous sessions' transcripts. Project rules: `CLAUDE.md`; the
 self-field plan and its log: `docs/DARWIN.md` §4–5; the metals' plan: `docs/DRUDE.md`
-"Implementation plan"; decisions: `docs/DECISIONS.md` (DEC-55 the latest).
+"Implementation plan"; decisions: `docs/DECISIONS.md` (DEC-57 the latest).
 
 Levels are named here, not numbered: the numbers move when a level is added (the Corbino
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
 quoted (#34, #61) are a past session's list, kept as labels only.
 
-## Start here (the session of 2026-11-29: the audit's first part, the particle levels' maps)
+## Start here (2026-11-30, later: the tube maps sum every particle by cells, DEC-57)
+
+**State.** `worktree-tubes-next` is one commit past `origin/main` (this note's): the tube
+maps' merged frame replaced. Not pushed (a push needs the owner's leave). Game crate and
+documents only: `affected.py` selects no heavy test (131 of 131 ok on 2026-11-30); checked:
+fmt, clippy, the game's fast tier (27 passed). The old build used for the GPU timing is
+`target/temp/old/game.exe`: delete it (`cleanup.py run` does).
+
+**Done (DEC-56's open item):** the map, its glow, the arrows and the electric map's scale
+take every particle and the metals' background (exact rectangles) by cells of side 1
+(`crates/game/src/map_cells.rs`); a pixel beyond 2 cells of a cell's centre takes its
+multipoles to order 8, a nearer one its charges one by one. Measured first in f64 on every
+tube level (R 2, P 8: at most 0.006 of what shows; P 6 0.2, P 4 7, P 2 300; the merged frame
+had 16 metal levels above 1: Self-inductance 739, Eddy currents 366, Field-tuned damping
+284). `tube_maps_agree_with_the_run` now compares with the probe, metals included: the maps
+at most 0.19 (Eddy currents, f32 rounding), the arrows 0.016 (new `arrow_shows`: a pixel of
+the tip, a quarter 8-bit step of the alpha); Y34 the cells' symmetries. GPU a frame: 1.8 ms
+against 4.7 (Self-inductance), 3.2 against 5.4 (Plasma resonance's electric map), 3.4
+against 3.6 (Ion diode); frame rates the same or higher. Visible change: a bright band of
+|E| along a metal's surfaces, the carriers' own near field the probe reads (the merged bins
+smoothed it away; captures `target/scratch/cmp_selfE.png`, `cmp_plasmaE.png`).
+
+**Next: the meter's time average** (DEC-57's open item, the same class): `average.rs`
+averages the charges on quarter-cell bins at their centroids. On one frame (the worst case,
+a short τ) up to 284 times what shows a cell outside a metal (Field-tuned damping;
+Self-inductance 223, Eddy currents 101, Ion diode 4.7, Bipolar diode 1.2) and 997 inside
+metals. First measure it at the slider's τ (0–20) against the run's field averaged with the
+same recursion (`x̄ ← x̄ + (x − x̄)(1 − e^{−Δt/τ})`, linear: the exact average of `field_at`
+over the frames); then either average each cell's charge and moments exactly (linear in the
+charges; far cells exact) with finer bins carrying their moments for the near cells, or
+average the shown map on the GPU (a texture, invalidated by zoom and pan). Then the rest of
+the audit below.
+
+## The session of 2026-11-29: the audit's first part, the particle levels' maps
 
 **State.** Pushed by the owner's leave (2026-11-30): `main`, `origin/main` and
 `worktree-tubes-next` at this note's commit, after the physics' panel edge (`20690b9`), the
@@ -44,7 +77,7 @@ disclosed gap is not a resolved one (DEC-50's history).
 `field_at`, the arrows' `e_at`) on the frame drawn, `tube_maps_agree_with_the_run` (fast
 tier, ~25 s; 33 levels, at most 0.72): rods instead of the softening (4–1350 on every
 vacuum tube), the uniform and induced fields added, the f32 sums by reference (Eddy
-currents 29, Field-tuned damping 14, Eddy silicon 3.2). **Open, next:** the merged frame
+currents 29, Field-tuned damping 14, Eddy silicon 3.2). **Resolved by DEC-57 (above):** the merged frame
 (map, arrows) against every particle (probe): up to 739 a cell outside a metal
 (Self-inductance; the bins lose their quadrupoles); choose between the probe on the merged
 frame (saying so) and lumps that keep the second moments. Where to start: `map_frame`

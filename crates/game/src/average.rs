@@ -12,7 +12,9 @@ use level::tube::TubeFrame;
 
 use crate::em::EmSnapshot;
 
-/// The cells the particles' charge is averaged on (as `potential::map_frame` bins them).
+/// The bins the particles' charge is averaged on (a quarter cell), each species' at its
+/// centroid: the averaged frame's charges, which the map then sums by cells (`map_cells`).
+/// They lose each bin's quadrupole, as the merged frame did (DEC-57's open item).
 const BIN: f64 = 0.25;
 
 #[derive(Default)]
