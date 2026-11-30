@@ -1,4 +1,4 @@
-# Handoff (2026-11-29): where the work stands and what comes next
+# Handoff (2026-11-30): where the work stands and what comes next
 
 Read this instead of the previous sessions' transcripts. Project rules: `CLAUDE.md`; the
 self-field plan and its log: `docs/DARWIN.md` §4–5; the metals' plan: `docs/DRUDE.md`
@@ -10,10 +10,12 @@ quoted (#34, #61) are a past session's list, kept as labels only.
 
 ## Start here (the session of 2026-11-29: the audit's first part, the particle levels' maps)
 
-**State.** `worktree-tubes-next`, two commits past `origin/main` (`fe44f55`): the physics'
-panel edge (`20690b9`) and the maps (`c59df88`, DEC-55, DEC-56), and this note. The heavy
-run after them (`affected.py run`, the physics changed): 131 of 131 ok, every golden hash
-unchanged; nothing outstanding. Not pushed: a push needs the owner's leave.
+**State.** Pushed by the owner's leave (2026-11-30): `main`, `origin/main` and
+`worktree-tubes-next` at this note's commit, after the physics' panel edge (`20690b9`), the
+maps (`c59df88`, DEC-55, DEC-56) and the first version of this note (`d6651e8`);
+`cleanup.py run` done; the main checkout's `main` not pulled, its game and generator not
+rebuilt. The heavy run before the push (`affected.py run`, the physics changed): 131 of
+131 ok, every golden hash unchanged; nothing outstanding.
 
 The audit's method (CLAUDE.md's agreement rule): emulate what is shown (the shader's f32
 sums from its items) and compare it with the model it is shown beside (the flight's f64
@@ -45,7 +47,19 @@ vacuum tube), the uniform and induced fields added, the f32 sums by reference (E
 currents 29, Field-tuned damping 14, Eddy silicon 3.2). **Open, next:** the merged frame
 (map, arrows) against every particle (probe): up to 739 a cell outside a metal
 (Self-inductance; the bins lose their quadrupoles); choose between the probe on the merged
-frame (saying so) and lumps that keep the second moments.
+frame (saying so) and lumps that keep the second moments. Where to start: `map_frame`
+(`crates/game/src/potential.rs`) merges each species per bin (0.25 cells, doubled until
+at most `MAP_PARTICLES` = 1500 bins, up to 4) into one charge at the bin's centroid, the
+monopole alone; the map, the arrows (`maps.rs`, its `binned` frame, unless the map is
+averaged over time) and the electric map's scale draw it, the probe (`field_at`) the raw
+frame. The gap is measured by
+`tube_maps_agree_with_the_run` (`merged_off`, the `k64` against `k_raw` comparison, now
+only recorded); once resolved, the same test holds it below 1 too. The probe on the
+merged frame would make the probe agree with the map but no longer with the run's field
+(every particle), so it needs the probe's line to say so; lumps keeping the second
+moments (e.g. each bin as a few charges with its centroid, dipole-free about it, and
+quadrupole) cost items in a shader that sums every item at every pixel (measure the
+GPU's frame time, as DEC-55 did).
 
 **Next in the audit** (the rest of the class, same method):
 - the radiation view (`radiation.wgsl`): the near field against the static one, the far
