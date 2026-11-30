@@ -11,9 +11,9 @@ quoted (#34, #61) are a past session's list, kept as labels only.
 ## Start here (the session of 2026-11-29: the audit's first part, the particle levels' maps)
 
 **State.** `worktree-tubes-next`, two commits past `origin/main` (`fe44f55`): the physics'
-panel edge (`20690b9`) and the maps (DEC-55, DEC-56). Not pushed: a push needs the owner's leave, and the
-heavy run (`python scripts/affected.py run`: every level, ~25 min; the physics changed, in
-a branch no flight reaches, so every golden hash should hold) comes first.
+panel edge (`20690b9`) and the maps (`c59df88`, DEC-55, DEC-56), and this note. The heavy
+run after them (`affected.py run`, the physics changed): 131 of 131 ok, every golden hash
+unchanged; nothing outstanding. Not pushed: a push needs the owner's leave.
 
 The audit's method (CLAUDE.md's agreement rule): emulate what is shown (the shader's f32
 sums from its items) and compare it with the model it is shown beside (the flight's f64
@@ -49,7 +49,14 @@ frame (saying so) and lumps that keep the second moments.
 
 **Next in the audit** (the rest of the class, same method):
 - the radiation view (`radiation.wgsl`): the near field against the static one, the far
-  field 1/R with the dipole pattern, against `physics::lienard` in f64;
+  field 1/R with the dipole pattern, against `physics::lienard` in f64. Its shader is too
+  large to port to an f32 emulation as the maps' were (retarded times, Hermite world
+  lines, the quasi-static continuation subtracted in "left out by the model"): a
+  capture-based check may serve better and cover every shader at once, on the real GPU
+  (its `log`, `atan` are less exact than the emulations' libm): capture mode renders the
+  view, reads its pixels back and compares them with the colours the CPU's f64 field
+  (`radiation::sample`, `LevelField::sample`, `TubeRun::field_at`) gives there, in 8-bit
+  steps, exactly what shows;
 - the tube magnetic and energy-flow maps (the em grid's interpolation; the quasi-static
   limit of the FDTD field against Biot–Savart of the run's currents);
 - the numbers shown: the probe's lines, the plots, the scales panel (`scales.rs`: its
