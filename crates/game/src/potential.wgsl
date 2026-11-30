@@ -70,6 +70,9 @@ struct Params {
     // w, the distance along either axis beyond which a cell of line charges acts by its
     // multipoles (`map_cells.rs`).
     reference: vec4<f32>,
+    // Tube levels, the meter (average.rs): x 1 to show the average per pixel, y the step's
+    // weight 1 - exp(-dt/tau), z 1 to restart it from the instant.
+    average: vec4<f32>,
 };
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(0) var<uniform> params: Params;
@@ -83,6 +86,12 @@ struct Params {
 // z-invariant level (two each: (ax, ay, bx, by), (sigma, 0, 0, 0)), line charges by
 // groups and cells (the cells' walk, below `tube_field`).
 @group(#{MATERIAL_BIND_GROUP}) @binding(1) var<storage, read> items: array<vec4<f32>>;
+// The meter's averages per pixel (f32, the window's pixels): (phi, E_x, E_y, 0) and the glow
+// (neg, pos, 0, 0), each read from the last step's texture and written to the other.
+@group(#{MATERIAL_BIND_GROUP}) @binding(2) var average_in: texture_2d<f32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(3) var average_out: texture_storage_2d<rgba32float, write>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(4) var glow_in: texture_2d<f32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(5) var glow_out: texture_storage_2d<rgba32float, write>;
 
 fn first_cloud() -> u32 {
     return params.counts.x;
@@ -723,11 +732,15 @@ fn potential_3d(p: vec2<f32>) -> f32 {
 }
 
 fn potential_colour(p: vec2<f32>) -> vec3<f32> {
-    let phi = potential(p);
     var b = 0.0;
     if (params.moment_weight != 0.0 || params.limit_count > 0u) {
         b = magnetic_field(p);
     }
+    return potential_colour_of(potential(p), b);
+}
+
+// The potential map's colour from the potential phi and B_z / b_ref at the pixel.
+fn potential_colour_of(phi: f32, b: f32) -> vec3<f32> {
     // (Zero weights are skipped: 0 times a huge field would be NaN.)
     var u = params.phi_weight * phi - params.u_a;
     if (params.moment_weight != 0.0) {
@@ -868,14 +881,23 @@ fn magnetic_colour(p: vec2<f32>) -> vec3<f32> {
 // on a log scale over 1.5 decades below e_ref (2D fields fall off only as 1/r: over 2.5
 // decades the board was one colour), contours every quarter decade.
 fn electric_colour(p: vec2<f32>) -> vec3<f32> {
+    return electric_colour_of(electric_field(p));
+}
+
+// The field the electric map shows at p.
+fn electric_field(p: vec2<f32>) -> vec2<f32> {
     let h = 0.02;
     let ex = -(potential_3d(p + vec2<f32>(h, 0.0)) - potential_3d(p - vec2<f32>(h, 0.0)))
         / (2.0 * h);
     let ey = -(potential_3d(p + vec2<f32>(0.0, h)) - potential_3d(p - vec2<f32>(0.0, h)))
         / (2.0 * h);
     let ind = params.induced;
-    let field = vec2<f32>(ex, ey) + tube_field(p) + params.uniform_field.xy
+    return vec2<f32>(ex, ey) + tube_field(p) + params.uniform_field.xy
         + ind.z * vec2<f32>(p.y - ind.y, ind.x - p.x);
+}
+
+// The electric map's colour from the field at the pixel.
+fn electric_colour_of(field: vec2<f32>) -> vec3<f32> {
     let e = length(field) / max(params.e_ref, 1e-30);
     let l = log(max(e, 1e-6)) / log(10.0);
     let range = max(params.e_decades, 0.1);
@@ -893,59 +915,94 @@ fn electric_colour(p: vec2<f32>) -> vec3<f32> {
     return col;
 }
 
+// Tube levels: the particles' glow sums at p, (negative, positive): the first group's
+// cells (the cells' walk, below `tube_field`; a far cell's particles lie beyond the glow's
+// reach, potential.rs `GLOW_WIDTH`).
+fn glow_sums(p: vec2<f32>) -> vec2<f32> {
+    var neg = 0.0;
+    var pos = 0.0;
+    let glowing = min(u32(params.glow.z) - 1u, params.line_charges);
+    let first = first_line_charge();
+    var i = 0u;
+    loop {
+        if (i >= glowing) {
+            break;
+        }
+        let c = items[first + i];
+        if (c.w < -1e29) {
+            i = i + 1u;
+        } else {
+            let n = u32(-c.w) - 1u;
+            let dc = p - c.xy;
+            if (max(abs(dc.x), abs(dc.y)) <= params.reference.w) {
+                let start = first + i + 1u + CELL_MOMENTS;
+                // The first group holds particles only.
+                for (var j = 0u; j < n; j = j + 1u) {
+                    let q = items[start + j];
+                    let d = p - q.xy;
+                    let r2 = dot(d, d) * params.glow.x;
+                    if (r2 < 9.0) {
+                        let w = abs(q.z) * exp(-r2);
+                        if (q.z < 0.0) {
+                            neg = neg + w;
+                        } else {
+                            pos = pos + w;
+                        }
+                    }
+                }
+            }
+            i = i + 1u + CELL_MOMENTS + n;
+        }
+    }
+    return vec2<f32>(neg, pos);
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let p = in.world_position.xy;
+    // The meter (tube levels): the potential, the field and the glow averaged per pixel,
+    // each pixel blending the instant into the last step's average and writing the new one
+    // (average.rs); the colours from the averages.
+    let averaged = params.average.x > 0.5;
+    let px = vec2<i32>(floor(in.position.xy));
     var col: vec3<f32>;
     if (params.mode == 1u) {
         col = magnetic_colour(p);
-    } else if (params.mode == 2u) {
-        col = electric_colour(p);
     } else if (params.mode == 3u) {
         col = grid_colour(p);
+    } else if (averaged) {
+        var a = vec4<f32>(0.0);
+        if (params.mode == 2u) {
+            a = vec4<f32>(0.0, electric_field(p), 0.0);
+        } else {
+            a = vec4<f32>(potential(p), 0.0, 0.0, 0.0);
+        }
+        if (params.average.z < 0.5) {
+            a = mix(textureLoad(average_in, px, 0), a, params.average.y);
+        }
+        textureStore(average_out, px, a);
+        if (params.mode == 2u) {
+            col = electric_colour_of(a.yz);
+        } else {
+            col = potential_colour_of(a.x, 0.0);
+        }
+    } else if (params.mode == 2u) {
+        col = electric_colour(p);
     } else {
         col = potential_colour(p);
     }
     // Tube levels: the particles as the density of their charge (electrons light blue,
     // ions orange), a glow rather than a snow of dots.
     if (params.glow.z > 0.5) {
-        var neg = 0.0;
-        var pos = 0.0;
-        // The first group's cells (the cells' walk, below `tube_field`): a far cell's
-        // particles lie beyond the glow's reach (potential.rs, `GLOW_WIDTH`).
-        let glowing = min(u32(params.glow.z) - 1u, params.line_charges);
-        let first = first_line_charge();
-        var i = 0u;
-        loop {
-            if (i >= glowing) {
-                break;
+        var g = vec4<f32>(glow_sums(p), 0.0, 0.0);
+        if (averaged) {
+            if (params.average.z < 0.5) {
+                g = mix(textureLoad(glow_in, px, 0), g, params.average.y);
             }
-            let c = items[first + i];
-            if (c.w < -1e29) {
-                i = i + 1u;
-            } else {
-                let n = u32(-c.w) - 1u;
-                let dc = p - c.xy;
-                if (max(abs(dc.x), abs(dc.y)) <= params.reference.w) {
-                    let start = first + i + 1u + CELL_MOMENTS;
-                    // The first group holds particles only.
-                    for (var j = 0u; j < n; j = j + 1u) {
-                        let q = items[start + j];
-                        let d = p - q.xy;
-                        let r2 = dot(d, d) * params.glow.x;
-                        if (r2 < 9.0) {
-                            let w = abs(q.z) * exp(-r2);
-                            if (q.z < 0.0) {
-                                neg = neg + w;
-                            } else {
-                                pos = pos + w;
-                            }
-                        }
-                    }
-                }
-                i = i + 1u + CELL_MOMENTS + n;
-            }
+            textureStore(glow_out, px, g);
         }
+        let neg = g.x;
+        let pos = g.y;
         let gn = 1.0 - exp(-neg * params.glow.y);
         let gp = 1.0 - exp(-pos * params.glow.w);
         // Both species where both are: their colours weighted by their glows, so that

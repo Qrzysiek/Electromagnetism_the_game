@@ -2369,8 +2369,8 @@ Entries are numbered in order and never renumbered.
   rectangle within half a cell of the metal's edge). The rectangles' closed form, which
   cancelled badly in f32 over a whole metal (DEC-56), stays small over a cell near the pixel
   (terms up to ~16, rounding ~4e-6 of the cell's charge).
-- **Open:** the meter's time average (`average.rs`) averages the charges on quarter-cell bins
-  at their centroids, the same loss. On one frame (its worst case), up to 284 times what
+- **Open (resolved 2026-11-30, History):** the meter's time average (`average.rs`) averaged the
+  charges on quarter-cell bins at their centroids, the same loss. On one frame (its worst case), up to 284 times what
   shows a cell outside a metal (Field-tuned damping; Self-inductance 223, Eddy currents 101;
   the Ion diode 4.7 and Bipolar diode 1.2 in vacuum), up to 997 inside metals. Through the
   run's frames to t = 3 at τ = 0.3, 1 and 5, against the run's potential averaged alike (the
@@ -2386,7 +2386,7 @@ Entries are numbered in order and never renumbered.
   pixel): exact only by averaging the shown map itself, the GPU's per-pixel values in f32 (a
   compute pass into a storage texture: Bevy's cameras render through an 8-bit or half-float
   target, too coarse for the contours), reset on zoom and pan; the arrows by averaging their
-  own field (`e_at` each frame, cheap). Not begun: the owner's call (about a day's work).
+  own field (`e_at` each frame, cheap). Resolved 2026-11-30 (the owner's choice; History).
 - **Where:** `crates/game/src/map_cells.rs` (tests: the multipoles against the direct sums
   within the series' tail, a rectangle's moments against a sum, `cells_keep_the_symmetries`
   Y34), `potential.rs` (`tube_params`, the f32 emulation, `arrow_shows`,
@@ -2400,3 +2400,23 @@ Entries are numbered in order and never renumbered.
     the charges and the electrodes; it had taken them at the time shown (Plasma resonance
     8700 times what shows outside its plate, now 0.5–2.2). The arrows and the map take the
     same strengths (raw frames: their own time's, bit for bit as before).
+  - 2026-11-30: the meter averages the shown map per pixel on the GPU (the owner chose it
+    over a meter limited to its exact parts and labelled, and over leaving it open): the
+    map's fragment shader computes the instant's potential (or field) and glow, blends it
+    into the last step's average read at its own pixel (`textureLoad`) and writes the new
+    one to an f32 storage texture (`textureStore`), two of each swapped at every step (a
+    picture at a new time: weight `1 − e^{−Δt/τ}`; restarted from the instant on a new run,
+    map or view, or time going back); a frame repeated without a step writes the same
+    average again. The colours come from the averages; the arrows average their own field
+    (`MapAverage::arrows`), the electrodes' potentials (the map's zero) and the carriers' own
+    field average per value; the probe reads the instant and says so. Exact for any sources,
+    the quarter-cell lumps gone. Alternatives: a compute pass in the render graph (more code
+    for the same result: the fragment already evaluates each pixel once); a camera rendering
+    into an f32 image (Bevy renders a camera through an 8-bit or half-float target: too
+    coarse for the contours). Check: the time held inside the run's first chunk (every step
+    after the restart of weight 0), Plasma resonance's potential and electric maps with the
+    meter equal to the plain maps outside the plate pixel for pixel, the rest within the
+    captures' own run-to-run differences (34 000 and 30 000 pixels against 40 000 between
+    two plain captures: the plate's carriers, the field's edge arrows). GPU: Self-inductance's
+    map 1.9 ms a frame against 1.75 without the meter; four RGBA f32 textures of the window's
+    size (77 MB at 1400 × 860).

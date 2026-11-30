@@ -1,123 +1,144 @@
 //! A meter's time average of a tube level's maps, the player's option (the owner: the
 //! fields are volatile, a real instrument integrates). A first-order low-pass, as an RC
 //! meter or a power meter's detector: `x̄ ← x̄ + (x − x̄)(1 − e^{−Δt/τ})` over the run's
-//! time. The potential and the electric field are linear in their sources, so the maps
-//! average the sources (the particles' charge binned on the map's cells, the electrodes'
-//! surface densities and potentials); the electromagnetic maps average B_z and the
-//! Poynting vector S per sample (the mean S is what a power meter reads).
+//! time, one step per picture drawn. The potential and electric maps and the glow average
+//! per pixel on the GPU (`potential.wgsl`: each pixel blends the instant it computes into
+//! its average, kept in f32 storage textures swapped at each step, DEC-57), exactly the
+//! shown map's own values for any sources; the field arrows average their own field here;
+//! the electromagnetic maps average B_z and the Poynting vector S per sample (the mean S is
+//! what a power meter reads); the electrodes' potentials (the potential map's zero) and the
+//! carriers' own field per value. Until 2026-11-30 the potential and electric maps averaged
+//! their sources instead, the particles merged on quarter-cell bins at their centroids:
+//! the bins' quadrupoles lost, up to 178 times what shows a cell outside a metal against the
+//! run's potential averaged alike (Eddy currents) and 975 inside metals.
 
-use std::collections::BTreeMap;
-
+use bevy::asset::RenderAssetUsages;
+use bevy::math::DVec2;
+use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
 use level::tube::TubeFrame;
 
 use crate::em::EmSnapshot;
-use crate::map_cells::Applied;
+use crate::potential::MapMode;
 
-/// The bins the particles' charge is averaged on (a quarter cell), each species' at its
-/// centroid: the averaged frame's charges, which the map then sums by cells (`map_cells`).
-/// They lose each bin's quadrupole, as the merged frame did (DEC-57's open item).
-const BIN: f64 = 0.25;
+/// One step of the average: its weight `1 − e^{−Δt/τ}`, or a restart (the average begins
+/// anew from the instant: a new run, map or time going back, the view moved).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Step {
+    pub w: f64,
+    pub reset: bool,
+}
+
+/// The GPU's averages (`potential.wgsl`): the potential and field `(φ, E_x, E_y, 0)` and
+/// the glow `(neg, pos, 0, 0)` per pixel of the window, two textures each, the step reading
+/// `[parity]` and writing `[1 − parity]`.
+pub struct MeterImages {
+    pub field: [Handle<Image>; 2],
+    pub glow: [Handle<Image>; 2],
+    pub size: UVec2,
+    pub parity: usize,
+}
+
+/// An f32 RGBA image the map's shader reads at a pixel and writes as a storage texture.
+#[must_use]
+pub fn meter_image(size: UVec2) -> Image {
+    let mut image = Image::new_uninit(
+        Extent3d {
+            width: size.x.max(1),
+            height: size.y.max(1),
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        TextureFormat::Rgba32Float,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    image.texture_descriptor.usage =
+        TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING | TextureUsages::COPY_DST;
+    image
+}
 
 #[derive(Default)]
 pub struct MapAverage {
     revision: Option<u64>,
+    mode: Option<MapMode>,
     t: f64,
-    /// Per cell and kind: charge, and charge times x and y (its centre).
-    cells: BTreeMap<(i64, i64, u8), [f64; 3]>,
-    sigma: Vec<f64>,
     potentials: Vec<f64>,
     /// The carriers' own field (`TubeFrame::self_b`).
     self_b: Vec<f64>,
-    /// The applied fields' strengths (`map_cells::Applied`).
-    applied: Applied,
+    /// The field arrows' average (`tube_views::tube_field`).
+    arrows: Vec<DVec2>,
     em_revision: Option<u64>,
     em_t: f64,
     em: Vec<[f64; 3]>,
+    /// The GPU's averages, once the meter is used.
+    pub images: Option<MeterImages>,
+    /// The view the GPU's averages were taken in (the window's size, the camera's place and
+    /// scale): their pixels are the screen's.
+    pub view: u64,
 }
 
 impl MapAverage {
-    /// The frame averaged with time constant `tau` up to `frame` (run `revision`), and the
-    /// applied fields' strengths averaged alike (`applied`: the frame's).
-    #[allow(clippy::cast_possible_truncation)]
+    /// The step to `frame` (run `revision`, map `mode`) with time constant `tau`, and the
+    /// frame with the electrodes' potentials and the carriers' own field averaged.
     pub fn frame(
         &mut self,
         revision: u64,
+        mode: Option<MapMode>,
         frame: &TubeFrame,
-        applied: Applied,
         tau: f64,
-    ) -> (TubeFrame, Applied) {
-        let mut now: BTreeMap<(i64, i64, u8), [f64; 3]> = BTreeMap::new();
-        for ((x, q), kind) in frame.x.iter().zip(&frame.q).zip(&frame.kind) {
-            let (px, py, q) = (f64::from(x[0]), f64::from(x[1]), f64::from(*q));
-            let key = ((px / BIN).floor() as i64, (py / BIN).floor() as i64, *kind);
-            let c = now.entry(key).or_insert([0.0; 3]);
-            c[0] += q;
-            c[1] += q * px;
-            c[2] += q * py;
-        }
-        let sigma: Vec<f64> = frame.sigma.iter().map(|s| f64::from(*s)).collect();
+    ) -> (TubeFrame, Step) {
         let potentials: Vec<f64> = frame.potentials.iter().map(|v| f64::from(*v)).collect();
         let self_b: Vec<f64> = frame.self_b.iter().map(|b| f64::from(*b)).collect();
         let restart = self.revision != Some(revision)
+            || self.mode != mode
             || frame.t < self.t
-            || self.sigma.len() != sigma.len()
+            || self.potentials.len() != potentials.len()
             || self.self_b.len() != self_b.len();
-        if restart {
+        let step = if restart {
             self.revision = Some(revision);
-            self.cells = now;
-            self.sigma = sigma;
+            self.mode = mode;
             self.potentials = potentials;
             self.self_b = self_b;
-            self.applied = applied;
-            self.t = frame.t;
-        } else if frame.t > self.t {
-            let w = 1.0 - libm_exp(-(frame.t - self.t) / tau.max(1e-9));
-            for c in self.cells.values_mut() {
-                for v in c.iter_mut() {
-                    *v *= 1.0 - w;
-                }
+            Step {
+                w: 1.0,
+                reset: true,
             }
-            for (key, c) in now {
-                let a = self.cells.entry(key).or_insert([0.0; 3]);
-                for (v, n) in a.iter_mut().zip(c) {
-                    *v += w * n;
-                }
-            }
-            // Cells whose charge has faded away.
-            let total: f64 = self.cells.values().map(|c| c[0].abs()).sum();
-            self.cells.retain(|_, c| c[0].abs() > 1e-9 * total);
-            for (a, n) in self.sigma.iter_mut().zip(&sigma) {
-                *a += w * (n - *a);
-            }
+        } else {
+            let w = if frame.t > self.t {
+                1.0 - libm_exp(-(frame.t - self.t) / tau.max(1e-9))
+            } else {
+                0.0
+            };
             for (a, n) in self.potentials.iter_mut().zip(&potentials) {
                 *a += w * (n - *a);
             }
             for (a, n) in self.self_b.iter_mut().zip(&self_b) {
                 *a += w * (n - *a);
             }
-            self.applied.uniform += w * (applied.uniform - self.applied.uniform);
-            self.applied.half_slope += w * (applied.half_slope - self.applied.half_slope);
-            self.t = frame.t;
-        }
-        let mut out = TubeFrame {
-            t: frame.t,
-            sigma: self.sigma.iter().map(|s| *s as f32).collect(),
+            Step { w, reset: false }
+        };
+        self.t = frame.t;
+        #[allow(clippy::cast_possible_truncation)]
+        let out = TubeFrame {
             potentials: self.potentials.iter().map(|v| *v as f32).collect(),
             self_b: self.self_b.iter().map(|b| *b as f32).collect(),
-            currents: frame.currents.clone(),
-            heat: frame.heat,
-            ..TubeFrame::default()
+            ..frame.clone()
         };
-        for (k, ((_, _, kind), c)) in self.cells.iter().enumerate() {
-            if c[0] == 0.0 {
-                continue;
+        (out, step)
+    }
+
+    /// The field arrows averaged over the same steps (each the field at its point, `now`).
+    pub fn arrows(&mut self, now: &mut [(Vec2, Vec2)], step: Step) {
+        if step.reset || self.arrows.len() != now.len() {
+            self.arrows = now.iter().map(|(_, e)| e.as_dvec2()).collect();
+        } else {
+            for (a, (_, e)) in self.arrows.iter_mut().zip(now.iter()) {
+                *a += (e.as_dvec2() - *a) * step.w;
             }
-            out.x.push([(c[1] / c[0]) as f32, (c[2] / c[0]) as f32]);
-            out.q.push(c[0] as f32);
-            out.kind.push(*kind);
-            out.id.push(u32::try_from(k).unwrap_or(u32::MAX));
         }
-        (out, self.applied)
+        for (a, (_, e)) in self.arrows.iter().zip(now.iter_mut()) {
+            *e = a.as_vec2();
+        }
     }
 
     /// The electromagnetic field's snapshot averaged with time constant `tau`.
@@ -157,4 +178,69 @@ impl MapAverage {
 /// `e^x` for the display (the game's own arithmetic; not the authoritative path).
 fn libm_exp(x: f64) -> f64 {
     x.exp()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(t: f64, v: f32) -> TubeFrame {
+        TubeFrame {
+            t,
+            potentials: vec![v],
+            ..TubeFrame::default()
+        }
+    }
+
+    /// The steps: a restart on a new run, a new map or time going back; between, the weight
+    /// `1 − e^{−Δt/τ}` (none for a picture at the same time), the potentials averaged by it.
+    #[test]
+    fn steps_follow_the_recursion() {
+        let mut m = MapAverage::default();
+        let mode = Some(MapMode::Potential);
+        let (_, s) = m.frame(1, mode, &frame(0.0, 2.0), 0.5);
+        assert!(s.reset);
+        let (f, s) = m.frame(1, mode, &frame(0.25, 4.0), 0.5);
+        let w = 1.0 - libm_exp(-0.5);
+        assert!(!s.reset && (s.w - w).abs() < 1e-15);
+        assert!((f64::from(f.potentials[0]) - (2.0 + 2.0 * w)).abs() < 1e-6);
+        let (_, s) = m.frame(1, mode, &frame(0.25, 4.0), 0.5);
+        assert_eq!(
+            s,
+            Step {
+                w: 0.0,
+                reset: false
+            }
+        );
+        assert!(m.frame(1, mode, &frame(0.1, 4.0), 0.5).1.reset);
+        assert!(m.frame(2, mode, &frame(0.2, 4.0), 0.5).1.reset);
+        assert!(
+            m.frame(2, Some(MapMode::Electric), &frame(0.3, 4.0), 0.5)
+                .1
+                .reset
+        );
+    }
+
+    /// The arrows' average: copied at a restart, then blended by each step's weight.
+    #[test]
+    fn arrows_average_by_the_steps() {
+        let mut m = MapAverage::default();
+        let mut a = vec![(Vec2::ZERO, Vec2::new(1.0, 0.0))];
+        m.arrows(
+            &mut a,
+            Step {
+                w: 1.0,
+                reset: true,
+            },
+        );
+        let mut b = vec![(Vec2::ZERO, Vec2::new(0.0, 1.0))];
+        m.arrows(
+            &mut b,
+            Step {
+                w: 0.25,
+                reset: false,
+            },
+        );
+        assert!((b[0].1 - Vec2::new(0.75, 0.25)).length() < 1e-6);
+    }
 }

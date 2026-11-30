@@ -67,6 +67,12 @@ fn point(game: &Game, at: DVec3) -> Option<Section> {
         && let Some(f) = game.tube_display_frame()
     {
         lines.push(format!("at t = {} (the frame shown)", fmt_num(f.t)));
+        if game.map_tau > 0.0 {
+            lines.push(format!(
+                "the map: its average over τ = {} (the meter); the values here: the instant's",
+                fmt_num(game.map_tau)
+            ));
+        }
     }
     Some(Section {
         title: format!("Point ({}, {})", fmt_num(at.x), fmt_num(at.y)),

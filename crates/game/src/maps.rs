@@ -4,13 +4,51 @@
 use super::*;
 
 /// Updates the GPU field map for the active shot and setup.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn update_map(
     mut game: ResMut<Game>,
     quad: Res<PotentialQuad>,
     mut materials: ResMut<Assets<potential::PotentialMaterial>>,
     mut buffers: ResMut<Assets<bevy::render::storage::ShaderBuffer>>,
     mut transforms: Query<&mut Transform>,
+    mut images: ResMut<Assets<Image>>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    camera: Single<(&GlobalTransform, &Projection), With<Camera2d>>,
 ) {
+    // The meter's averages per pixel are the screen's: a new view (the window's size, the
+    // camera's place or zoom) restarts them from the instant, at the window's size.
+    let size = UVec2::new(window.physical_width(), window.physical_height());
+    let view = {
+        let (place, projection) = *camera;
+        let scale = match projection {
+            Projection::Orthographic(o) => o.scale,
+            _ => 1.0,
+        };
+        let t = place.translation();
+        [
+            size.x,
+            size.y,
+            t.x.to_bits(),
+            t.y.to_bits(),
+            scale.to_bits(),
+        ]
+        .iter()
+        .fold(0_u64, |h, v| h.rotate_left(13) ^ u64::from(*v))
+    };
+    if view != game.map_average.view {
+        game.map_average.view = view;
+        if let Some(mut m) = materials.get_mut(&quad.material)
+            && m.params.average.x > 0.5
+        {
+            m.params.average.z = 1.0;
+            if let Some(meter) = game.map_average.images.as_mut()
+                && meter.size != size
+            {
+                *meter = meter_images(&mut images, size);
+                bind_meter(&mut m, meter);
+            }
+        }
+    }
     // A map the level does not offer (after a level switch or an edit) gives way to the
     // potential map: it stayed shown with no choice in the panel to switch it off (a
     // particle field's radiation part over a tube level).
@@ -88,25 +126,18 @@ pub(super) fn update_map(
     // A tube level's maps averaged over time (the player's meter), before the level is
     // borrowed below.
     let (averaged, em_averaged) = if game.editor.level.is_tube() && game.map_tau > 0.0 {
-        let (tau, revision) = (game.map_tau, game.sent_revision);
+        let (tau, revision, map) = (game.map_tau, game.sent_revision, game.map);
         let picture = game.tube_display_frame();
-        let applied = picture.as_ref().and_then(|p| {
-            game.tube_preview
-                .as_ref()
-                .map(|v| map_cells::Applied::at(&v.run, p.t))
-        });
         let snap = game.em_snapshot.clone();
         let g = &mut *game;
         (
-            picture.map(|p| {
-                g.map_average
-                    .frame(revision, &p, applied.unwrap_or_default(), tau)
-            }),
+            picture.map(|p| g.map_average.frame(revision, map, &p, tau)),
             snap.map(|s| g.map_average.snapshot(&s, tau)),
         )
     } else {
         (None, None)
     };
+    let step = averaged.as_ref().map(|(_, s)| *s);
     let level = &game.editor.level;
     let bounds = level.bounds();
     if let Ok(mut t) = transforms.get_mut(quad.entity) {
@@ -129,12 +160,11 @@ pub(super) fn update_map(
         let field = match (&level.tube, &game.tube_preview, shown, &picture) {
             (Some(spec), Some(v), Some(k), Some(picture)) if v.revision == game.sent_revision => 'arm: {
                 let run = &v.run;
-                // The frame drawn: the run's (every particle, by cells: `map_cells`), or
-                // averaged over time (the meter's), with the applied fields' strengths.
-                let (picture, applied) = match &averaged {
-                    Some((frame, applied)) => (frame, *applied),
-                    None => (picture, map_cells::Applied::at(run, picture.t)),
-                };
+                // The frame drawn, every particle by cells (`map_cells`); with the meter its
+                // electrodes' potentials and the carriers' own field averaged, the rest
+                // averaged per pixel on the GPU (`average.rs`).
+                let picture = averaged.as_ref().map_or(picture, |(f, _)| f);
+                let applied = map_cells::Applied::at(run, picture.t);
                 // The metals' maps (`level::tube::TubeRun::metal_rates`): the current
                 // density or the field's power per area inside them, by cell, over the span
                 // before the time shown.
@@ -382,14 +412,46 @@ pub(super) fn update_map(
         if new_metal_map.is_some() {
             game.metal_map = new_metal_map;
         }
-        let (params, items) = match field {
-            Some((f, params, items)) => {
+        let (mut params, items) = match field {
+            Some((mut f, params, items)) => {
+                // The electric map's arrows averaged as the map is.
+                if let Some(step) = step
+                    && mode == MapMode::Electric
+                {
+                    game.map_average.arrows(&mut f.arrows, step);
+                }
                 game.tube_field = Some(f);
                 (params, items)
             }
             None => (potential::PotentialParams::default(), Vec::new()),
         };
         if let Some(mut m) = materials.get_mut(&quad.material) {
+            if let Some(step) = step {
+                // One step of the meter: the shader reads the last average and writes the
+                // next (`potential.wgsl`); a repeated frame writes the same one again.
+                let meter = game
+                    .map_average
+                    .images
+                    .get_or_insert_with(|| meter_images(&mut images, size));
+                if meter.size != size {
+                    *meter = meter_images(&mut images, size);
+                }
+                meter.parity = 1 - meter.parity;
+                bind_meter(&mut m, meter);
+                #[allow(clippy::cast_possible_truncation)]
+                {
+                    params.average = Vec4::new(
+                        1.0,
+                        step.w as f32,
+                        if step.reset || m.params.average.x < 0.5 {
+                            1.0
+                        } else {
+                            0.0
+                        },
+                        0.0,
+                    );
+                }
+            }
             m.params = params;
             if let Some(mut b) = buffers.get_mut(&m.items) {
                 *b = potential::buffer(items);
@@ -542,4 +604,25 @@ pub(super) fn update_field_lines(mut game: ResMut<Game>) {
         }
     });
     game.field_lines_job = Some((key, std::sync::Mutex::new(rx)));
+}
+
+/// The meter's textures (`average::MeterImages`) at the window's `size`.
+fn meter_images(images: &mut Assets<Image>, size: UVec2) -> average::MeterImages {
+    let mut new = || images.add(average::meter_image(size));
+    average::MeterImages {
+        field: [new(), new()],
+        glow: [new(), new()],
+        size,
+        parity: 0,
+    }
+}
+
+/// Binds the meter's textures to the map's material: the last step's to read, the other to
+/// write.
+fn bind_meter(m: &mut potential::PotentialMaterial, meter: &average::MeterImages) {
+    let (read, write) = (meter.parity, 1 - meter.parity);
+    m.average_in = meter.field[read].clone();
+    m.average_out = meter.field[write].clone();
+    m.glow_in = meter.glow[read].clone();
+    m.glow_out = meter.glow[write].clone();
 }

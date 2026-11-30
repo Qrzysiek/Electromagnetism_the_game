@@ -28,10 +28,10 @@ pub const CELL: f64 = 1.0;
 /// The applied fields' strengths on a frame's map, each a fixed shape times one number: the
 /// board's uniform field's waveform value (`UniformWave`: `E = f ê`, its potential
 /// `−f ê·(x − origin)`) and an AC solenoid's half rate (`SolenoidWave::induced`: half of
-/// `dB/dt`). At the frame's time, or averaged with it (the meter, `average.rs`: both enter
-/// the map linearly, so their average is the average map's; until 2026-11-30 the meter took
-/// them at the time shown, the applied field's instant over the average of the rest, up to
-/// 8700 times what shows on Plasma resonance).
+/// `dB/dt`), at the frame's time (the meter averages the map they make per pixel,
+/// `average.rs`; its earlier average of the sources took them at the time shown, the
+/// applied field's instant over the average of the rest, up to 8700 times what shows on
+/// Plasma resonance).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Applied {
     pub uniform: f64,

@@ -91,6 +91,9 @@ pub struct PotentialParams {
     /// Tube levels: the reference point of the potential's groups (the board's centre)
     /// and the total charge of the segments and line charges (`tube_potential`).
     pub reference: Vec4,
+    /// Tube levels, the meter (`average.rs`): x 1 to show the average per pixel, y the
+    /// step's weight, z 1 to restart it from the instant.
+    pub average: Vec4,
 }
 
 impl Default for PotentialParams {
@@ -117,6 +120,7 @@ impl Default for PotentialParams {
             grid_n: UVec4::ZERO,
             induced: Vec4::ZERO,
             reference: Vec4::ZERO,
+            average: Vec4::ZERO,
         }
     }
 }
@@ -185,6 +189,17 @@ pub struct PotentialMaterial {
     /// The sources (`Items`), as `vec4<f32>`.
     #[storage(1, read_only)]
     pub items: Handle<ShaderBuffer>,
+    /// The meter's averages per pixel (`average::MeterImages`, f32): the potential and field
+    /// `(φ, E_x, E_y, 0)` read and written, the glow `(neg, pos, 0, 0)` read and written
+    /// (1 × 1 while the meter is off).
+    #[texture(2, sample_type = "float", filterable = false)]
+    pub average_in: Handle<Image>,
+    #[storage_texture(3, image_format = Rgba32Float, access = WriteOnly, visibility(fragment))]
+    pub average_out: Handle<Image>,
+    #[texture(4, sample_type = "float", filterable = false)]
+    pub glow_in: Handle<Image>,
+    #[storage_texture(5, image_format = Rgba32Float, access = WriteOnly, visibility(fragment))]
+    pub glow_out: Handle<Image>,
 }
 
 impl Material2d for PotentialMaterial {

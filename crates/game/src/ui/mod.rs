@@ -1066,7 +1066,9 @@ fn contents(ui: &mut egui::Ui, game: &mut Game, radiation: &crate::radiation::Ra
         .on_hover_text(
             "A meter's view: the maps averaged over time with this time constant (a \
              first-order low-pass, as an RC meter or a power meter integrates). 0: the \
-             instantaneous field, every fluctuation of the real physics.",
+             instantaneous field, every fluctuation of the real physics. The potential and \
+             electric maps average per pixel as drawn, so a zoom, a pan or time going back \
+             starts the average anew; the probe reads the instant.",
         );
         if matches!(game.map, Some(MapMode::Current | MapMode::Heat)) {
             ui.add(

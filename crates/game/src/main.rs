@@ -972,6 +972,7 @@ fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<potential::PotentialMaterial>>,
     mut buffers: ResMut<Assets<bevy::render::storage::ShaderBuffer>>,
+    mut images: ResMut<Assets<Image>>,
     mut gizmo_store: ResMut<GizmoConfigStore>,
 ) {
     commands.spawn((
@@ -987,9 +988,14 @@ fn setup(
     config.line.width = 1.6;
     config.line.joints = GizmoLineJoint::None;
     // Field map: a unit quad scaled to the world bounds, shaded on the GPU.
+    let mut none = || images.add(average::meter_image(UVec2::ONE));
     let material = materials.add(potential::PotentialMaterial {
         params: potential::PotentialParams::default(),
         items: buffers.add(potential::buffer(Vec::new())),
+        average_in: none(),
+        average_out: none(),
+        glow_in: none(),
+        glow_out: none(),
     });
     let entity = commands
         .spawn((
