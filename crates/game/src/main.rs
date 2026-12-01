@@ -216,6 +216,12 @@ pub struct Game {
     pub map_in_time: bool,
     /// What the particle level's map drew, in f64 (the map audit's reference).
     pub map_shown: Option<potential::MapShown>,
+    /// What the tube level's map drew, in f64 (the map audit's reference; kept only while
+    /// auditing: it holds the picture's every particle).
+    pub tube_map_shown: Option<potential::TubeMapShown>,
+    /// Counts the map's redraws (new parameters or sources): the map audit's readback is
+    /// compared only with the map it was taken of.
+    pub map_generation: u64,
     pub field_lines: Vec<DrawnFieldLine>,
     /// Distance between neighbouring field lines, in cells.
     pub field_line_spacing: f64,
@@ -470,6 +476,8 @@ impl Game {
             map_key: (0, 0, 0, false, None, false, 0, (0, 0)),
             map_in_time: false,
             map_shown: None,
+            tube_map_shown: None,
+            map_generation: 0,
             field_lines: Vec::new(),
             field_line_spacing: 1.5,
             field_line_opacity: 0.2,
@@ -916,7 +924,16 @@ fn main() {
                 .before(radiation::update)
                 .before(draw::draw),
         )
-        .add_systems(Update, (dev_timing, audit::dev_audit, audit::dev_map_audit))
+        // The map audit after the map's update: a redraw of its parameters drops the
+        // audit's flag, which it sets again each frame.
+        .add_systems(
+            Update,
+            (
+                dev_timing,
+                audit::dev_audit,
+                audit::dev_map_audit.after(update_map),
+            ),
+        )
         .add_systems(Update, radiation::update.after(animate).before(draw::draw))
         .run();
 }

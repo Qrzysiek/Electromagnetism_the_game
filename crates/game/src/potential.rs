@@ -297,17 +297,7 @@ pub fn tube_params(
     decades: f64,
     glow: bool,
 ) -> (PotentialParams, Vec<[f32; 4]>) {
-    let vc = frame
-        .potentials
-        .get(cathode)
-        .map(|v| f64::from(*v))
-        .or_else(|| run.potentials.get(cathode).copied())
-        .unwrap_or(0.0);
-    // Until the scale was measured at the AC sources' extremes it came from the potentials
-    // at t = 0, all 0 with AC anodes: an infinite gain, every colour saturated, a sharp
-    // wall between blue and red.
-    let (lo, hi) = run.potential_range;
-    let scale = (hi - vc).abs().max((lo - vc).abs()).max(1e-9) / gain.max(1e-9);
+    let (weight, u_a) = tube_units(run, frame, cathode, sign, gain);
     let mut items = Vec::new();
     // The segments by groups of `SEGMENT_GROUP` consecutive ones (along an electrode's
     // outline: close together), each after a header with the group's centre (its
@@ -359,8 +349,8 @@ pub fn tube_params(
     };
     let mut out = PotentialParams {
         glow,
-        phi_weight: (sign / scale) as f32,
-        u_a: (sign * vc / scale) as f32,
+        phi_weight: weight as f32,
+        u_a: u_a as f32,
         line_segments: count(line_segments),
         line_charges: count(charges),
         mode: u32::from(electric) * 2,
@@ -427,6 +417,95 @@ pub fn tube_params(
         );
     }
     (out, items)
+}
+
+/// A tube level's potential map's units (`tube_params`): the weight of the potential and
+/// the value at the cathode, `U = weight Φ − u_a`, in units of `|q|` times the largest
+/// potential difference to the cathode's over the run, divided by `gain`.
+#[must_use]
+pub fn tube_units(
+    run: &level::tube::TubeRun,
+    frame: &level::tube::TubeFrame,
+    cathode: usize,
+    sign: f64,
+    gain: f64,
+) -> (f64, f64) {
+    let vc = frame
+        .potentials
+        .get(cathode)
+        .map(|v| f64::from(*v))
+        .or_else(|| run.potentials.get(cathode).copied())
+        .unwrap_or(0.0);
+    // Until the scale was measured at the AC sources' extremes it came from the potentials
+    // at t = 0, all 0 with AC anodes: an infinite gain, every colour saturated, a sharp
+    // wall between blue and red.
+    let (lo, hi) = run.potential_range;
+    let scale = (hi - vc).abs().max((lo - vc).abs()).max(1e-9) / gain.max(1e-9);
+    (sign / scale, sign * vc / scale)
+}
+
+/// What a tube level's map drew, in f64 (the map audit's reference, `audit.rs`): the
+/// picture shown (`Game::tube_display_frame`, every particle), the map and its units. The
+/// potential and electric maps' field is the run's own at that picture, as the probe shows
+/// it (`TubeRun::field_at`, a direct sum over every segment and particle); a grid map's
+/// (mode 3: the electromagnetic field's B_z and energy flow, the metals' current and heat)
+/// the grid's samples interpolated bilinearly, as the shader does (the grid is the
+/// physics' own: `em.rs`, `TubeRun::metal_maps`).
+#[derive(Clone, Debug)]
+pub struct TubeMapShown {
+    /// The run's revision (`TubeView::revision`).
+    pub revision: u64,
+    pub mode: MapMode,
+    pub frame: level::tube::TubeFrame,
+    /// The potential map's `U = weight Φ − u_a` (`tube_units`).
+    pub weight: f64,
+    pub u_a: f64,
+    /// The electric map's unit and the decades it colours below it.
+    pub e_ref: f64,
+    pub decades: f64,
+    /// A grid map's samples (`(B_z, S_x, S_y)` or the metal maps'), its unit, and whether it
+    /// shows the first sample signed (else the length of the other two).
+    pub grid: Option<(crate::em::EmSnapshot, f64, bool)>,
+}
+
+impl TubeMapShown {
+    /// The shader's raw values at `x` (`potential.wgsl`, the audit's pass): the potential,
+    /// `B_z / b_ref` (0: a tube level has no magnetic sources on the map) and the field
+    /// `E`; on a grid map its sample. `run` is the run the frame belongs to.
+    #[must_use]
+    pub fn values(&self, run: &level::tube::TubeRun, x: physics::DVec3) -> [f64; 4] {
+        if let Some((g, _, _)) = &self.grid {
+            let s = grid_sample(g, x.x, x.y);
+            return [s[0], s[1], s[2], 0.0];
+        }
+        let (phi, e) = run.field_at(&self.frame, x);
+        [phi, 0.0, e.x, e.y]
+    }
+}
+
+/// A grid's sample at `(x, y)` (`potential.wgsl`, `grid_sample`): bilinear between the
+/// sample centres, clamped to the grid as the shader is, in f64.
+#[must_use]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss
+)]
+pub fn grid_sample(g: &crate::em::EmSnapshot, x: f64, y: f64) -> [f64; 3] {
+    if g.nx < 2 || g.ny < 2 {
+        return [0.0; 3];
+    }
+    let u = ((x - g.origin.0) / g.spacing - 0.5).clamp(0.0, (g.nx - 1) as f64 - 1e-3);
+    let v = ((y - g.origin.1) / g.spacing - 0.5).clamp(0.0, (g.ny - 1) as f64 - 1e-3);
+    let (i, j) = (u.floor() as usize, v.floor() as usize);
+    let (fu, fv) = (u - i as f64, v - j as f64);
+    let at = |i: usize, j: usize| g.samples[i + g.nx * j].map(f64::from);
+    let (a00, a10, a01, a11) = (at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1));
+    std::array::from_fn(|c| {
+        let lo = a00[c] + (a10[c] - a00[c]) * fu;
+        let hi = a01[c] + (a11[c] - a01[c]) * fu;
+        lo + (hi - lo) * fv
+    })
 }
 
 #[allow(clippy::cast_possible_truncation)]
@@ -526,6 +605,56 @@ pub const RASTER_SNAP: f64 = 1.0 / 512.0;
 /// 1/512 of a pixel is several colour steps).
 #[must_use]
 pub fn shows_at(k32: [f64; 3], k64: [f64; 3], only_zero: bool, allow_px: f64) -> f64 {
+    shows_shaded(k32, k64, only_zero, allow_px, Shade::Tanh)
+}
+
+/// How a map with contours colours its contour variable `k` (contours at the integers).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shade {
+    /// The potential and magnetic maps: `tanh(k/6)` (`potential_colour_of`,
+    /// `magnetic_colour_of`), a quarter of an 8-bit step of its 0.55 range ~2e-3.
+    Tanh,
+    /// The electric map (`electric_colour_of`): `k = 4 log₁₀(|E|/e_ref)`, the colour linear
+    /// in it over `range` decades below the unit (red 0.70 over them), its contours only
+    /// above them; `|E|/e_ref` taken at least 1e-6 (the shader's floor).
+    Log { range: f64 },
+}
+
+impl Shade {
+    /// The colour at `k`, in units of what shows (a quarter of an 8-bit step).
+    fn quarter_steps(self, k: f64) -> f64 {
+        match self {
+            Self::Tanh => libm::tanh(k / 6.0) / 2e-3,
+            Self::Log { range } => {
+                ((k.max(-24.0) / 4.0 + range) / range).clamp(0.0, 1.0) * 0.70 * 1020.0
+            }
+        }
+    }
+
+    /// The lowest contour drawn.
+    fn lowest(self) -> f64 {
+        match self {
+            Self::Tanh => f64::NEG_INFINITY,
+            Self::Log { range } => -4.0 * range,
+        }
+    }
+}
+
+/// `shows_at` for a map shaded by `shade`.
+#[must_use]
+pub fn shows_shaded(
+    k32: [f64; 3],
+    k64: [f64; 3],
+    only_zero: bool,
+    allow_px: f64,
+    shade: Shade,
+) -> f64 {
+    // The electric map's floor (`max(e, 1e-6)`): below it the values show alike.
+    let floor = |k: [f64; 3]| match shade {
+        Shade::Tanh => k,
+        Shade::Log { .. } => k.map(|v| if v.is_nan() { v } else { v.max(-24.0) }),
+    };
+    let (k32, k64) = (floor(k32), floor(k64));
     let (a32, a64) = (k32[0], k64[0]);
     let (dx32, dx64) = (k32[1] - a32, k64[1] - a64);
     let (dy32, dy64) = (k32[2] - a32, k64[2] - a64);
@@ -539,7 +668,7 @@ pub fn shows_at(k32: [f64; 3], k64: [f64; 3], only_zero: bool, allow_px: f64) ->
     let colour = if only_zero {
         0.0
     } else {
-        (libm::tanh(a32 / 6.0) - libm::tanh(near / 6.0)).abs() / 2e-3
+        (shade.quarter_steps(a32) - shade.quarter_steps(near)).abs()
     };
     // Crowded contours fade out; the turning line is always drawn.
     if (!only_zero && fw > 0.25) || !fw.is_finite() {
@@ -548,12 +677,52 @@ pub fn shows_at(k32: [f64; 3], k64: [f64; 3], only_zero: bool, allow_px: f64) ->
     let noise = (dx32 - dx64).abs() + (dy32 - dy64).abs();
     let reach = (a32 - a64).abs() + noise + 2.0 * fw;
     let level = if only_zero { 0.0 } else { libm::round(a64) };
-    if (a64 - level).abs() > reach {
+    if (a64 - level).abs() > reach || level < shade.lowest() {
         return colour;
     }
     let shift = (a32 - near).abs() / (fw + 1e-3);
     let speckle = noise / (0.5 * fw + 1e-3);
     colour.max(shift).max(speckle)
+}
+
+/// A grid map's colour (`potential.wgsl`, `grid_colour`) at `v`, the value in units of the
+/// colour's unit: signed (`magnetic`: orange out of the plane, teal into it) or a
+/// magnitude, on a logarithmic scale over `range` decades below the unit.
+#[must_use]
+pub fn grid_colour(v: f64, magnetic: bool, range: f64) -> [f64; 3] {
+    let range = range.max(0.1);
+    let l = libm::log10(v.abs().max(1e-12));
+    let k = ((l + range) / range).clamp(0.0, 1.0);
+    let tint = if !magnetic {
+        [0.75, 0.55, 0.15]
+    } else if v > 0.0 {
+        [0.85, 0.45, 0.10]
+    } else {
+        [0.05, 0.60, 0.65]
+    };
+    tint.map(|t| k * t)
+}
+
+/// How far a grid map's f32 value is from its f64 one, in units of what shows (a quarter of
+/// an 8-bit step of the colour, the largest channel's): `v32`, `v64` at the pixel and its
+/// neighbours along x and y, as `shows_at` takes them (the reference the nearest f64 value
+/// within `allow_px` pixels). The map has no contours: only its colour shows.
+#[must_use]
+pub fn grid_shows(v32: [f64; 3], v64: [f64; 3], magnetic: bool, range: f64, allow_px: f64) -> f64 {
+    let (a32, a64) = (v32[0], v64[0]);
+    if a32.is_nan() {
+        return f64::INFINITY;
+    }
+    let fw = (v64[1] - a64).abs() + (v64[2] - a64).abs();
+    let allow = if fw.is_finite() { allow_px * fw } else { 0.0 };
+    let near = a32.clamp(a64 - allow, a64 + allow);
+    let (c32, c64) = (
+        grid_colour(a32, magnetic, range),
+        grid_colour(near, magnetic, range),
+    );
+    (0..3)
+        .map(|c| (c32[c] - c64[c]).abs() * 1020.0)
+        .fold(0.0, f64::max)
 }
 
 /// Shader parameters and sources for one shot. The shader sums the potential `Φ` of the
@@ -1400,9 +1569,21 @@ pub(crate) mod tests {
     /// nearest level): elsewhere both values colour the pixel alike. Where the contours
     /// crowd closer than 4 pixels the shader fades them out, and only the colour counts.
     fn shows(k32: &dyn Fn(f64, f64) -> f64, k64: &dyn Fn(f64, f64) -> f64, x: f64, y: f64) -> f64 {
+        shows_shaded(k32, k64, x, y, super::Shade::Tanh)
+    }
+
+    /// `shows` for a map shaded by `shade` (the electric map's colour is linear in its
+    /// variable over its decades, `Shade::Log`).
+    fn shows_shaded(
+        k32: &dyn Fn(f64, f64) -> f64,
+        k64: &dyn Fn(f64, f64) -> f64,
+        x: f64,
+        y: f64,
+        shade: super::Shade,
+    ) -> f64 {
         const PIXEL: f64 = 0.01;
         let at = |k: &dyn Fn(f64, f64) -> f64| [k(x, y), k(x + PIXEL, y), k(x, y + PIXEL)];
-        super::shows_at(at(k32), at(k64), false, 0.0)
+        super::shows_shaded(at(k32), at(k64), false, 0.0, shade)
     }
 
     /// One flight's potential and magnetic maps at flight time `t` against its f64 field,
@@ -1660,7 +1841,9 @@ pub(crate) mod tests {
                 .collect();
             mags.sort_by(f64::total_cmp);
             let e_ref = mags[(0.99 * f64::from(n * n)) as usize].max(1e-30);
-            let ke = |e: f64| 4.0 * libm::log10((e / e_ref).max(1e-30)).max(-1.5);
+            // The electric map's variable, on its own colour scale (`Shade::Log`; until
+            // 2026-12-01 the potential map's tanh, 1.4 to 2.4 times too lenient here).
+            let ke = |e: f64| 4.0 * libm::log10((e / e_ref).max(1e-30));
             let ke32 = |x: f64, y: f64| {
                 let (ex, ey) = e32(x, y);
                 ke(f64::from(ex).hypot(f64::from(ey)))
@@ -1672,7 +1855,10 @@ pub(crate) mod tests {
                     let (x, y) = grid(i, j);
                     for (w, v) in [
                         (&mut u, shows(&k32, &k64, x, y)),
-                        (&mut e, shows(&ke32, &ke64, x, y)),
+                        (
+                            &mut e,
+                            shows_shaded(&ke32, &ke64, x, y, super::Shade::Log { range: 1.5 }),
+                        ),
                         (&mut a, arrow_shows(arrow(x, y), probe(x, y).1, e_ref)),
                     ] {
                         if v.is_nan() || v > *w {

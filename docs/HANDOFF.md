@@ -8,7 +8,46 @@ Levels are named here, not numbered: the numbers move when a level is added (the
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
 quoted (#34, #61) are a past session's list, kept as labels only.
 
-## Start here (2026-12-01, later: the particle levels' maps read back from the GPU)
+## Start here (2026-12-01, night: every tube level's maps read back from the GPU)
+
+**State.** Committed on `worktree-tubes-next` after `2776eaf`, not pushed (the owner pushes
+or gives leave): five commits past `origin/main`. Game crate, scripts and documents only;
+`affected.py` selects no heavy test.
+
+**Done (DEC-58's open item 3, the tube levels' half; its history, 2026-12-01, later).** Every
+map of a tube level (potential, electric, magnetic, energy flow; with metals current and
+heat) is checked as the GPU computed it, at every pixel shown, at the verification window's
+end (`EM_TIME=verify`). The shader's audit pass now writes a grid map's sample and the glow's
+sums too; the reference (`Game::tube_map_shown`, recorded only under `EM_AUDIT`) is the run's
+own field at the picture as the probe sums it (`TubeRun::field_at`, direct, 2–8 s a map: so
+the multipoles' truncation is checked at every pixel too), a grid map's samples interpolated
+in f64, the glow's Gaussians. The electric map is measured on its own colour scale
+(`Shade::Log`); the emulation test `tube_maps_agree_with_the_run` had used the potential
+map's tanh for it, 1.4–2.4 times too lenient, now the same. One capture audits a level's
+maps in turn (`EM_MAPS`, reports by `{map}`), without running the verification
+(`worker.rs`): a capture per map, each with the level's preview and verification, made the
+sweep over an hour. `EM_AUDIT_SCALE=<factor>` scales the reference: by 1 + 1e-2 all six of Eddy currents' maps
+show (31 000 to 506 000 pixels each), by 1 + 1e-4 none. Found on the way: a capture of an
+electromagnetic map at a run's end waited forever (Through the cloud: the field shown at t is
+its own at t + its smoothing's delay, past the run's frames; `EmSnapshot::at_end` accepted
+now), and a display that powered off closed four captures' windows, which exited cleanly
+without reports and were counted as passed (the sweep keeps the display on; the summary
+takes a report only from its capture's last passing run, `missing`; such captures run
+again, `runner.forget`). The sweep (about 25 min): **none of 178 maps shows at any of 88
+million pixels**, the worst 0.65 (Self-inductance's electric map); the particle maps rerun
+with the final binary, unchanged (none of 196, worst 0.11).
+
+**Checks before committing:** fmt, clippy (game), the game's fast tier (30 passed), mypy,
+pytest (scripts), measured.py check, physics_pdf.py; both map sweeps with the final binary.
+The radiation views' sweep (645 views, clean) is not rerun: their code is unchanged.
+
+**Next:** DEC-58's open item 5, the meter: a tube level's maps averaged per pixel on the GPU
+(`average.rs`) are not read back; their reference is the recursion over the pictures the
+meter averaged, each a direct sum at every pixel (record the steps under `EM_AUDIT`, or have
+the audit drive a few fixed steps). Then the rest of the audit list (the session of
+2026-11-29 below: the numbers shown, single-reference physics tests).
+
+## The session of 2026-12-01, later: the particle levels' maps read back from the GPU
 
 **State.** Committed on `worktree-tubes-next` after `51dbb17`, not pushed (the owner pushes
 or gives leave): four commits past `origin/main`. Game crate, scripts and documents only;

@@ -2534,11 +2534,14 @@ Entries are numbered in order and never renumbered.
   with 1 to 14 of ~16 000 pixels over, at most 2.1 steps (Beam pipe's flow; bilinear: fewer
   pixels, at most 3.4 steps in Real einzel lens's); their panels' field in the shader (the
   potential map sums their potential, DEC-55; the field needs the panel integrals'
-  gradients). (3) half resolved (the history, 2026-12-01: the particle levels' maps read
-  back at every pixel; the tube levels' remain): the potential and tube maps
-  (`potential.wgsl`) are checked only
+  gradients). (3) resolved (the history, 2026-12-01 and 2026-12-01, later: the particle
+  levels' maps and every tube level's read back at every pixel): the potential and tube maps
+  (`potential.wgsl`) were checked only
   by their f32 emulations: their readback is the class's next place (HANDOFF.md), at every
-  pixel (the history, 2026-11-30, night). (4) resolved (the history, 2026-11-30, night: the
+  pixel (the history, 2026-11-30, night). (5) A tube level's meter (the potential and
+  electric maps and the glow averaged per pixel on the GPU, `average.rs`) is not read back:
+  its reference is the same recursion over the pictures it averaged, each a direct sum at
+  every pixel (added 2026-12-01). (4) resolved (the history, 2026-11-30, night: the
   period-averaged flow's f32 cancellation on a dipole's axis): one pixel in each of
   Jackson's resonance's three energy-flow views, in every sweep: the
   GPU's colour up to 0.9 steps beyond the range where the CPU's spans ~75 steps inside the
@@ -2555,7 +2558,10 @@ Entries are numbered in order and never renumbered.
   `motion_drift_is_the_motion_less_its_uniform_part`), `radiation.wgsl` (`lienard`,
   `lienard_change`, `left_out`, `Line`, `continued_point`, `body_distance`, `coils_bz`,
   `points_field`, `catmull_rom`, `safe_length`, `flow_of`, the audit's passes, flags 64 and
-  128), `potential.wgsl`;
+  128), `potential.wgsl` (the map audit's pass), `potential.rs` (`MapShown`,
+  `TubeMapShown`, `tube_units`, `grid_sample`, `shows_shaded`, `Shade`, `grid_colour`,
+  `grid_shows`, `RASTER_SNAP`), `maps.rs` (`Game::tube_map_shown`, `Game::map_generation`),
+  `worker.rs` (no verification under `EM_AUDIT`);
   `scripts/display_audit.py` (test `scripts/tests/test_display_audit.py`), `scripts/runner.py`
   (one runner's file hashes kept by path, size and time), `scripts/cleanup.py` (its folder,
   `target/display_audit/`: ~0.5 GB of captures a sweep); docs/TOOLS.md, PHYSICS.md §10.
@@ -2729,3 +2735,53 @@ Entries are numbered in order and never renumbered.
     reference up to 13 s a map. The tube levels' maps remain
     (open item 3): their reference at every pixel needs the run's field in f64 from every
     particle (the cells' multipoles in f64, DEC-57, against the probe).
+  - 2026-12-01, later: open item (3), the tube levels' half: every map of a tube level
+    checked as the GPU computed it, at every pixel shown. The shader's audit pass writes,
+    besides the potential and E, a grid map's sample (the electromagnetic field's B_z and
+    Poynting vector, the metals' current and heat) and the glow's two sums beside the mark.
+    The reference (`Game::tube_map_shown`, recorded only under `EM_AUDIT`: the picture shown,
+    every particle) is the run's own field at that picture as the probe sums it
+    (`TubeRun::field_at`: every segment's closed form, every particle as its rod, the metals'
+    backgrounds, the applied fields), a direct sum rather than the shader's cells, so the
+    multipoles' truncation is checked at every pixel too: measured on every tube level at
+    its verification window's end, 1.2–7.9 s per 550 000 pixels on 16 threads (the cells in
+    f64 0.0–0.6 s; Corbino disc and Ion diode the slowest); a grid map's samples interpolated
+    bilinearly in f64 (the grid is the physics' own, `em.rs`, `metal_maps`); the glow's
+    Gaussians of every particle outside the metals within its cut. The measures, in units of
+    what shows: the potential map's (`shows_at`, its units in the shader's f32); the electric
+    map on its own colour scale (`Shade::Log`: linear in log₁₀|E| over its decades, red 0.70,
+    contours only above them, the shader's floor at 1e-6); the potential map's `tanh(k/6)`,
+    which the emulation test `tube_maps_agree_with_the_run` had applied to the electric map
+    too, is 1.4 times too lenient at the scale's top and 2.4 at its bottom (that test now uses
+    the electric map's; its worst unchanged, 0.19, Eddy currents' potential); a grid map by its colour, signed or a magnitude
+    (`grid_shows`), the reference the nearest f64 value within the rasterizer's offset; the
+    glow by its mix (0.85 of each species' change of `1 − e^{−sum·unit}`). One capture audits
+    a level's maps in turn (`EM_MAPS`, each report and picture by `{map}`): a capture per map
+    ran the level's preview again for each, and four at a time, each with the level's
+    verification at refine 2, Eddy currents' maps took 95 to over 180 s each and the sweep
+    was estimated at over an hour; under `EM_AUDIT` the worker no longer verifies (the audit
+    checks the preview's maps) and a tube capture settles without the verdict. The audit runs
+    after `update_map` each frame (a redraw drops its flag), and a map redrawn between the
+    readback's request and its arrival is read again (`Game::map_generation`). Found on the
+    way: a capture of a tube level's electromagnetic map at its run's end never settled
+    (Through the cloud, verification end = display end = 40): the field shown at t is its own
+    at t plus its smoothing's delay, which the run's frames do not reach there, so the
+    snapshot stopped at 39.40 and the capture waited for 40; the capture and the audit now
+    also accept the field at the run's end (`EmSnapshot::at_end`), as the game shows it.
+    A display that powered off during the sweep removed its monitors; Bevy closed the
+    captures' windows and they exited cleanly without a report, which the runner counted as
+    passed (four levels): the sweep now keeps the display on, the summary takes a report only
+    from its capture's last passing run with the current game (the runner's ledger:
+    `missing`), and a capture that passed without its reports runs again (`runner.forget`).
+    Shown to fail (`EM_AUDIT_SCALE`, the CPU's values scaled): by 1 + 1e-2 Eddy currents'
+    six maps all show (the potential 93 201 of 517 130 pixels, worst 64; the electric map
+    505 758 of 506 880, 5.8; the grid maps 31 151 to 471 177, 2.2 to 2.5), by 1 + 1e-4 none
+    (worst 0.39). The sweep (33 captures, about 25 min at 4 at a time): none of 178 maps
+    shows at any of its 88 million pixels; the worst 0.65 of what shows (Self-inductance's
+    electric map; its potential map 0.53, Eddy currents' 0.37; the grid maps at most 0.34,
+    Laminations' heat beside a metal's edge). The glow's worst, 0.027,
+    is its cut (a particle's term `e⁻⁹` of its peak counted on one side of `r²/2s² = 9` only,
+    `0.85 × 1020 × e⁻⁹/4`). Alternatives: the cells' multipoles in f64 as the reference (what
+    the shader sums, ten times cheaper, but their truncation then checked only at the
+    emulation test's 900 points a level); a capture per map (above). The meter's average is
+    not read back yet (open item 5).

@@ -64,7 +64,7 @@ impl Timing {
 /// `EM_MAP` (potential, magnetic, waves, particle, off), places `EM_PLACE` (JSON list of
 /// elements, or "reference"; in units of 1/`EM_GRID` cell with the grid refined 1-4×), puts
 /// the editor's cursor on node `EM_CURSOR` ("x,y"), holds
-/// the animation at `EM_TIME`, lets the
+/// the animation at `EM_TIME` (`verify`: a tube level's verification window's end), lets the
 /// physics settle, saves a screenshot of its own window and exits. With `EM_WAIT=1` the
 /// screenshot waits until the verdicts are in; with `EM_AUDIT=<report.json>` the display
 /// audit (`audit.rs`) compares the field view with the CPU's before the exit. No clicks or
@@ -93,14 +93,23 @@ pub(super) fn dev_capture(
     let streamed = !game.editor.level.is_tube()
         || game.invalid_setup().is_some()
         || game.tube_preview.as_ref().is_some_and(|v| v.done);
-    // A field map: its field at the time shown.
+    // A field map: its field at the time shown, or at the run's end (the field shown at t
+    // is its own at t plus its smoothing's delay, beyond the run's last frame near its end:
+    // a capture at Through the cloud's end waited for it forever).
     let field = !game.editor.level.is_tube()
         || !matches!(game.map, Some(MapMode::Magnetic | MapMode::EnergyFlow))
         || game
             .em_snapshot
             .as_ref()
-            .is_some_and(|s| (s.t - game.anim_time).abs() < 0.05);
-    let settled = game.progress() == Progress::Done && streamed && field;
+            .is_some_and(|s| (s.t - game.anim_time).abs() < 0.05 || s.at_end);
+    // The map audit of a tube level checks the preview's maps: it need not wait for the
+    // verification's verdict (minutes on some levels).
+    let verdict = match game.progress() {
+        Progress::Done => true,
+        Progress::Verifying => audit::active() && game.editor.level.is_tube(),
+        Progress::Flying => false,
+    };
+    let settled = verdict && streamed && field;
     if shot_at.is_none() && *frame >= shot && (!wait || settled) {
         *shot_at = Some(*frame);
         if audit::active() {
@@ -115,10 +124,14 @@ pub(super) fn dev_capture(
     if !audit::active() && shot_at.is_some_and(|f| *frame == f + 60) {
         exit.write(AppExit::Success);
     }
-    if let Some(t) = std::env::var("EM_TIME")
-        .ok()
-        .and_then(|v| v.parse::<f64>().ok())
-    {
+    // `EM_TIME=verify`: a tube level's verification window's end (its run at its fullest).
+    if let Some(t) = std::env::var("EM_TIME").ok().and_then(|v| {
+        if v == "verify" {
+            Some(game.editor.level.tube_verify_end())
+        } else {
+            v.parse::<f64>().ok()
+        }
+    }) {
         game.anim_time = t;
     }
     // A zoom on the board's centre (tube levels: 1 the whole board).
@@ -220,6 +233,10 @@ pub(super) fn dev_capture(
             }
             if let Ok(m) = std::env::var("EM_MAP") {
                 game.map = map_named(&m);
+            }
+            // The map audit's maps in turn (`EM_MAPS`): the first.
+            if let Some(m) = audit::audit_maps().first() {
+                game.map = map_named(m);
             }
             // The grid refinement (1-4, as the Grid buttons): EM_PLACE's nodes are then in
             // units of 1/n cell.

@@ -142,6 +142,16 @@ def read_incidents(job):
         return []
 
 
+def forget(job, ids, why):
+    """Marks items of the ledger to run again though they passed (an entry `forgotten`, with
+    why): a caller that finds an item's outputs missing after it exited cleanly."""
+    when = datetime.datetime.now().isoformat(timespec="seconds")
+    with open(ledger_path(job), "a", encoding="utf-8") as f:
+        for i in ids:
+            f.write(json.dumps({"id": i, "fingerprint": "", "status": "forgotten", "why": why,
+                                "seconds": 0.0, "when": when}) + "\n")
+
+
 def control_path(job):
     return os.path.join(DIR, f"{job}.ctl")
 

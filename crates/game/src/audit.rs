@@ -28,10 +28,9 @@
 //! `EM_AUDIT_KEEP=1` keeps the other passes' screenshots and every checked pixel
 //! (`<report>.csv`).
 //!
-//! A particle level's potential and magnetic maps are checked by their raw values instead
-//! (`dev_map_audit`: the f32 the shader colours from, read back from textures, against the
-//! f64 field at every pixel shown). The tube levels' maps are checked only by the f32
-//! emulations of their sums in `potential.rs`'s tests (DEC-58, open).
+//! A particle level's potential and magnetic maps and every map of a tube level are checked
+//! by their raw values instead (`dev_map_audit`: the f32 the shader colours from, read back
+//! from textures, against the f64 values at every pixel shown).
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -611,40 +610,99 @@ fn compare(
     report
 }
 
-/// The map audit's readbacks: the raw values (`Φ`, `B_z / b_ref`, `E_x`, `E_y`) and the
-/// marks of the pixels written, as rows of f32 RGBA (padded to 256 bytes).
-static MAP_DATA: [Mutex<Option<Vec<u8>>>; 2] = [const { Mutex::new(None) }; 2];
+/// The map audit's readbacks: the raw values (`Φ`, `B_z / b_ref`, `E_x`, `E_y`; on a grid
+/// map its sample) and the marks of the pixels written with the glow's sums, as rows of f32
+/// RGBA (padded to 256 bytes), each with the attempt that took it.
+static MAP_DATA: [Mutex<Option<Taken>>; 2] = [const { Mutex::new(None) }; 2];
 
-/// Whether the capture's map is a particle level's potential or magnetic map, which the
-/// map audit checks (`dev_map_audit`) instead of the radiation views' (`dev_audit`).
+/// A readback and the attempt that took it.
+type Taken = (u32, Vec<u8>);
+
+/// Whether the capture's map is one the map audit checks (`dev_map_audit`) instead of the
+/// radiation views' audit (`dev_audit`): a particle level's potential or magnetic map, any
+/// map of a tube level.
 pub(super) fn map_audited(game: &Game) -> bool {
-    !game.editor.level.is_tube() && matches!(game.map, Some(MapMode::Potential | MapMode::Magnetic))
+    if game.editor.level.is_tube() {
+        game.map.is_some()
+    } else {
+        matches!(game.map, Some(MapMode::Potential | MapMode::Magnetic))
+    }
 }
 
 #[derive(Default)]
 pub(super) struct MapAuditState {
-    /// 0 waiting for the capture to settle, 1 the probe pass, 2 the raw values, 3 waiting
-    /// for the readbacks, 4 done.
+    /// 0 waiting for the capture to settle and the map to be drawn, 1 the probe pass, 2 the
+    /// raw values, 3 waiting for the readbacks, 4 done.
     stage: u32,
     frames: u32,
     tries: u32,
     /// The textures the raw values and the marks are written to.
     images: Option<[Handle<Image>; 2]>,
+    /// The map's redraw the readbacks were taken of (`Game::map_generation`), and the
+    /// attempt: a map redrawn before they arrive is read again.
+    generation: u64,
+    attempt: u32,
+    /// The map audited: its place in `audit_maps`.
+    map: usize,
 }
 
-/// The particle levels' potential and magnetic maps checked as the GPU computed them
-/// (DEC-58's history): the shader writes the raw values its colours come from (the
-/// potential, `B_z / b_ref`) at every pixel into f32 textures (`potential.wgsl`,
-/// `params.average.w`), which are read back and compared with the CPU's f64 field the map
-/// was drawn from (`Game::map_shown`) at every pixel nothing else covers (a probe pass, as
-/// the radiation views'), in units of what shows (`potential::shows_at`: a contour or the
-/// turning line a pixel off, a speckle, a quarter of an 8-bit step of the colour). The f32
-/// emulations of the shader (`particle_maps_agree_with_the_physics`) check 2500 points of
-/// each map in the CPU's arithmetic; this, every pixel in the GPU's.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+/// The maps a capture audits in turn (`EM_MAPS`: their capture names, as `EM_MAP`'s,
+/// separated by commas; each report at `EM_AUDIT` and its picture at `EM_CAPTURE` with
+/// `{map}` replaced by the map's name): a tube level's maps one after another over one run
+/// of its preview, which each capture of a single map ran again. Empty: the capture's map
+/// alone.
+pub(super) fn audit_maps() -> Vec<String> {
+    std::env::var("EM_MAPS")
+        .map(|v| {
+            v.split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Whether the map shown is drawn as the audit compares it: recorded for the map chosen,
+/// and a tube level's electromagnetic maps from the field at the time shown, or at the
+/// run's end where it cannot reach it (as the capture waits for it, `dev_capture`).
+fn map_drawn(game: &Game) -> bool {
+    if game.editor.level.is_tube() {
+        let field = !matches!(game.map, Some(MapMode::Magnetic | MapMode::EnergyFlow))
+            || game
+                .em_snapshot
+                .as_ref()
+                .is_some_and(|s| (s.t - game.anim_time).abs() < 0.05 || s.at_end);
+        field
+            && game
+                .tube_map_shown
+                .as_ref()
+                .is_some_and(|s| Some(s.mode) == game.map)
+    } else {
+        game.map_shown.is_some()
+    }
+}
+
+/// The maps checked as the GPU computed them (DEC-58's history): the shader writes the raw
+/// values its colours come from at every pixel into f32 textures (`potential.wgsl`,
+/// `params.average.w`): a particle level's potential and `B_z / b_ref`; a tube level's
+/// potential and field `E`, or a grid map's sample, and the particles' glow. They are read
+/// back and compared with the CPU's f64 values of what the map was drawn from
+/// (`Game::map_shown`, `Game::tube_map_shown`: the flight's field; the run's own at the
+/// picture shown, every segment and particle summed directly as the probe does; the grid's
+/// samples) at every pixel nothing else covers (a probe pass, as the radiation views'), in
+/// units of what shows (`potential::shows_at`: a contour or the turning line a pixel off, a
+/// speckle, a quarter of an 8-bit step of the colour). The f32 emulations of the shader
+/// (`particle_maps_agree_with_the_physics`, `tube_maps_agree_with_the_run`) check 2500 and
+/// 900 points of each map in the CPU's arithmetic; this, every pixel in the GPU's. With
+/// `EM_MAPS`, each of its maps in turn (`audit_maps`).
+#[allow(
+    clippy::needless_pass_by_value,
+    clippy::too_many_arguments,
+    clippy::too_many_lines
+)]
 pub(super) fn dev_map_audit(
     mut commands: Commands,
-    game: Res<Game>,
+    mut game: ResMut<Game>,
     quad: Res<PotentialQuad>,
     mut materials: ResMut<Assets<potential::PotentialMaterial>>,
     mut images: ResMut<Assets<Image>>,
@@ -656,26 +714,47 @@ pub(super) fn dev_map_audit(
     if !active() || !map_audited(&game) {
         return;
     }
-    let path = std::env::var("EM_AUDIT").unwrap_or_default();
+    let maps = audit_maps();
+    let name = maps.get(state.map).cloned().unwrap_or_default();
+    let path = std::env::var("EM_AUDIT")
+        .unwrap_or_default()
+        .replace("{map}", &name);
     let level = game.editor.level.name.clone();
     let fail = |e: &str| format!("{{\"level\": {level:?}, \"kind\": \"map\", \"error\": {e:?}}}\n");
+    // The report written: the next map, or the exit after the last.
+    let next = |state: &mut MapAuditState, game: &mut Game, exit: &mut MessageWriter<AppExit>| {
+        *SHOTS[1].lock().expect("not poisoned") = None;
+        if state.map + 1 < maps.len() {
+            state.map += 1;
+            game.map = map_named(&maps[state.map]);
+            state.stage = 0;
+            state.frames = 0;
+            state.tries = 0;
+            state.attempt += 1;
+        } else {
+            state.stage = 4;
+            exit.write(AppExit::Success);
+        }
+    };
     if state.stage == 0 {
-        if !READY.load(Ordering::Relaxed) {
+        if !READY.load(Ordering::Relaxed) || !map_drawn(&game) {
             return;
         }
-        let size = UVec2::new(window.physical_width(), window.physical_height());
-        state.images = Some([
-            images.add(average::meter_image(size)),
-            images.add(average::meter_image(size)),
-        ]);
+        if state.images.is_none() {
+            let size = UVec2::new(window.physical_width(), window.physical_height());
+            state.images = Some([
+                images.add(average::meter_image(size)),
+                images.add(average::meter_image(size)),
+            ]);
+        }
         state.stage = 1;
         state.frames = 0;
     }
     let Some([field, marks]) = state.images.clone() else {
         return;
     };
-    // Each frame the textures and the pass's flag (a redraw of the map's parameters would
-    // drop them).
+    // Each frame the textures and the pass's flag (a redraw of the map's parameters drops
+    // them; this runs after it, `update_map`).
     if let Some(mut m) = materials.get_mut(&quad.material) {
         m.average_out = field.clone();
         m.glow_out = marks.clone();
@@ -702,8 +781,7 @@ pub(super) fn dev_map_audit(
                 state.tries += 1;
                 if state.tries >= TRIES {
                     let _ = std::fs::write(&path, fail("the map never drew"));
-                    state.stage = 4;
-                    exit.write(AppExit::Success);
+                    next(&mut state, &mut game, &mut exit);
                 }
                 return;
             }
@@ -714,15 +792,21 @@ pub(super) fn dev_map_audit(
             state.frames += 1;
             if state.frames == SETTLE {
                 let mut shot = commands.spawn(Screenshot::primary_window());
-                if let Ok(capture) = std::env::var("EM_CAPTURE") {
-                    shot.observe(bevy::render::view::screenshot::save_to_disk(capture));
+                if let Ok(capture) = std::env::var("EM_CAPTURE")
+                    && !capture.is_empty()
+                {
+                    shot.observe(bevy::render::view::screenshot::save_to_disk(
+                        capture.replace("{map}", &name),
+                    ));
                 }
+                state.generation = game.map_generation;
+                let attempt = state.attempt;
                 for (k, image) in [field, marks].into_iter().enumerate() {
                     commands.spawn(Readback::texture(image)).observe(
                         move |done: On<ReadbackComplete>, mut commands: Commands| {
                             let mut slot = MAP_DATA[k].lock().expect("not poisoned");
-                            if slot.is_none() {
-                                *slot = Some(done.data.clone());
+                            if slot.as_ref().is_none_or(|(a, _)| *a != attempt) {
+                                *slot = Some((attempt, done.data.clone()));
                             }
                             commands.entity(done.entity).despawn();
                         },
@@ -732,72 +816,343 @@ pub(super) fn dev_map_audit(
             }
         }
         3 => {
+            let attempt = state.attempt;
             let taken: Vec<Option<Vec<u8>>> = MAP_DATA
                 .iter()
-                .map(|d| d.lock().expect("not poisoned").clone())
+                .map(|d| {
+                    d.lock()
+                        .expect("not poisoned")
+                        .as_ref()
+                        .filter(|(a, _)| *a == attempt)
+                        .map(|(_, v)| v.clone())
+                })
                 .collect();
             let (Some(values), Some(written)) = (&taken[0], &taken[1]) else {
                 return;
             };
-            let report = match (&game.map_shown, materials.get(&quad.material)) {
-                (Some(shown), Some(m)) => {
-                    let (cam, at) = *camera;
-                    compare_map(
-                        &MapReadback {
-                            level: &level,
-                            mode: game.map.unwrap_or(MapMode::Potential),
-                            params: &m.params,
-                            shown,
-                            cam,
-                            at,
-                        },
-                        values,
-                        written,
-                    )
+            // Redrawn since (a new snapshot of the field, the stream's last frames): the
+            // readbacks may hold the map before; read it again.
+            if game.map_generation != state.generation {
+                state.attempt += 1;
+                state.tries += 1;
+                state.stage = 2;
+                state.frames = 0;
+                if state.tries >= TRIES {
+                    let _ = std::fs::write(&path, fail("the map kept changing"));
+                    next(&mut state, &mut game, &mut exit);
                 }
-                _ => fail("no map shown"),
+                return;
+            }
+            let report = match materials.get(&quad.material) {
+                Some(m) => match map_reference(&game, &m.params) {
+                    Ok(reference) => {
+                        let (cam, at) = *camera;
+                        compare_map(&level, &reference, cam, at, values, written)
+                    }
+                    Err(e) => fail(&e),
+                },
+                None => fail("no map material"),
             };
             if let Err(e) = std::fs::write(&path, &report) {
                 eprintln!("map audit: cannot write {path}: {e}");
             }
             eprintln!("map audit: {report}");
-            state.stage = 4;
-            exit.write(AppExit::Success);
+            next(&mut state, &mut game, &mut exit);
         }
         _ => {}
     }
 }
 
-/// What the map audit compares: the map drawn, its parameters and its f64 reference, and
-/// the camera that put it on the screen.
-struct MapReadback<'a> {
-    level: &'a str,
+/// The values a pixel's comparison takes: the texture's four raw values and the glow's two
+/// sums (negative, positive).
+type MapValues = [f64; 6];
+
+/// A pixel's measure: from the GPU's values and the CPU's at the pixel and its two
+/// neighbours, the worst of what shows and which.
+type Measure<'a> = dyn Fn(&[MapValues; 3], &[MapValues; 3]) -> (f64, &'static str) + Sync + 'a;
+
+/// What the map audit compares a map's readback with: at a point the f64 values the
+/// shader's raw ones stand for, and at a pixel the worst of what shows and which, from the
+/// GPU's values and the CPU's at the pixel and its neighbours one pixel along x and along y.
+struct MapReference<'a> {
+    values: Box<dyn Fn(physics::DVec3) -> MapValues + Sync + 'a>,
+    measure: Box<Measure<'a>>,
+    view: String,
+}
+
+/// The reference of the map shown: a tube level's (`tube_reference`) or a particle level's
+/// (`particle_reference`), with the parameters the shader drew it with.
+fn map_reference<'a>(
+    game: &'a Game,
+    params: &potential::PotentialParams,
+) -> Result<MapReference<'a>, String> {
+    let mode = game.map.unwrap_or(MapMode::Potential);
+    if game.editor.level.is_tube() {
+        let shown = game.tube_map_shown.as_ref().ok_or("no tube map recorded")?;
+        let view = game
+            .tube_preview
+            .as_ref()
+            .filter(|v| v.revision == shown.revision)
+            .ok_or("the map's run is not the preview's")?;
+        if shown.mode != mode {
+            return Err(format!(
+                "the map recorded is {:?}, not {mode:?}",
+                shown.mode
+            ));
+        }
+        Ok(tube_reference(&view.run, shown, params))
+    } else {
+        let shown = game.map_shown.as_ref().ok_or("no map shown")?;
+        Ok(particle_reference(shown, mode, params))
+    }
+}
+
+/// A particle level's potential map (`4 U/T₀` and its turning line) or magnetic map
+/// (`4 B_z / b_ref`), from the GPU's values and parameters (f32) and the CPU's in f64.
+fn particle_reference<'a>(
+    s: &'a potential::MapShown,
     mode: MapMode,
-    params: &'a potential::PotentialParams,
-    shown: &'a potential::MapShown,
-    cam: &'a Camera,
-    at: &'a GlobalTransform,
+    p: &potential::PotentialParams,
+) -> MapReference<'a> {
+    let (phi_w, mom_w, u_a) = (
+        f64::from(p.phi_weight),
+        f64::from(p.moment_weight),
+        f64::from(p.u_a),
+    );
+    let (q_t, m_t) = (s.q / s.t0, -s.m * s.b_ref / s.t0);
+    let u_a64 = {
+        let (phi, b) = s.values(s.x0);
+        q_t * phi + m_t * b
+    };
+    let potential_map = mode == MapMode::Potential && (phi_w != 0.0 || mom_w != 0.0);
+    let limits: Vec<[f64; 3]> = p.limits[..p.limit_count as usize]
+        .iter()
+        .map(|l| [f64::from(l.x), f64::from(l.y), f64::from(l.z)])
+        .collect();
+    let view = format!(
+        "{mode:?} map t {:.4} phi_weight {:.3e} moment_weight {:.3e} limits {}",
+        s.t,
+        p.phi_weight,
+        p.moment_weight,
+        limits.len()
+    );
+    MapReference {
+        values: Box::new(move |x| {
+            let (phi, b) = s.values(x);
+            [phi, b, 0.0, 0.0, 0.0, 0.0]
+        }),
+        measure: Box::new(move |g, c| {
+            let (c32, c64) = (g.map(|v| (v[0], v[1])), c.map(|v| (v[0], v[1])));
+            let mut worst = (0.0_f64, "");
+            let mut take = |v: f64, what: &'static str| {
+                if v.is_nan() || v > worst.0 {
+                    worst = (if v.is_nan() { f64::INFINITY } else { v }, what);
+                }
+            };
+            if potential_map {
+                let k32 = c32.map(|(phi, b)| 4.0 * (phi_w * phi + mom_w * b - u_a));
+                let k64 = c64.map(|(phi, b)| 4.0 * (q_t * phi + m_t * b - u_a64));
+                take(
+                    potential::shows_at(k32, k64, false, potential::RASTER_SNAP),
+                    "potential",
+                );
+                if !limits.is_empty() {
+                    let g = |(phi, b): (f64, f64)| {
+                        limits
+                            .iter()
+                            .map(|l| l[0] * phi + l[1] * b - l[2])
+                            .fold(f64::INFINITY, f64::min)
+                    };
+                    take(
+                        potential::shows_at(c32.map(g), c64.map(g), true, potential::RASTER_SNAP),
+                        "turning line",
+                    );
+                }
+            }
+            if mode == MapMode::Magnetic {
+                take(
+                    potential::shows_at(
+                        c32.map(|(_, b)| 4.0 * b),
+                        c64.map(|(_, b)| 4.0 * b),
+                        false,
+                        potential::RASTER_SNAP,
+                    ),
+                    "magnetic",
+                );
+            }
+            worst
+        }),
+        view,
+    }
+}
+
+/// A tube level's map: the potential map's `4 U` (its units `tube_units`), the electric
+/// map's `4 log₁₀(|E|/e_ref)` on its own colour scale (`Shade::Log`), a grid map's value in
+/// its unit (`grid_shows`); and the particles' glow where it is drawn. The CPU's values:
+/// the run's own field at the picture shown (`TubeRun::field_at`: every segment exactly,
+/// every particle as the probe sums them), the grid's samples interpolated in f64, the
+/// glow's Gaussians of every particle outside the metals within its cut.
+#[allow(clippy::cast_possible_truncation)]
+fn tube_reference<'a>(
+    run: &'a level::tube::TubeRun,
+    s: &'a potential::TubeMapShown,
+    p: &potential::PotentialParams,
+) -> MapReference<'a> {
+    let glow = p.glow.z > 0.5;
+    let (gx, units) = (
+        f64::from(p.glow.x),
+        [f64::from(p.glow.y), f64::from(p.glow.w)],
+    );
+    // The particles that glow (outside the metals: the map's first group), by their cells
+    // (an index: a particle glows to `3/√gx` from it, the cut).
+    let reach = 3.0 / gx.max(1e-30).sqrt() + 0.5 * map_cells::CELL;
+    let free: Vec<FreeCell> = if glow {
+        map_cells::MapCells::new(run, &s.frame)
+            .free
+            .cells
+            .into_iter()
+            .map(|c| (c.centre, c.particles))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let values = move |x: physics::DVec3| {
+        let v = s.values(run, x);
+        let mut sums = [0.0_f64; 2];
+        for (centre, particles) in &free {
+            if (x.x - centre[0]).abs().max((x.y - centre[1]).abs()) > reach {
+                continue;
+            }
+            for (q, l) in particles {
+                let (dx, dy) = (x.x - f64::from(q[0]), x.y - f64::from(q[1]));
+                let r2 = (dx * dx + dy * dy) * gx;
+                if r2 < 9.0 {
+                    sums[usize::from(*l >= 0.0)] += f64::from(l.abs()) * libm::exp(-r2);
+                }
+            }
+        }
+        [v[0], v[1], v[2], v[3], sums[0], sums[1]]
+    };
+    let (w32, ua32, e_ref32, unit32) = (p.phi_weight, p.u_a, p.e_ref, p.grid.w);
+    let range = s.decades;
+    let measure = move |g: &[MapValues; 3], c: &[MapValues; 3]| {
+        let mut worst = (0.0_f64, "");
+        let mut take = |v: f64, what: &'static str| {
+            if v.is_nan() || v > worst.0 {
+                worst = (if v.is_nan() { f64::INFINITY } else { v }, what);
+            }
+        };
+        match (&s.grid, s.mode) {
+            (Some((_, unit, signed)), _) => {
+                let value = |a: &MapValues, unit: f64| {
+                    if *signed {
+                        a[0] / unit
+                    } else {
+                        a[1].hypot(a[2]) / unit
+                    }
+                };
+                take(
+                    potential::grid_shows(
+                        g.map(|a| value(&a, f64::from(unit32))),
+                        c.map(|a| value(&a, *unit)),
+                        *signed,
+                        range,
+                        potential::RASTER_SNAP,
+                    ),
+                    "grid",
+                );
+            }
+            (None, MapMode::Electric) => {
+                let k = |a: &MapValues, unit: f64| 4.0 * libm::log10(a[2].hypot(a[3]) / unit);
+                take(
+                    potential::shows_shaded(
+                        g.map(|a| k(&a, f64::from(e_ref32))),
+                        c.map(|a| k(&a, s.e_ref)),
+                        false,
+                        potential::RASTER_SNAP,
+                        potential::Shade::Log { range },
+                    ),
+                    "electric",
+                );
+            }
+            (None, _) => {
+                // As the shader forms it, in f32.
+                let k32 = g.map(|a| f64::from((w32 * a[0] as f32 - ua32) * 4.0));
+                let k64 = c.map(|a| 4.0 * (s.weight * a[0] - s.u_a));
+                take(
+                    potential::shows_at(k32, k64, false, potential::RASTER_SNAP),
+                    "potential",
+                );
+            }
+        }
+        if glow {
+            take(glow_shows(g, c, units), "glow");
+        }
+        worst
+    };
+    let view = format!(
+        "{:?} map t {:.4} weight {:.4e} u_a {:.4e} e_ref {:.4e} decades {} grid {} glow {glow}",
+        s.mode,
+        s.frame.t,
+        s.weight,
+        s.u_a,
+        s.e_ref,
+        s.decades,
+        s.grid.as_ref().map_or_else(
+            || "none".to_string(),
+            |(g, unit, signed)| format!(
+                "{} × {} at t {:.4} unit {unit:.4e} signed {signed}",
+                g.nx, g.ny, g.t
+            )
+        ),
+    );
+    MapReference {
+        values: Box::new(values),
+        measure: Box::new(measure),
+        view,
+    }
+}
+
+/// A cell's centre and its particles (position, charge per length).
+type FreeCell = ([f64; 2], Vec<([f32; 2], f32)>);
+
+/// How far the glow's colour is from the CPU's, in units of what shows: each species' glow
+/// `1 − e^{−sum·unit}` (`potential.wgsl`) mixes the map's colour towards its tint by 0.85
+/// of it, so a difference shows at most 0.85 of itself in a channel; the two species' summed,
+/// in quarters of an 8-bit step, the reference the nearest within the rasterizer's offset.
+fn glow_shows(g: &[MapValues; 3], c: &[MapValues; 3], units: [f64; 2]) -> f64 {
+    let mut sum = 0.0;
+    for (k, unit) in [(4, units[0]), (5, units[1])] {
+        let glow = |a: &MapValues| 1.0 - libm::exp(-a[k] * unit);
+        let (g3, c3) = (g.map(|a| glow(&a)), c.map(|a| glow(&a)));
+        let fw = (c3[1] - c3[0]).abs() + (c3[2] - c3[0]).abs();
+        let allow = potential::RASTER_SNAP * fw;
+        let near = g3[0].clamp(c3[0] - allow, c3[0] + allow);
+        sum += (g3[0] - near).abs();
+    }
+    sum * 0.85 * 1020.0
 }
 
 /// The map audit's comparison and its report (JSON): at every pixel the probe pass found
-/// uncovered and the shader wrote, `shows_at` of the map's contour variables (the potential
-/// map's `4 U/T₀` and its turning line, the magnetic map's `4 B_z / b_ref`) from the GPU's
-/// raw values against the CPU's f64 field, the neighbours one pixel to the right and down
-/// giving the pixel-to-pixel change.
+/// uncovered and the shader wrote, `reference`'s measure of the GPU's raw values against
+/// the CPU's f64 ones, the neighbours one pixel to the right and down giving the
+/// pixel-to-pixel change.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::cast_precision_loss,
     clippy::too_many_lines
 )]
-fn compare_map(r: &MapReadback, values: &[u8], written: &[u8]) -> String {
+fn compare_map(
+    level: &str,
+    reference: &MapReference,
+    cam: &Camera,
+    at: &GlobalTransform,
+    values: &[u8],
+    written: &[u8],
+) -> String {
     let take = |k: usize| SHOTS[k].lock().expect("not poisoned").take();
-    let fail = |e: &str| {
-        format!(
-            "{{\"level\": {:?}, \"kind\": \"map\", \"error\": {e:?}}}\n",
-            r.level
-        )
-    };
+    let fail = |e: &str| format!("{{\"level\": {level:?}, \"kind\": \"map\", \"error\": {e:?}}}\n");
     let Some(probe) = take(1)
         .and_then(|i| i.try_into_dynamic().ok())
         .map(|d| d.to_rgba8())
@@ -827,7 +1182,7 @@ fn compare_map(r: &MapReadback, values: &[u8], written: &[u8]) -> String {
     // f32, ~6e-5 cells off (2e-3 of a pixel): where the potential map's colour crosses its
     // band within a quarter of a pixel (Jackson's cross section, 78 contour steps a pixel)
     // that alone moved the reference colour by 4.5 steps.
-    let world_from_clip = r.at.to_matrix().as_dmat4() * r.cam.clip_from_view().as_dmat4().inverse();
+    let world_from_clip = at.to_matrix().as_dmat4() * cam.clip_from_view().as_dmat4().inverse();
     let world64 = |i: u32, j: u32| {
         let ndc = bevy::math::DVec3::new(
             2.0 * (f64::from(i) + 0.5) / f64::from(w) - 1.0,
@@ -838,54 +1193,46 @@ fn compare_map(r: &MapReadback, values: &[u8], written: &[u8]) -> String {
         physics::DVec3::new(x.x, x.y, 0.0)
     };
     let started = std::time::Instant::now();
-    // Every pixel the map shows (the probe's colour) and the shader wrote, with its
-    // neighbours: the CPU's f64 values there.
     // The shader marks each pixel it wrote with 1 (the textures start undefined).
     let marked = |i: u32, j: u32| texel(written, i, j)[0] > 0.5;
     let shown_px =
         |i: u32, j: u32| i < w && j < h && probe.get_pixel(i, j).0[..3] == PROBE && marked(i, j);
     let index = |i: u32, j: u32| j as usize * w as usize + i as usize;
+    // Every pixel the map shows (the probe's colour) and the shader wrote, with its
+    // neighbours: the CPU's f64 values there.
     let wanted: Vec<(u32, u32)> = (0..h)
         .flat_map(|j| (0..w).map(move |i| (i, j)))
         .filter(|&(i, j)| {
             shown_px(i, j) || (i > 0 && shown_px(i - 1, j)) || (j > 0 && shown_px(i, j - 1))
         })
         .collect();
-    let cpu: std::collections::HashMap<usize, (f64, f64)> = wanted
+    // `EM_AUDIT_SCALE=<factor>`: the CPU's values scaled by it, to show the comparison
+    // fails where it should (DEC-58's history: 1 + 1e-2 flags most of a map).
+    let scale = std::env::var("EM_AUDIT_SCALE")
+        .ok()
+        .and_then(|v| v.parse::<f64>().ok())
+        .unwrap_or(1.0);
+    let cpu: std::collections::HashMap<usize, MapValues> = wanted
         .par_iter()
-        .map(|&(i, j)| (index(i, j), r.shown.values(world64(i, j))))
+        .map(|&(i, j)| {
+            let v = (reference.values)(world64(i, j));
+            (index(i, j), v.map(|x| x * scale))
+        })
         .collect();
-    let gpu = |i: u32, j: u32| {
-        let v = texel(values, i, j);
-        (f64::from(v[0]), f64::from(v[1]))
+    let gpu = |i: u32, j: u32| -> MapValues {
+        let (v, m) = (texel(values, i, j), texel(written, i, j));
+        [v[0], v[1], v[2], v[3], m[1], m[2]].map(f64::from)
     };
-    let p = r.params;
-    let s = r.shown;
-    // The potential map's variable 4 U/T₀ from the GPU's values and parameters (f32), and
-    // from the CPU's in f64.
-    let (phi_w, mom_w, u_a) = (
-        f64::from(p.phi_weight),
-        f64::from(p.moment_weight),
-        f64::from(p.u_a),
-    );
-    let (q_t, m_t) = (s.q / s.t0, -s.m * s.b_ref / s.t0);
-    let u_a64 = {
-        let (phi, b) = s.values(s.x0);
-        q_t * phi + m_t * b
-    };
-    let potential_map = r.mode == MapMode::Potential && (phi_w != 0.0 || mom_w != 0.0);
-    let limits: Vec<[f64; 3]> = p.limits[..p.limit_count as usize]
-        .iter()
-        .map(|l| [f64::from(l.x), f64::from(l.y), f64::from(l.z)])
-        .collect();
     // Per pixel the worst of the measures, and which.
     let checked: Vec<(u32, u32, f64, &str)> = (0..h)
         .flat_map(|j| (0..w).map(move |i| (i, j)))
         .filter(|&(i, j)| shown_px(i, j))
-        .filter_map(|(i, j)| {
+        .collect::<Vec<_>>()
+        .par_iter()
+        .filter_map(|&(i, j)| {
             let at = [(i, j), (i + 1, j), (i, j + 1)];
-            let mut c64 = [(0.0, 0.0); 3];
-            let mut c32 = [(0.0, 0.0); 3];
+            let mut c64 = [[0.0; 6]; 3];
+            let mut c32 = [[0.0; 6]; 3];
             for (n, &(a, b)) in at.iter().enumerate() {
                 if a >= w || b >= h || !marked(a, b) {
                     return None;
@@ -893,68 +1240,36 @@ fn compare_map(r: &MapReadback, values: &[u8], written: &[u8]) -> String {
                 c64[n] = *cpu.get(&index(a, b))?;
                 c32[n] = gpu(a, b);
             }
-            let mut worst = (0.0_f64, "");
-            let mut take = |v: f64, what: &'static str| {
-                if v.is_nan() || v > worst.0 {
-                    worst = (if v.is_nan() { f64::INFINITY } else { v }, what);
-                }
-            };
-            if potential_map {
-                let k32 = c32.map(|(phi, b)| 4.0 * (phi_w * phi + mom_w * b - u_a));
-                let k64 = c64.map(|(phi, b)| 4.0 * (q_t * phi + m_t * b - u_a64));
-                take(
-                    potential::shows_at(k32, k64, false, potential::RASTER_SNAP),
-                    "potential",
-                );
-                if !limits.is_empty() {
-                    let g = |(phi, b): (f64, f64)| {
-                        limits
-                            .iter()
-                            .map(|l| l[0] * phi + l[1] * b - l[2])
-                            .fold(f64::INFINITY, f64::min)
-                    };
-                    take(
-                        potential::shows_at(c32.map(g), c64.map(g), true, potential::RASTER_SNAP),
-                        "turning line",
-                    );
-                }
-            }
-            if r.mode == MapMode::Magnetic {
-                take(
-                    potential::shows_at(
-                        c32.map(|(_, b)| 4.0 * b),
-                        c64.map(|(_, b)| 4.0 * b),
-                        false,
-                        potential::RASTER_SNAP,
-                    ),
-                    "magnetic",
-                );
-            }
-            Some((i, j, worst.0, worst.1))
+            let (v, what) = (reference.measure)(&c32, &c64);
+            Some((i, j, v, what))
         })
         .collect();
     let seconds = started.elapsed().as_secs_f64();
-    let over: Vec<&(u32, u32, f64, &str)> = checked.iter().filter(|c| c.2 >= 1.0).collect();
+    let over = checked.iter().filter(|c| c.2 >= 1.0).count();
     let worst = checked.iter().max_by(|a, b| a.2.total_cmp(&b.2));
+    // As a JSON number (`null` for one not finite).
+    let num = |x: f64| {
+        if x.is_finite() {
+            format!("{x:e}")
+        } else {
+            "null".to_string()
+        }
+    };
     let worst_json = worst.map_or_else(
         || "null".to_string(),
         |&(i, j, v, what)| {
             let at = world64(i, j);
-            // The raw values there and at the two neighbours (Φ, B_z / b_ref): the GPU's,
-            // the CPU's.
+            // The values there and at the two neighbours: the GPU's, the CPU's.
             let near = [(i, j), (i + 1, j), (i, j + 1)];
-            // As JSON arrays (`null` for a value missing or not finite).
-            let json = |v: Vec<Option<(f64, f64)>>| {
-                let num = |x: f64| {
-                    if x.is_finite() {
-                        format!("{x:e}")
-                    } else {
-                        "null".to_string()
-                    }
-                };
+            let json = |v: Vec<Option<MapValues>>| {
                 let items: Vec<String> = v
                     .into_iter()
-                    .map(|p| p.map_or_else(|| "null".to_string(), |(a, b)| format!("[{}, {}]", num(a), num(b))))
+                    .map(|p| {
+                        p.map_or_else(
+                            || "null".to_string(),
+                            |a| format!("[{}]", a.map(num).join(", ")),
+                        )
+                    })
                     .collect();
                 format!("[{}]", items.join(", "))
             };
@@ -975,19 +1290,10 @@ fn compare_map(r: &MapReadback, values: &[u8], written: &[u8]) -> String {
             sorted[((sorted.len() - 1) as f64 * q) as usize]
         }
     };
-    let view = format!(
-        "{:?} map t {:.4} phi_weight {:.3e} moment_weight {:.3e} limits {}",
-        r.mode,
-        s.t,
-        p.phi_weight,
-        p.moment_weight,
-        limits.len()
-    );
     format!(
-        "{{\"level\": {:?}, \"kind\": \"map\", \"view\": {view:?}, \"window\": [{w}, {h}], \"checked\": {}, \"over\": {}, \"worst\": {:.3}, \"worst_pixel\": {worst_json}, \"shows_quantiles\": {{\"50\": {:.3}, \"90\": {:.3}, \"99\": {:.3}, \"max\": {:.3}}}, \"cpu_seconds\": {seconds:.2}}}\n",
-        r.level,
+        "{{\"level\": {level:?}, \"kind\": \"map\", \"view\": {:?}, \"window\": [{w}, {h}], \"checked\": {}, \"over\": {over}, \"worst\": {:.3}, \"worst_pixel\": {worst_json}, \"shows_quantiles\": {{\"50\": {:.3}, \"90\": {:.3}, \"99\": {:.3}, \"max\": {:.3}}}, \"cpu_seconds\": {seconds:.2}}}\n",
+        reference.view,
         checked.len(),
-        over.len(),
         worst.map_or(0.0, |c| c.2),
         quantile(0.5),
         quantile(0.9),

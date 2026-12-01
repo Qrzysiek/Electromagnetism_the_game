@@ -2,19 +2,34 @@
 import display_audit
 
 
-def level(c=None, charge=1.0, rf=0.0, beam=False, tube=False):
+def level(c=None, charge=1.0, rf=0.0, beam=False, tube=False, metals=0):
     return {"physics": {"c": c, "rf_omega": rf},
             "shots": [{"particle": {"charge": charge}, **({"beam": {"n": 4}} if beam else {})}],
-            **({"tube": {"metals": []}} if tube else {})}
+            **({"tube": {"metals": [{}] * metals}} if tube else {})}
 
 
 def names(lv):
     return [n for n, _ in display_audit.views(lv)]
 
 
-def test_tube_levels_and_levels_without_shots_have_no_field_views():
-    assert names(level(tube=True)) == []
+def test_levels_without_shots_have_no_field_views():
     assert names({"physics": {}, "shots": []}) == []
+
+
+def test_tube_levels_have_their_maps_in_one_capture_at_the_verification_end():
+    assert display_audit.views(level(tube=True)) == [
+        ("tube-maps", {"EM_MAPS": "potential,electric,magnetic,energy", "EM_TIME": "verify"})]
+    assert display_audit.views(level(tube=True, metals=1))[0][1]["EM_MAPS"].endswith(
+        ",energy,current,heat")
+
+
+def test_a_view_keeps_its_own_time_over_the_sweeps():
+    tube = display_audit.views(level(tube=True))[0][1]
+    particle = display_audit.views(level())[0][1]
+    env = display_audit.environment(tube, 2.0, 0, "l.json", "r.json", "c.png")
+    assert env["EM_TIME"] == "verify" and env["EM_MAPS"].startswith("potential,")
+    assert display_audit.environment(particle, 2.0, 0, "l.json", "r.json", "c.png")["EM_TIME"] == "2.0"
+    assert env["EM_LEVEL_FILE"] == "l.json" and env["EM_AUDIT"] == "r.json"
 
 
 def test_infinite_c_has_no_energy_flow_waves_or_radiation():
@@ -43,3 +58,18 @@ def test_each_view_sets_its_map_and_quantity():
 
 def test_every_particle_level_has_its_potential_and_magnetic_maps():
     assert names(level())[:2] == ["potential-map", "magnetic-map"]
+
+
+def test_reports_are_told_apart_by_their_levels_world():
+    assert display_audit.is_tube("105_rectifier.potential-map")
+    assert not display_audit.is_tube("01_first_bend.potential-map")
+    assert not display_audit.is_tube("no_such_level.potential-map")
+
+
+def test_a_tube_capture_writes_a_report_per_map():
+    env = display_audit.environment(display_audit.views(level(tube=True, metals=1))[0][1], 2.0, 0,
+                                    "l.json", "out/7_x.{map}-map.json", "c.png")
+    assert display_audit.reports(env) == [f"7_x.{m}-map" for m in
+                                          ("potential", "electric", "magnetic", "energy",
+                                           "current", "heat")]
+    assert display_audit.reports({"EM_AUDIT": "out/7_x.total-B.json"}) == ["7_x.total-B"]

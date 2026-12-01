@@ -165,6 +165,21 @@ pub(super) fn update_map(
                 // averaged per pixel on the GPU (`average.rs`).
                 let picture = averaged.as_ref().map_or(picture, |(f, _)| f);
                 let applied = map_cells::Applied::at(run, picture.t);
+                // What the map draws, in f64: the map audit's reference (its copy of the
+                // picture only while auditing).
+                let shown =
+                    |units: (f64, f64), e_ref: f64, grid: Option<(&em::EmSnapshot, f64, bool)>| {
+                        audit::active().then(|| potential::TubeMapShown {
+                            revision: v.revision,
+                            mode,
+                            frame: picture.clone(),
+                            weight: units.0,
+                            u_a: units.1,
+                            e_ref,
+                            decades: game.tube_range_decades,
+                            grid: grid.map(|(s, unit, signed)| (s.clone(), unit, signed)),
+                        })
+                    };
                 // The metals' maps (`level::tube::TubeRun::metal_rates`): the current
                 // density or the field's power per area inside them, by cell, over the span
                 // before the time shown.
@@ -214,6 +229,7 @@ pub(super) fn update_map(
                         units,
                         maps,
                     });
+                    let shown = shown((0.0, 0.0), 1.0, Some((&snap, scale, heat)));
                     break 'arm Some((
                         TubeField {
                             revision: v.revision,
@@ -224,6 +240,7 @@ pub(super) fn update_map(
                         },
                         params,
                         items,
+                        shown,
                     ));
                 }
                 // The electromagnetic field's maps (`em.rs`).
@@ -339,6 +356,7 @@ pub(super) fn update_map(
                         game.tube_range_decades,
                         game.tube_particles == TubeParticles::Density,
                     );
+                    let shown = shown((0.0, 0.0), 1.0, Some((snap, scale, magnetic)));
                     break 'arm Some((
                         TubeField {
                             revision: v.revision,
@@ -349,6 +367,7 @@ pub(super) fn update_map(
                         },
                         params,
                         items,
+                        shown,
                     ));
                 }
                 let old = game
@@ -380,17 +399,26 @@ pub(super) fn update_map(
                         _ => (now.or(old.map(|f| f.scale)).unwrap_or(1.0), false),
                     },
                 };
+                let (sign, gain) = (
+                    spec.charge_per_mass.signum(),
+                    10f64.powf(game.tube_gain_decades),
+                );
                 let (params, items) = potential::tube_params(
                     run,
                     picture,
                     applied,
                     spec.cathode,
-                    spec.charge_per_mass.signum(),
+                    sign,
                     mode == MapMode::Electric,
                     scale,
-                    10f64.powf(game.tube_gain_decades),
+                    gain,
                     game.tube_range_decades,
                     game.tube_particles == TubeParticles::Density,
+                );
+                let shown = shown(
+                    potential::tube_units(run, picture, spec.cathode, sign, gain),
+                    scale,
+                    None,
                 );
                 Some((
                     TubeField {
@@ -402,6 +430,7 @@ pub(super) fn update_map(
                     },
                     params,
                     items,
+                    shown,
                 ))
             }
             _ => None,
@@ -413,7 +442,7 @@ pub(super) fn update_map(
             game.metal_map = new_metal_map;
         }
         let (mut params, items) = match field {
-            Some((mut f, params, items)) => {
+            Some((mut f, params, items, shown)) => {
                 // The electric map's arrows averaged as the map is.
                 if let Some(step) = step
                     && mode == MapMode::Electric
@@ -421,10 +450,15 @@ pub(super) fn update_map(
                     game.map_average.arrows(&mut f.arrows, step);
                 }
                 game.tube_field = Some(f);
+                game.tube_map_shown = shown;
                 (params, items)
             }
-            None => (potential::PotentialParams::default(), Vec::new()),
+            None => {
+                game.tube_map_shown = None;
+                (potential::PotentialParams::default(), Vec::new())
+            }
         };
+        game.map_generation += 1;
         if let Some(mut m) = materials.get_mut(&quad.material) {
             if let Some(step) = step {
                 // One step of the meter: the shader reads the last average and writes the
@@ -512,6 +546,7 @@ pub(super) fn update_map(
     );
     game.map_in_time = in_time;
     game.map_shown = Some(potential::map_shown(&scenario, unit, t_shown));
+    game.map_generation += 1;
     if let Some(mut m) = materials.get_mut(&quad.material) {
         m.params = params;
         if let Some(mut b) = buffers.get_mut(&m.items) {

@@ -54,6 +54,13 @@ def test_a_changed_input_reruns_its_item_alone(jobdir):
     assert run("j", items) == {"a": "ok", "b": "done"}
 
 
+def test_a_forgotten_item_runs_again_alone(jobdir):
+    items = [item("a", "pass"), item("b", "pass")]
+    run("j", items)
+    runner.forget("j", ["a"], "passed without its outputs")
+    assert run("j", items) == {"a": "ok", "b": "done"}
+
+
 def test_a_failed_item_runs_again(jobdir):
     flag = jobdir / "flag"
     code = f"import sys, os; sys.exit(0 if os.path.exists({str(flag)!r}) else 1)"

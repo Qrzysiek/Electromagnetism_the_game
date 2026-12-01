@@ -14,11 +14,12 @@ in its own window, saves a screenshot of it and exits.
       [EM_MAP=potential|magnetic|waves|particle|total|electric|energy|current|heat|off]
       [EM_QUANTITY=E|S] [EM_PART=total|own|exchange|external] [EM_TRACERS=1] [EM_AVERAGE=0]
       [EM_RANGE=<decades>] [EM_GAIN=<decades>] [EM_ZOOM=<0.1-1>] [EM_FOCUS=<supply number>]
-      [EM_GRID=<1-4>] [EM_PLACE=reference|<json>] [EM_CURSOR=<x,y>] [EM_TIME=<t>]
+      [EM_GRID=<1-4>] [EM_PLACE=reference|<json>] [EM_CURSOR=<x,y>] [EM_TIME=<t>|verify]
       [EM_RAD_ONLY=1] [EM_LINES=1] [EM_HARDCORE=1] [EM_TAU=<τ>] [EM_HOVER=<x,y>] [EM_PROBE=1]
       [EM_MAP_AT=<frame:map,...>] [EM_LEVEL_AT=<frame:level,...>] [EM_MINIMIZE=1]
       [EM_FRAME=<n>] [EM_WAIT=1] [EM_SPHERE_TEST=1] [EM_MODEL=1] [EM_REALITY=1] [EM_SCALES=1]
       [EM_TIMING=1] [EM_AUDIT=<report.json>] [EM_AUDIT_PIXELS=<n>] [EM_AUDIT_KEEP=1]
+      [EM_MAPS=<map,...>] [EM_AUDIT_SCALE=<factor>]
       target/.../game
 
 The screenshot is taken at frame `EM_FRAME` (default 120; the game runs at several hundred
@@ -78,15 +79,34 @@ rasterizer snaps the vertices to 1/256 of a pixel). The pixel's centre in the wo
 exact f64 pre-image of the GPU's f32 matrices (Bevy's `viewport_to_world_2d` inverts them
 in f32). The report (`"kind": "map"`) gives the pixels that show (1 or more), the worst with
 the raw values there and at its two neighbours (GPU, CPU), and the quantiles.
+`EM_AUDIT_SCALE=<factor>` scales the CPU's values by it: a check that the comparison fails
+where it should (1.01 flags most of a map).
+
+A tube level's maps are checked the same way, all of them in one capture
+(`EM_MAPS=potential,electric,magnetic,energy[,current,heat]`, the preview run once; each
+map's report at `EM_AUDIT` and its picture at `EM_CAPTURE` with `{map}` replaced by the
+map's name), at `EM_TIME=verify` (the verification window's end, the run at its fullest; the
+audit neither waits for the verification nor runs it). The shader writes the potential and
+E, on a grid map its sample (the electromagnetic field's B_z and Poynting vector, the
+metals' current and heat), and the glow's sums. The reference: the run's own field at the
+picture shown (`TubeRun::field_at`, as the probe sums it: every segment and every particle
+directly, 2 to 8 s a map on 16 threads), the grid's samples interpolated bilinearly in f64,
+each glowing particle's Gaussian. The electric map is measured on its own colour scale (linear
+in log |E| over its decades, `potential::Shade::Log`), a grid map by its colour
+(`potential::grid_shows`), the glow by its mix (`glow_shows`).
 
 `python scripts/display_audit.py run [--only <part of a name>] [--time T]` runs it on every
 particle level's views (each map with B_z, |E| and, at finite c, the energy flow; the
 radiation alone; a beam's part left out by the model) and its potential and magnetic maps
-(`--only=-map` those alone, about 10 min), through `runner.py` (job
+(`--only=-map` those alone, about 10 min), and every tube level's maps (one capture a level,
+20 s to 4 min; `--only=tube-maps` those alone, about 25 min), through `runner.py` (job
 `display-audit`; a rerun after a change runs only the views whose game or level changed),
 2 to 9 s a view (an electrode level's total view about 20), ~650 views in about 18 min at 4
-at a time; `display_audit.py report [--all]` summarises the reports in
-`target/display_audit/`. Run it after a change to `radiation.rs` or `radiation.wgsl`.
+at a time, the display kept on (a display that powered off closed the captures' windows,
+and they exited without a report); `display_audit.py report [--all]` summarises the reports
+in `target/display_audit/`, each taken only from its capture's last passing run with the
+current game (the runner's ledger; else listed as an error, and a capture that passed
+without its reports runs again). Run it after a change to `radiation.rs` or `radiation.wgsl`.
 
 `python scripts/pairs.py [--gui] [--only <element>] [--separations 1 2]` puts every element
 next to every other (far to overlapping, Newtonian and relativistic) and runs each case

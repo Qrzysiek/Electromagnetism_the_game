@@ -659,6 +659,12 @@ fn tube_request(req: &Request, tx: &Sink<'_>, newest: &Arc<AtomicU64>) -> bool {
     // machine with the stream, as the cost meter's shows.
     std::thread::scope(|scope| {
         let verification = scope.spawn(|| {
+            // The display audit checks the preview's maps and needs no verdict: the
+            // verification at refine 2 took the machine from its other captures (up to
+            // four at a time, each a level's runs).
+            if crate::audit::active() {
+                return true;
+            }
             let start = Instant::now();
             let Some((fine, segments, steps)) = unless_stale(newest, rev, || {
                 let mut fine = req.level.tube_sim(&req.placement, 2);

@@ -969,13 +969,22 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let px = vec2<i32>(floor(in.position.xy));
     // The map audit (audit.rs): w 2, the probe pass (the pixels nothing else covers, in an
     // opaque probe colour); w 1, the raw values the colours come from, in the shader's own
-    // f32 at every pixel the map covers (the potential, B_z / b_ref and E), and a mark.
+    // f32 at every pixel the map covers (the potential, B_z / b_ref and E; a grid map's
+    // sample), and a mark with the glow's sums.
     if (params.average.w > 1.5) {
         return vec4<f32>(1.0, 0.0, 1.0, 1.0);
     }
     if (params.average.w > 0.5) {
-        textureStore(average_out, px, vec4<f32>(potential(p), magnetic_field(p), electric_field(p)));
-        textureStore(glow_out, px, vec4<f32>(1.0, 0.0, 0.0, 0.0));
+        if (params.mode == 3u) {
+            textureStore(average_out, px, vec4<f32>(grid_sample(p), 0.0));
+        } else {
+            textureStore(average_out, px, vec4<f32>(potential(p), magnetic_field(p), electric_field(p)));
+        }
+        var sums = vec2<f32>(0.0);
+        if (params.glow.z > 0.5) {
+            sums = glow_sums(p);
+        }
+        textureStore(glow_out, px, vec4<f32>(1.0, sums, 0.0));
     }
     var col: vec3<f32>;
     if (params.mode == 1u) {

@@ -2,18 +2,21 @@
 (`radiation.rs`: waves, particle field, total; B_z, |E| and the energy flow, the parts a
 beam's quasi-static interaction leaves out and the radiation alone) drawn by the game on the
 GPU, read back from its window and compared pixel by pixel with the CPU's f64 field
-(`EM_AUDIT`, `crates/game/src/audit.rs`), in 8-bit steps of what shows; and their potential
-and magnetic maps (`potential.wgsl`), the raw f32 values the shader colours read back from
-its textures and compared at every pixel shown, in units of what shows (a contour or the
-turning line a pixel off, a speckle, a quarter of a colour step: `potential::shows_at`).
+(`EM_AUDIT`, `crates/game/src/audit.rs`), in 8-bit steps of what shows; and the maps
+(`potential.wgsl`: a particle level's potential and magnetic maps, every map of a tube
+level), the raw f32 values the shader colours read back from its textures and compared at
+every pixel shown, in units of what shows (a contour or the turning line a pixel off, a
+speckle, a quarter of a colour step: `potential::shows_at`). A tube level is captured at its
+verification window's end (`EM_TIME=verify`: its run at its fullest).
 
     python scripts/display_audit.py run [--only PATTERN] [--jobs N] [--time T] [--pixels N]
         (every uncovered pixel of each view; `--pixels N` only about N of them)
         builds the release game if needed, runs one capture per (level, view) through
         `runner.py` (job `display-audit`: a rerun after a change runs again only the items
         whose game or level changed), then prints the report below
-    python scripts/display_audit.py report [--all]
-        the reports in target/display_audit/: per view the pixels over the allowed range by
+    python scripts/display_audit.py report [--all] [--time T]
+        the reports in target/display_audit/ (each must come from its capture's last run
+        with the current game: else listed as an error): per view the pixels over the allowed range by
         kind (the colour; drawn where the CPU draws nothing; undrawn where it draws) and the
         worst excess; `--all` lists the views without any too; the totals, with the pixels
         within the range only through a null of |E| or of the flow inside them
@@ -44,10 +47,24 @@ def load(path: str) -> dict[str, Any]:
     return level
 
 
+def tube_maps(level: dict[str, Any]) -> list[str]:
+    """A tube level's maps (`main.rs` `map_available`), by their capture names."""
+    maps = ["potential", "electric", "magnetic", "energy"]
+    if level["tube"].get("metals"):
+        maps += ["current", "heat"]
+    return maps
+
+
 def views(level: dict[str, Any]) -> list[tuple[str, dict[str, str]]]:
     """The field views a level offers (`main.rs` `map_available`, `radiation.rs`): each a
-    name and the capture's environment. None for a tube level or one without shots."""
-    if level.get("tube") or not level.get("shots"):
+    name and the capture's environment. A tube level's maps (the potential, electric,
+    magnetic and energy-flow maps; with metals, the current and heat maps) at its
+    verification window's end, all in one capture (`EM_MAPS`: its preview run once, each
+    map's report `<level>.<map>-map.json`); none for a level without shots."""
+    tube = level.get("tube")
+    if tube:
+        return [("tube-maps", {"EM_MAPS": ",".join(tube_maps(level)), "EM_TIME": "verify"})]
+    if not level.get("shots"):
         return []
     c = level.get("physics", {}).get("c")
     finite = isinstance(c, (int, float)) and c > 0
@@ -76,6 +93,63 @@ def views(level: dict[str, Any]) -> list[tuple[str, dict[str, str]]]:
     return out
 
 
+def environment(view: dict[str, str], time: float, pixels: int, level: str, report: str,
+                capture: str) -> dict[str, str]:
+    """A capture's environment: the view's own settings (a tube level's time, `EM_TIME`, over
+    the sweep's `time`), the level's file and its reference placement, the report and the
+    picture's paths, the pixels checked (0: every one)."""
+    return dict({"EM_TIME": str(time)}, **view, EM_CAPTURE=capture, EM_AUDIT=report,
+                EM_LEVEL_FILE=level, EM_PLACE="reference", EM_WAIT="1",
+                EM_AUDIT_PIXELS=str(pixels))
+
+
+def reports(env: dict[str, str]) -> list[str]:
+    """The reports a capture writes (`EM_AUDIT`, one per map of `EM_MAPS`), by name."""
+    path = env["EM_AUDIT"]
+    names = [path.replace("{map}", m) for m in env["EM_MAPS"].split(",")] if "EM_MAPS" in env         else [path]
+    return [os.path.basename(n)[:-5] for n in names]
+
+
+def missing(its: list[runner.Item]) -> list[tuple[str, str]]:
+    """The reports of `its` not written by the capture's last run with the current game
+    (the runner's ledger: its fingerprint, the game's and the level's hashes): each with why
+    (not run with this game; its run not passed; no report, or one older than its run). A
+    capture whose window closed (a display that powered off removed its monitors) exits
+    without a report, as if it had passed (four tube levels, 2026-12-01)."""
+    import datetime
+
+    ledger = runner.read_ledger("display-audit")
+    cache: dict[str, Any] = {}
+    out = []
+    for it in its:
+        names = reports(it.env or {})
+        e = ledger.get(it.id)
+        if not e or e["fingerprint"] != runner.fingerprint(it, [GAME], cache):
+            out += [(n, "not run with this game") for n in names]
+            continue
+        if e["status"] != runner.OK:
+            out += [(n, f"its capture {e['status']}") for n in names]
+            continue
+        start = datetime.datetime.fromisoformat(e["when"]).timestamp() - e["seconds"] - 2.0
+        for n in names:
+            path = os.path.join(OUT, f"{n}.json")
+            if not os.path.exists(path) or os.path.getmtime(path) < start:
+                out.append((n, "no report from its capture's last run"))
+    return out
+
+
+def keep_display_on() -> None:
+    """While this process runs, Windows keeps the display on (`SetThreadExecutionState`): a
+    display that powered off removed its monitors, Bevy closed the captures' windows and
+    they exited without a report, as if they had passed (four tube levels, 2026-12-01)."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    es_continuous, es_system, es_display = 0x80000000, 0x00000001, 0x00000002
+    ctypes.windll.kernel32.SetThreadExecutionState(es_continuous | es_system | es_display)  # type: ignore[attr-defined]
+
+
 def items(only: str | None, time: float, pixels: int) -> list[runner.Item]:
     os.makedirs(OUT, exist_ok=True)
     out = []
@@ -85,13 +159,28 @@ def items(only: str | None, time: float, pixels: int) -> list[runner.Item]:
             ident = f"{slug}.{name}"
             if only and only not in ident:
                 continue
-            report = os.path.join(OUT, f"{ident}.json")
-            env = dict(env, EM_CAPTURE=os.path.join(OUT, f"{ident}.png"), EM_AUDIT=report,
-                       EM_LEVEL_FILE=path, EM_PLACE="reference", EM_WAIT="1",
-                       EM_TIME=str(time), EM_AUDIT_PIXELS=str(pixels))
-            out.append(runner.Item(id=ident, cmd=[GAME], inputs=[path], estimate=3.0,
+            # A tube level's maps in one capture, a report each (`{map}`).
+            stem = f"{slug}.{{map}}-map" if "EM_MAPS" in env else ident
+            report = os.path.join(OUT, f"{stem}.json")
+            env = environment(env, time, pixels, path, report, os.path.join(OUT, f"{stem}.png"))
+            # A tube level's capture runs its preview to the display's end first (up to
+            # ~50 s), then each map (the electromagnetic ones after the field's run to the
+            # time shown, the comparison's direct sums up to ~10 s): four at a time up to
+            # 220 s for six maps; the runner's limit is four times this.
+            estimate = 60.0 + 25.0 * len(env["EM_MAPS"].split(",")) if "EM_MAPS" in env else 3.0
+            out.append(runner.Item(id=ident, cmd=[GAME], inputs=[path], estimate=estimate,
                                    env=env))
     return out
+
+
+def is_tube(ident: str) -> bool:
+    """Whether a report's level (its name's first part, `levels/<slug>.json`) is a tube
+    level's."""
+    path = os.path.join(ROOT, "levels", ident.split(".")[0] + ".json")
+    try:
+        return bool(load(path).get("tube"))
+    except (OSError, json.JSONDecodeError):
+        return False
 
 
 def record(key: str, value: str) -> None:
@@ -102,21 +191,30 @@ def record(key: str, value: str) -> None:
         f.write(value)
 
 
-def summarize(show_all: bool) -> int:
+def summarize(show_all: bool, its: list[runner.Item] | None = None) -> int:
     """Prints the reports and records the sweep's totals for the documents: of the field
     views the views, the pixels checked, the views and pixels over the range, the pixels
     within it only through a null inside them, the largest 99th percentile of the colours'
-    difference where both draw; of the maps the maps, the pixels checked, the maps and
-    pixels that show, the worst of what shows. Returns how many views and maps have pixels
-    over."""
+    difference where both draw; of the particle levels' maps and of the tube levels' apart
+    (`display_audit_map_*`, `display_audit_tube_map_*`) the maps, the pixels checked, the
+    maps and pixels that show, the worst of what shows. Each report of `its` must come from
+    its capture's last run with the current game (`missing`: listed as an error, not
+    passed, and left out of the totals). Returns how many views and maps have pixels over or
+    no current report."""
     rows = []
+    stale = set()
+    for ident, why in missing(its or []):
+        rows.append((float("inf"), ident, why))
+        stale.add(ident)
     checked = over = nulls = 0
     q99 = 0.0
-    maps = []
-    map_checked = map_over = 0
-    map_worst = 0.0
+    # Per world: its maps' rows, the pixels checked and showing, the worst.
+    groups: dict[str, dict[str, Any]] = {
+        w: {"maps": [], "checked": 0, "over": 0, "worst": 0.0} for w in ("particle", "tube")}
     for path in sorted(glob.glob(os.path.join(OUT, "*.json"))):
         ident = os.path.basename(path)[:-5]
+        if ident in stale:
+            continue
         try:
             r = load(path)
         except (OSError, json.JSONDecodeError) as e:
@@ -126,14 +224,15 @@ def summarize(show_all: bool) -> int:
             rows.append((float("inf"), ident, r["error"]))
             continue
         if r.get("kind") == "map":
-            map_checked += r["checked"]
-            map_over += r["over"]
-            map_worst = max(map_worst, r["worst"])
+            g = groups["tube" if is_tube(ident) else "particle"]
+            g["checked"] += r["checked"]
+            g["over"] += r["over"]
+            g["worst"] = max(g["worst"], r["worst"])
             what = (r.get("worst_pixel") or {}).get("what", "")
             q = r["shows_quantiles"]
             line = (f"{r['over']:6d} of {r['checked']:6d} show, worst {r['worst']:.3f} of what "
                     f"shows ({what}); 99 % {q['99']:.3f}")
-            maps.append((r["worst"] if r["over"] else 0.0, r["worst"], ident, line))
+            g["maps"].append((r["worst"] if r["over"] else 0.0, r["worst"], ident, line))
             continue
         kinds = {k: r[k]["count"] for k in ("colour", "drawn_in_mask", "masked_in_field")}
         q = r["diff_quantiles"]
@@ -153,24 +252,30 @@ def summarize(show_all: bool) -> int:
     print(f"{len(bad)} of {len(rows)} views have pixels over the range ({over} of {checked} "
           f"pixels); {nulls} within it only through a null inside them; the colours' 99th "
           f"percentile at most {q99:.2f} steps")
-    maps.sort(key=lambda x: (-x[0], -x[1], x[2]))
-    map_bad = [m for m in maps if m[0] > 0]
-    for _, _, ident, line in maps if show_all else map_bad:
-        print(f"{ident:60s} {line}")
-    print(f"{len(map_bad)} of {len(maps)} maps have pixels that show ({map_over} of "
-          f"{map_checked}); the worst {map_worst:.3f} of what shows")
-    for key, value in (("display_audit_maps", str(len(maps))),
-                       ("display_audit_map_bad", str(len(map_bad))),
-                       ("display_audit_map_pixels", str(map_checked)),
-                       ("display_audit_map_over", str(map_over)),
-                       ("display_audit_map_worst", f"{map_worst:.2f}")):
-        record(key, value)
+    map_bad_total = 0
+    for world, g in groups.items():
+        maps = sorted(g["maps"], key=lambda x: (-x[0], -x[1], x[2]))
+        map_bad = [m for m in maps if m[0] > 0]
+        map_bad_total += len(map_bad)
+        for _, _, ident, line in maps if show_all else map_bad:
+            print(f"{ident:60s} {line}")
+        print(f"{len(map_bad)} of {len(maps)} {world} levels' maps have pixels that show "
+              f"({g['over']} of {g['checked']}); the worst {g['worst']:.3f} of what shows")
+        if not maps:
+            continue
+        prefix = "display_audit_tube_map" if world == "tube" else "display_audit_map"
+        for key, value in ((f"{prefix}s", str(len(maps))),
+                           (f"{prefix}_bad", str(len(map_bad))),
+                           (f"{prefix}_pixels", str(g["checked"])),
+                           (f"{prefix}_over", str(g["over"])),
+                           (f"{prefix}_worst", f"{g['worst']:.2f}")):
+            record(key, value)
     for key, value in (("display_audit_views", str(len(rows))), ("display_audit_bad", str(len(bad))),
                        ("display_audit_pixels", str(checked)), ("display_audit_over", str(over)),
                        ("display_audit_nulls", str(nulls)),
                        ("display_audit_q99", f"{q99:.2f}")):
         record(key, value)
-    return len(bad) + len(map_bad)
+    return len(bad) + map_bad_total
 
 
 def main() -> int:
@@ -185,16 +290,24 @@ def main() -> int:
     r.add_argument("--pixels", type=int, default=0)
     p = sub.add_parser("report")
     p.add_argument("--all", action="store_true")
+    # The sweep's time (the reports are judged by the captures it ran).
+    p.add_argument("--time", type=float, default=2.0)
     a = ap.parse_args()
     if a.cmd == "report":
-        summarize(a.all)
+        summarize(a.all, items(None, a.time, 0))
         return 0
     subprocess.run(["cargo", "build", "--release", "-p", "game"], cwd=ROOT, check=True)
+    keep_display_on()
     its = items(a.only, a.time, a.pixels)
+    # A capture that passed without its reports runs again.
+    lost = {n for n, why in missing(its) if why.startswith("no report")}
+    redo = [it.id for it in its if lost & set(reports(it.env or {}))]
+    if redo:
+        print(f"{len(redo)} captures passed without their reports: they run again")
+        runner.forget("display-audit", redo, "passed without its reports")
     print(f"{len(its)} views, about {len(its) * 6.5 / a.jobs / 60:.0f} min at {a.jobs} at a time")
     runner.Runner("display-audit", its, jobs=a.jobs, job_inputs=[GAME], min_timeout=60.0).run()
-    summarize(False)
-    return 0
+    return 1 if summarize(False, its) else 0
 
 
 if __name__ == "__main__":

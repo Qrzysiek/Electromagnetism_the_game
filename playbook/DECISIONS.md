@@ -454,6 +454,14 @@ For an interactive simulation or educational game (this project's levels):
     a fraction of a pixel, that alone is several colour steps. Hence: compute the
     reference's position exactly (an f32 unprojection was itself 2e-3 of a pixel off) and
     accept the reference anywhere within the rasterizer's offset, no further.
+  - "In units of what shows" means each view's own mapping from value to colour: a measure
+    written for one view and reused on another with a different scale (a tanh colour
+    applied to a logarithmic one) was 1.4 to 2.4 times too lenient. Derive each view's
+    measure from its own shader lines.
+  - Check a fast approximation against the direct, independent computation at every point
+    when that is affordable (a direct sum over every source, seconds per picture on all
+    cores), rather than against the same approximation in higher precision: the latter
+    checks the arithmetic, not the approximation's truncation.
 - **Alternatives:** a growing list of specific rules, one per failure (each catches its
   instance and little else, and the list hides the principle); leaving displays out of
   validation ("visual only": how the map bug lived).
