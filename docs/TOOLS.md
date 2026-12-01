@@ -109,14 +109,18 @@ comparison tells the meter's average from it.
 `python scripts/display_audit.py run [--only <part of a name>] [--time T]` runs it on every
 particle level's views (each map with B_z, |E| and, at finite c, the energy flow; the
 radiation alone; a beam's part left out by the model) and its potential and magnetic maps
-(`--only=-map` those alone, about 10 min), and every tube level's maps at a third, two thirds
-and the whole of its verification window's end (one capture a level, `EM_TIMES`;
+(`--only=-map` those and the tube levels' maps), and every tube level's maps at a third, two
+thirds and the whole of its verification window's end (one capture a level, `EM_TIMES`;
 `--only=tube-maps` those alone) and its meter's (`tube-meter`, τ = 2; `--only=-m` every map
 and meter), through `runner.py` (job
 `display-audit`; a rerun after a change runs only the views whose game or level changed),
-2 to 9 s a view (an electrode level's total view about 20), ~650 views in about 18 min at 4
-at a time, the display kept on (a display that powered off closed the captures' windows,
-and they exited without a report); `display_audit.py report [--all]` summarises the reports
+the display kept on (a display that powered off closed the captures' windows, and they
+exited without a report). Measured at 4 at a time (2026-12-01, the runner's ledger): a
+particle level's view or map 2 to 9 s (an electrode level's total view about 20; mean 5 s),
+a tube level's maps at its three times about 4 min (up to 10, Few or many) and its meter
+about 3.5 (up to 10); the particle levels' 841 views and maps about 18 min, `--only=-map`
+about 40, `--only=tube-maps` about 35, `--only=-m` about 65 (the captures' times summed over
+4), the whole sweep (907 captures) 1 h 35 min with the game's build; `display_audit.py report [--all]` summarises the reports
 in `target/display_audit/`, each taken only from its capture's last passing run with the
 current game (the runner's ledger; else listed as an error, and a capture that passed
 without its reports runs again). Run it after a change to `radiation.rs` or `radiation.wgsl`.

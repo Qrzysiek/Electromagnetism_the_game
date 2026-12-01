@@ -22,9 +22,10 @@ run at its fullest; `EM_TIMES`), in one capture.
         worst excess; `--all` lists the views without any too; the totals, with the pixels
         within the range only through a null of |E| or of the flow inside them
 
-Each capture takes 2 to 9 s (an electrode level's total view about 20: the comparison sums
-its panels at every pixel on the CPU); the whole sweep (~650 views) about 18 min at 4 at a
-time.
+A particle level's capture takes 2 to 9 s (an electrode level's total view about 20: the
+comparison sums its panels at every pixel on the CPU), a tube level's maps or meter at its
+three times 3 to 4 min (up to 10); the whole sweep (907 captures) 1 h 35 min at 4 at a time
+(docs/TOOLS.md).
 Every report has a picture beside it (`<id>.json.png`: the pixels over the range marked).
 """
 import argparse

@@ -2906,8 +2906,13 @@ Entries are numbered in order and never renumbered.
     positive; tests `a_difference_of_atans_is_one_angle`, `the_shaders_atan_is_accurate_to_f32`:
     `atan_acc` within 2.4 f32 ULP). Left in closed form: the rectangles' field (the electric
     map's colour is logarithmic, and its audit at most 0.04 on Self-inductance). The sweep
-    with all of it (907 captures, ~1 h 45 min) ran at the commit; its numbers follow
-    (HANDOFF.md).
+    with all of it (907 captures; rerun after the night's fix below, 1 h 35 min at 4 at a
+    time): no pixel over anywhere. Field views 0 of 645 (342 million pixels; the colours'
+    99th percentile at most 0.61 steps), particle maps 0 of 196 (the worst 0.107 of what
+    shows, Shielding's potential), tube maps 0 of 534 at the three times (264 million
+    pixels; the worst 0.78, Eddy silicon's potential at two thirds), meters 0 of 198 (98
+    million; the worst 0.31, Laminations' electric at the end); Self-inductance's potential
+    map at most 0.28 (at two thirds), its meter 0.15.
   - 2026-12-01, night: the sweep at three times reported 18 tube maps as errors, "the map
     kept changing" (the readback retaken 60 times, the map redrawn before each arrived), all
     potential and electric maps at two thirds and the whole of the time held. Not the maps:

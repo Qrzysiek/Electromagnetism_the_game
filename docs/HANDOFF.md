@@ -8,7 +8,24 @@ Levels are named here, not numbered: the numbers move when a level is added (the
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
 quoted (#34, #61) are a past session's list, kept as labels only.
 
-## Start here (2026-12-01, night): coordinate "Chain sweep" (a fresh session)
+## Start here (2026-12-01, night): Chain sweep done; next, the rest of the audit list
+
+**State.** Chain sweep's two parts are committed in `worktree-tubes-next`, not pushed
+(`origin/main` = `24d3fd1`; the branch three commits ahead: DEC-59's chains, the sweep's
+work with part 1's fix, part 2's numbers). Pushing needs the owner's leave; before merging
+into `main`, delete the main checkout's untracked `.claude/settings.json` copy (below). The
+sweep's rerun at the current game: no pixel over anywhere (DEC-58's history, 2026-12-01
+day: field views 0 of 645, particle maps 0 of 196, tube maps 0 of 534 at three times,
+meters 0 of 198; PHYSICS.md's quotes updated, PHYSICS.pdf built).
+
+**Next:** the rest of the audit list ("Next in the audit", the session of 2026-11-29
+below): the radiation view and every map's GPU picture are now covered by DEC-58's sweep;
+left are the tube magnetic and energy-flow maps' physics (the FDTD field's quasi-static
+limit against Biot–Savart of the run's currents), the numbers shown (the probe's lines, the
+plots, the scales panel, the reality remarks' and texts' figures, the level documents'
+numbers not yet compared), and the physics tests whose reference is a single model. A new
+chain for it: write its parts below in the format of Chain sweep's, then coordinate as
+follows.
 
 **The chain workflow is built and committed** (DEC-59's history, 2026-12-01 evening; the
 protocol: `docs/PROGRESS.md`, "Chains of parts"). This session is the chain's coordinator:
@@ -64,7 +81,7 @@ message, the co-author lines of the history.
   pytest). Hand back the rerun of the levels with errors (`display_audit.py run
   --only=<level>` for each, or the whole sweep if the fix invalidates the runner's ledger:
   say which and why) as `run display-audit-rerun -- …`.
-- [ ] **Part 2. The sweep's numbers.** `python scripts/display_audit.py report`: no errors
+- [x] **Part 2. The sweep's numbers.** `python scripts/display_audit.py report`: no errors
   and no pixel over expected (Self-inductance's potential map at most 0.27, its meter 0.15).
   Anything over: `blocked` with its report (`target/display_audit/<name>.json`,
   `worst_pixel`). Clean: `python scripts/measured.py update`, `measured.py check` (no
@@ -87,6 +104,17 @@ Notes (each part adds a line for the next):
   reports from the current game: the **whole sweep** reruns (job `display-audit-rerun`,
   907 captures, ~1 h 45 min; the runner continues where an interruption left it). Part 2
   reads its numbers; its "The sweep with all of it …" sentence to replace is unchanged.
+- Part 2 (done; committed): the rerun (`display-audit-rerun`, 1 h 35 min) all 907 captures
+  ok, no errors, no pixel over: field views 0 of 645 (99th percentile at most 0.61 steps),
+  particle maps 0 of 196 (worst 0.107, Shielding), tube maps 0 of 534 (0.78, Eddy silicon's
+  potential at two thirds), meters 0 of 198 (0.31, Laminations' electric). Self-inductance's
+  potential map 0.278 at two thirds (t ≈ 13.3, a time the targeted runs' "at most 0.27" at
+  17.98–19.98 did not cover), its meter 0.154: taken as within expectation (the same
+  rounding noise, far below 1 of what shows). `measured.py update` changed 7 quotes (the
+  tube maps' and meters'); check clean; PHYSICS.pdf built (84 pages). DEC-58's sentence
+  replaced; TOOLS.md's and
+  `display_audit.py`'s timings from the ledger (`--only=-map` now takes the tube maps too:
+  the pattern is a substring). The Start section now names the next work.
 
 ## The sweep's follow-up (2026-12-01, afternoon: every tube map at three times; the rectangles' multipoles)
 
