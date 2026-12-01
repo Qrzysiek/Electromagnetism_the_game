@@ -260,7 +260,8 @@ fn solid_distance(p: vec2<f32>) -> f32 {
 
 // Potential of a uniformly charged triangle (unit density) at r (Wilton et al. 1984,
 // as physics::panel): sum over the edges of P0 f - |h| beta, with f written without
-// cancellation for f32 (from the identity (R+ + l+)(R+ - l+) = R0^2 = (R- + l-)(R- - l-)).
+// cancellation for f32 (from the identity (R+ + l+)(R+ - l+) = R0^2 = (R- + l-)(R- - l-)),
+// and each edge's beta, atan(a+) - atan(a-), as the one angle atan2_acc(a+ - a-, 1 + a+ a-).
 fn panel_potential(r: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> f32 {
     let n = normalize(cross(b - a, c - a));
     let h = dot(n, r - a);
@@ -297,8 +298,9 @@ fn panel_potential(r: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> f3
                 f = log((r_plus + l_plus) * (r_minus - l_minus) / r0_sq);
             }
             pot = pot + p0 * f;
-            beta_sum = beta_sum + atan(p0 * l_plus / (r0_sq + abs_h * r_plus))
-                - atan(p0 * l_minus / (r0_sq + abs_h * r_minus));
+            let ap = p0 * l_plus / (r0_sq + abs_h * r_plus);
+            let am = p0 * l_minus / (r0_sq + abs_h * r_minus);
+            beta_sum = beta_sum + atan2_acc(ap - am, 1.0 + ap * am);
         }
     }
     return pot - abs_h * beta_sum;
@@ -342,8 +344,9 @@ fn panel_grad_z(r: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> f32 {
                 f = log((r_plus + l_plus) * (r_minus - l_minus) / r0_sq);
             }
             gz = gz - m.z * f;
-            beta_sum = beta_sum + atan(p0 * l_plus / (r0_sq + abs_h * r_plus))
-                - atan(p0 * l_minus / (r0_sq + abs_h * r_minus));
+            let ap = p0 * l_plus / (r0_sq + abs_h * r_plus);
+            let am = p0 * l_minus / (r0_sq + abs_h * r_minus);
+            beta_sum = beta_sum + atan2_acc(ap - am, 1.0 + ap * am);
         }
     }
     return gz - n.z * sign(h) * beta_sum;
@@ -396,7 +399,8 @@ fn potential(p: vec2<f32>) -> f32 {
 // The tube terms' field, summed term by term (the electric map's; differencing their
 // potential over 0.04 magnified its f32 rounding: 2026-11-28): a charged segment's, the
 // derivatives of `line_segment_potential` (along it ln(s0/s1), across it
-// 2[atan(w0/v) - atan(w1/v)]), and a line charge's as a uniformly charged rod of radius
+// 2[atan(w0/v) - atan(w1/v)], twice the angle it subtends, taken as one: atan2_acc(v l,
+// v^2 + w0 w1)), and a line charge's as a uniformly charged rod of radius
 // epsilon, 2 lambda d / max(d^2, epsilon^2): Coulomb's beyond it, as `TubeRun::field_at`
 // and `e_at` (the probe, the arrows) have it. Softened as d/(d^2 + epsilon^2), which never
 // becomes Coulomb's, the map stood 4 to 1350 times what shows off them (2026-11-30).
@@ -421,7 +425,7 @@ fn tube_field(p: vec2<f32>) -> vec2<f32> {
         let s1 = max(w1 * w1 + v * v, 1e-12);
         var ev = 0.0;
         if (abs(v) > 1e-9) {
-            ev = 2.0 * (atan(u / v) - atan(w1 / v));
+            ev = 2.0 * atan2_acc(v * l, v * v + u * w1);
         }
         e = e + items[k + 1u].x * ((log(s0) - log(s1)) * t + ev * n);
     }
@@ -512,13 +516,62 @@ fn w_atan(w: f32, z: f32) -> f32 {
 fn rect_f(u: f32, v: f32) -> f32 {
     return u * v * ln_r2(u, v) - 3.0 * u * v + u * w_atan(u, v) + v * w_atan(v, u);
 }
-fn rect_potential_rel(p: vec2<f32>, lo: vec2<f32>, hi: vec2<f32>, rc2: f32) -> f32 {
+fn rect_closed_rel(p: vec2<f32>, lo: vec2<f32>, hi: vec2<f32>, rc2: f32) -> f32 {
     let ua = p.x - hi.x;
     let ub = p.x - lo.x;
     let va = p.y - hi.y;
     let vb = p.y - lo.y;
     let sum = rect_f(ub, vb) - rect_f(ua, vb) - rect_f(ub, va) + rect_f(ua, va);
     return (hi.x - lo.x) * (hi.y - lo.y) * log(rc2) - sum;
+}
+// The same by its multipoles about its centre, z the point from it and h its half-sizes,
+// at |z| >= 2|h|: from ln|z - w|^2 = ln|z|^2 - 2 Re sum_k (w/z)^k / k, its potential less
+// A ln rc2 is A ln(rc2/|z|^2) + 2 sum_k (m_k/k) Re z^-k, the moments m_k = int (x + iy)^k dA
+// = 4 Im[(h.x + i h.y)^(k+2)] / ((k + 1)(k + 2)), real and 0 for odd k; to k = 16 (the next
+// term at most ~5e-9 |h|^2, 2e-9 of a 6:1 strip's charge: test
+// `rectangles_sum_by_their_multipoles`).
+fn rect_series_rel(z: vec2<f32>, h: vec2<f32>, rc2: f32) -> f32 {
+    let z2 = dot(z, z);
+    let zi = vec2<f32>(z.x, -z.y) / z2;
+    let w = cmul(zi, zi);
+    let c = cmul(h, h);
+    var cp = c;
+    var wp = vec2<f32>(1.0, 0.0);
+    var s = 0.0;
+    for (var j = 1u; j <= 8u; j = j + 1u) {
+        cp = cmul(cp, c);
+        wp = cmul(wp, w);
+        let k = f32(2u * j);
+        s = s + cp.y * wp.x / (k * (k + 1.0) * (k + 2.0));
+    }
+    return 4.0 * h.x * h.y * log(rc2 / z2) + 8.0 * s;
+}
+// A rectangle of unit charge per area relative to rc2: by its multipoles from two of its
+// half-diagonals out; nearer, by its quarters, each by its multipoles or, nearer still, its
+// closed form. The closed form's corner terms grow as the square of their distance while
+// the rectangle's potential relative to its cell's reference stays small: two cells out
+// they reached ~15 against a sum of ~0.01, and a metal's background density (41 on
+// Self-inductance) carried their f32 rounding into a ~2e-4 noise on its potential map,
+// its contours ragged in a flat region (DEC-58's history).
+fn rect_potential_rel(p: vec2<f32>, lo: vec2<f32>, hi: vec2<f32>, rc2: f32) -> f32 {
+    let h = 0.5 * (hi - lo);
+    let c = lo + h;
+    let z = p - c;
+    if (dot(z, z) >= 4.0 * dot(h, h)) {
+        return rect_series_rel(z, h, rc2);
+    }
+    let q = 0.5 * h;
+    var s = 0.0;
+    for (var k = 0u; k < 4u; k = k + 1u) {
+        let cq = c + vec2<f32>(select(-q.x, q.x, (k & 1u) == 1u), select(-q.y, q.y, (k & 2u) == 2u));
+        let zq = p - cq;
+        if (dot(zq, zq) >= 4.0 * dot(q, q)) {
+            s = s + rect_series_rel(zq, q, rc2);
+        } else {
+            s = s + rect_closed_rel(p, cq - q, cq + q, rc2);
+        }
+    }
+    return s;
 }
 // Its field: the corner sums of dF/du = v ln(u^2 + v^2) - 2v + 2u atan(v/u) and of dF/dv
 // (the same with u and v exchanged).
@@ -635,6 +688,21 @@ fn atan_acc(x0: f32) -> f32 {
     q = q * y2 + 1.0;
     let a = base + sign * 4.0 * y * q;
     return select(a, -a, x0 < 0.0);
+}
+
+// atan2(y, x) by atan_acc, for a difference of two atans taken as the one angle it is,
+// atan(a) - atan(b) = atan2(a - b, 1 + ab) (exactly: both cosines are positive), which
+// cancels nothing where the two atans did (each kept its own error; far from a segment
+// the angle it subtends is small and its two atans are not). y = x = 0 gives pi/2.
+fn atan2_acc(y: f32, x: f32) -> f32 {
+    if (x > 0.0) {
+        return atan_acc(y / x);
+    }
+    let half = select(1.5707963267948966, -1.5707963267948966, y < 0.0);
+    if (x == 0.0) {
+        return half;
+    }
+    return atan_acc(y / x) + 2.0 * half;
 }
 
 

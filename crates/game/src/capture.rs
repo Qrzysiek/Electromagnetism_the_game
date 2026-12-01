@@ -58,6 +58,32 @@ impl Timing {
     }
 }
 
+/// The time a capture holds the animation at (`EM_TIME`; `verify`: a tube level's
+/// verification window's end, its run at its fullest).
+pub(super) fn capture_time(game: &Game) -> Option<f64> {
+    std::env::var("EM_TIME").ok().and_then(|v| {
+        if v == "verify" {
+            Some(game.editor.level.tube_verify_end())
+        } else {
+            v.parse::<f64>().ok()
+        }
+    })
+}
+
+/// Whether the electromagnetic maps' field is the one at the time shown: its snapshot within
+/// 0.05 of it, or the last the field can reach short of it (the field shown at t is its own
+/// at t plus its smoothing's delay, beyond the run's last frame near its end: a capture at
+/// Through the cloud's end waited for it forever). Not a snapshot at the run's end ahead of
+/// the time shown: the field that had run there before the time was held earlier (the map
+/// audit's first time, after its warm-up at the time the capture holds) restarts from t = 0,
+/// and its last snapshot passed for the new time's until the restart's arrived (Thermal
+/// noise's energy-flow map, 2026-12-01).
+pub(super) fn field_at_time(game: &Game) -> bool {
+    game.em_snapshot.as_ref().is_some_and(|s| {
+        (s.t - game.anim_time).abs() < 0.05 || s.at_end && s.t < game.anim_time + 0.05
+    })
+}
+
 /// Developer capture for testing without input: with `EM_CAPTURE=<file.png>` the game
 /// opens level `EM_LEVEL` (1-based) or the level file `EM_LEVEL_FILE`, enters the sandbox if `EM_SANDBOX=1`, shows the
 /// flight of shot `EM_SHOT` under disturbance `EM_DISTURBANCE` (1-based), selects the map
@@ -93,15 +119,10 @@ pub(super) fn dev_capture(
     let streamed = !game.editor.level.is_tube()
         || game.invalid_setup().is_some()
         || game.tube_preview.as_ref().is_some_and(|v| v.done);
-    // A field map: its field at the time shown, or at the run's end (the field shown at t
-    // is its own at t plus its smoothing's delay, beyond the run's last frame near its end:
-    // a capture at Through the cloud's end waited for it forever).
+    // A field map: its field at the time shown, or at the run's end (`field_at_time`).
     let field = !game.editor.level.is_tube()
         || !matches!(game.map, Some(MapMode::Magnetic | MapMode::EnergyFlow))
-        || game
-            .em_snapshot
-            .as_ref()
-            .is_some_and(|s| (s.t - game.anim_time).abs() < 0.05 || s.at_end);
+        || field_at_time(&game);
     // The map audit of a tube level checks the preview's maps: it need not wait for the
     // verification's verdict (minutes on some levels).
     let verdict = match game.progress() {
@@ -124,17 +145,10 @@ pub(super) fn dev_capture(
     if !audit::active() && shot_at.is_some_and(|f| *frame == f + 60) {
         exit.write(AppExit::Success);
     }
-    // `EM_TIME=verify`: a tube level's verification window's end (its run at its fullest).
-    if let Some(t) = std::env::var("EM_TIME").ok().and_then(|v| {
-        if v == "verify" {
-            Some(game.editor.level.tube_verify_end())
-        } else {
-            v.parse::<f64>().ok()
-        }
-    }) {
+    if let Some(t) = capture_time(&game) {
         game.anim_time = t;
     }
-    // The map audit's steps of a meter (`audit.rs`): the times it holds.
+    // The map audit's times and a meter's steps (`audit.rs`): the times it holds.
     if let Some(t) = audit::held_time() {
         game.anim_time = t;
     }

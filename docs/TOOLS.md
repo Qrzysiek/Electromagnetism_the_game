@@ -19,7 +19,8 @@ in its own window, saves a screenshot of it and exits.
       [EM_MAP_AT=<frame:map,...>] [EM_LEVEL_AT=<frame:level,...>] [EM_MINIMIZE=1]
       [EM_FRAME=<n>] [EM_WAIT=1] [EM_SPHERE_TEST=1] [EM_MODEL=1] [EM_REALITY=1] [EM_SCALES=1]
       [EM_TIMING=1] [EM_AUDIT=<report.json>] [EM_AUDIT_PIXELS=<n>] [EM_AUDIT_KEEP=1]
-      [EM_MAPS=<map,...>] [EM_AUDIT_SCALE=<factor>] [EM_AUDIT_METER_LAST=<n>]
+      [EM_MAPS=<map,...>] [EM_TIMES=<fraction,...>] [EM_AUDIT_SCALE=<factor>]
+      [EM_AUDIT_METER_LAST=<n>]
       target/.../game
 
 The screenshot is taken at frame `EM_FRAME` (default 120; the game runs at several hundred
@@ -86,7 +87,11 @@ A tube level's maps are checked the same way, all of them in one capture
 (`EM_MAPS=potential,electric,magnetic,energy[,current,heat]`, the preview run once; each
 map's report at `EM_AUDIT` and its picture at `EM_CAPTURE` with `{map}` replaced by the
 map's name), at `EM_TIME=verify` (the verification window's end, the run at its fullest; the
-audit neither waits for the verification nor runs it). The shader writes the potential and
+audit neither waits for the verification nor runs it), and with `EM_TIMES=<fraction,...>` at
+each of those fractions of it in turn, every map at the first, then every map at the next
+(`{time}` in the paths replaced by the fraction as written; best in increasing order: the
+electromagnetic maps' field runs on from one time to the next, and starts again from t = 0
+for an earlier one). The shader writes the potential and
 E, on a grid map its sample (the electromagnetic field's B_z and Poynting vector, the
 metals' current and heat), and the glow's sums. The reference: the run's own field at the
 picture shown (`TubeRun::field_at`, as the probe sums it: every segment and every particle
@@ -104,9 +109,10 @@ comparison tells the meter's average from it.
 `python scripts/display_audit.py run [--only <part of a name>] [--time T]` runs it on every
 particle level's views (each map with B_z, |E| and, at finite c, the energy flow; the
 radiation alone; a beam's part left out by the model) and its potential and magnetic maps
-(`--only=-map` those alone, about 10 min), and every tube level's maps (one capture a level,
-20 s to 4 min; `--only=tube-maps` those alone, about 25 min) and its meter's (`tube-meter`,
-τ = 2; `--only=-m` every map and meter, about 45 min), through `runner.py` (job
+(`--only=-map` those alone, about 10 min), and every tube level's maps at a third, two thirds
+and the whole of its verification window's end (one capture a level, `EM_TIMES`;
+`--only=tube-maps` those alone) and its meter's (`tube-meter`, τ = 2; `--only=-m` every map
+and meter), through `runner.py` (job
 `display-audit`; a rerun after a change runs only the views whose game or level changed),
 2 to 9 s a view (an electrode level's total view about 20), ~650 views in about 18 min at 4
 at a time, the display kept on (a display that powered off closed the captures' windows,

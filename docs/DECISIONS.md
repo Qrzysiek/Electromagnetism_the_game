@@ -2088,6 +2088,11 @@ Entries are numbered in order and never renumbered.
     state (the charges' layout, the potential's unit), so a state is a sample like a pixel:
     the guide's "wherever it shows" covers the times shown. To apply (HANDOFF.md): several
     times a level in one capture, as its maps are (`EM_MAPS`).
+  - 2026-12-01, day: applied. Each tube map and meter is audited at a third, two thirds and
+    the whole of its verification window's end in one capture (`EM_TIMES`, DEC-58's
+    history); CLAUDE.md's guide now says "and whenever it shows" (playbook P-19). At the
+    meter's other pictures it found one more pixel (Self-inductance at t = 19.48: the
+    background rectangles' closed form, DEC-58's history).
 
 ## DEC-51: Tuned tank (level 127): Ringing tank's circuit driven at its resonance
 
@@ -2567,8 +2572,8 @@ Entries are numbered in order and never renumbered.
   at three neighbouring pixels, a speckle, partial sums of ~1e4 rounded in f32), at 18.98
   one (1.15), at its end none (0.53); its meter, averaging 16.98 to 19.98, 480 (worst 1.83,
   Φ off by 8.6e-4: the same rounding, weighed in the end time's units) (added 2026-12-01,
-  night; mostly resolved the same night, the history: the GPU's atan; left: the meter's 3
-  pixels, at most 1.14, the maps' sweep with the fix, and the class's other places).
+  night; resolved 2026-12-01, the history: the GPU's atan, then the background rectangles'
+  closed form; every tube map now audited at three times).
   (4) resolved (the history, 2026-11-30, night: the
   period-averaged flow's f32 cancellation on a dipole's axis): one pixel in each of
   Jackson's resonance's three energy-flow views, in every sweep: the
@@ -2588,7 +2593,12 @@ Entries are numbered in order and never renumbered.
   `points_field`, `catmull_rom`, `safe_length`, `flow_of`, the audit's passes, flags 64 and
   128), `potential.wgsl` (the map audit's pass), `potential.rs` (`MapShown`,
   `TubeMapShown`, `tube_units`, `grid_sample`, `shows_shaded`, `Shade`, `grid_colour`,
-  `grid_shows`, `RASTER_SNAP`), `maps.rs` (`Game::tube_map_shown`, `Game::map_generation`),
+  `grid_shows`, `RASTER_SNAP`; tests `the_shaders_atan_is_accurate_to_f32`,
+  `a_difference_of_atans_is_one_angle`, `rectangles_sum_by_their_multipoles`),
+  `potential.wgsl` and `radiation.wgsl` (`atan_acc`, `atan2_acc`; `rect_series_rel`,
+  `rect_closed_rel`), `audit.rs` (`audit_times`, `EM_TIMES`), `capture.rs`
+  (`field_at_time`), `maps.rs`
+  (`Game::tube_map_shown`, `Game::map_generation`),
   `worker.rs` (no verification under `EM_AUDIT`);
   `scripts/display_audit.py` (test `scripts/tests/test_display_audit.py`), `scripts/runner.py`
   (one runner's file hashes kept by path, size and time), `scripts/cleanup.py` (its folder,
@@ -2860,6 +2870,59 @@ Entries are numbered in order and never renumbered.
     (`tube_field`, `atan(u/v) − atan(w1/v)`), the electrode panels' β terms
     (`panel_potential`, `panel_grad_z`) and `radiation.wgsl`'s. The maps' sweep with this
     binary is still to run (HANDOFF.md).
+  - 2026-12-01, day: open item (6) resolved, and each tube map audited at three times. The
+    maps' sweep with the accurate atan: the tube levels' 178 maps clean (at most 0.37, from
+    0.65), the particle levels' 196 (0.107), the meters' 66 but Self-inductance's potential
+    (3 pixels, at most 1.14). The class of DEC-50's history (a state is a sample like a
+    pixel) applied: `EM_TIMES` (fractions of the time held, `audit_times`) audits a
+    capture's maps at each time in turn, every map at the first, then at the next (the
+    electromagnetic maps' field runs on); the sweep takes a tube level's at a third, two
+    thirds and the whole of its verification window's end, its meter too (reports
+    `<level>.<map>@<time>-map.json`; the summary leaves out the reports it no longer plans).
+    A meter at a later time stepped forward from wherever the map had switched and never saw
+    its restart: the audit now holds each time's end first, so the meter's first step goes
+    back and restarts it there. Self-inductance's potential map at the meter's other two
+    pictures: one pixel over at t = 19.48 (1.44, in a flat region at (13.21, 5.20)), 0.21 at
+    18.48. Not the GPU's elementary functions this time: the readback's unused channels
+    carried the potential's parts, and only the metals' background rectangles jittered
+    (second differences ±5e-4 from pixel to pixel; the carriers, cells, groups and far
+    multipoles smooth): a ~2e-4 noise at every pixel, which shows only where the potential
+    is flat (there its contour moved half a pixel). The rectangles' closed form (DEC-57)
+    sums corner terms that grow as the squared distance, ~15 two cells out, to ~0.01 against
+    the cell's reference, and a metal's density (41) carries their f32 rounding (on the CPU
+    1–7e-5 a rectangle; the GPU's ~4 times that). An accurate log (frexp and the atanh
+    series) changed nothing but the noise's draw and was dropped. Now a rectangle is summed
+    by its own multipoles about its centre from two half-diagonals out (`rect_series_rel`:
+    the moments `m_k = 4 Im[(a + ib)^{k+2}]/((k + 1)(k + 2))` of a centred rectangle, real
+    and 0 for odd k, to k = 16), nearer by its quarters, each by its multipoles or, nearest,
+    by the closed form, whose corner terms are then below ~1: in f32 within 5.6e-7 of a
+    rectangle's charge against 4.7e-5 for the closed form alone, in f64 within 2e-9 (the
+    series' truncation; test `rectangles_sum_by_their_multipoles`). Self-inductance's
+    potential map at t = 17.98 to 19.98 (five times): none over, at most 0.27 (19.48: 0.20);
+    its meter at the three times at most 0.15 (from 1.14). The class's other places, a
+    difference of two atans each with its own error: a segment's field across it and the
+    electrode panels' β terms (potential.wgsl, and radiation.wgsl's panel gradient) are now
+    the one angle, `atan2_acc(a − b, 1 + ab)` (`atan(a) − atan(b)` exactly, both cosines
+    positive; tests `a_difference_of_atans_is_one_angle`, `the_shaders_atan_is_accurate_to_f32`:
+    `atan_acc` within 2.4 f32 ULP). Left in closed form: the rectangles' field (the electric
+    map's colour is logarithmic, and its audit at most 0.04 on Self-inductance). The sweep
+    with all of it (907 captures, ~1 h 45 min) ran at the commit; its numbers follow
+    (HANDOFF.md).
+  - 2026-12-01, night: the sweep at three times reported 18 tube maps as errors, "the map
+    kept changing" (the readback retaken 60 times, the map redrawn before each arrived), all
+    potential and electric maps at two thirds and the whole of the time held. Not the maps:
+    their key (`maps.rs`) carried the electromagnetic field's snapshot time for every map,
+    and the field, once started (by the magnetic and energy-flow maps at the earlier time),
+    follows the playback under the other maps too (`update_em`), so as it ran on to the next
+    time held each of its snapshots redrew those maps unchanged (Thermal noise: ~250
+    redraws). The key now carries it only for the maps drawn from it. Found on the way: with
+    the field's maps first, the field ran to the capture's own time (the verification
+    window's end) before the audit held its first, earlier one, which restarts the field
+    from t = 0, and its snapshot at the run's end (`at_end`) passed for the earlier time's
+    until the restart's arrived; now only a snapshot at the run's end not ahead of the time
+    shown does (`capture::field_at_time`). Thermal noise, its energy-flow and potential maps
+    at a third and two thirds: before, both maps at a third kept changing; after, all four
+    reported (the sweep's levels rerun: HANDOFF.md).
 
 ## DEC-59: Context economy: a session keeps only what its next steps need
 

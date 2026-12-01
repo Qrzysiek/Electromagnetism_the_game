@@ -108,6 +108,11 @@ pub(super) fn update_map(
         } else {
             0
         },
+        // The electromagnetic field's snapshot only for the maps drawn from it: once started
+        // the field follows the playback under the other maps too (`update_em`), and as it
+        // ran on to a time held its every snapshot redrew the potential and electric maps,
+        // unchanged (the map audit's "the map kept changing", 18 maps at the later times of
+        // the sweep, 2026-12-01).
         (
             game.tube_gain_decades.to_bits() ^ game.map_tau.to_bits().rotate_left(7),
             game.tube_range_decades.to_bits()
@@ -115,6 +120,7 @@ pub(super) fn update_map(
                 ^ game
                     .em_snapshot
                     .as_ref()
+                    .filter(|_| matches!(game.map, Some(MapMode::Magnetic | MapMode::EnergyFlow)))
                     .map_or(0, |s| s.t.to_bits().rotate_left(17)),
         ),
     );

@@ -663,8 +663,9 @@ pub(super) struct MapAuditState {
     /// attempt: a map redrawn before they arrive is read again.
     generation: u64,
     attempt: u32,
-    /// The map audited: its place in `audit_maps`.
+    /// The map audited: its place in `audit_maps`; the time: its place in `audit_times`.
     map: usize,
+    time: usize,
     /// The meter's steps driven so far, and the time shown (the last step's).
     k: usize,
     t_end: f64,
@@ -686,21 +687,48 @@ pub(super) fn audit_maps() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The times a tube level's capture audits each map at (`EM_TIMES`: fractions of the time it
+/// holds, `EM_TIME`, separated by commas, best in increasing order: the field of the
+/// electromagnetic maps runs on from one to the next, and restarts from t = 0 for an earlier
+/// one), each with its name as written (a report's `{time}` in `EM_AUDIT` and `EM_CAPTURE`).
+/// Each map's report at one time alone missed a speckle at another: Self-inductance's
+/// potential map, clean at its verification window's end, had 11 pixels over at t = 17.98
+/// (the GPU's atan; DEC-58's history). Empty: the time held alone, named "".
+pub(super) fn audit_times() -> Vec<(String, f64)> {
+    let times: Vec<(String, f64)> = std::env::var("EM_TIMES")
+        .map(|v| {
+            v.split(',')
+                .filter_map(|s| {
+                    let s = s.trim();
+                    s.parse::<f64>()
+                        .ok()
+                        .filter(|f| f.is_finite() && *f >= 0.0)
+                        .map(|f| (s.to_string(), f))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if times.is_empty() {
+        vec![(String::new(), 1.0)]
+    } else {
+        times
+    }
+}
+
 /// Whether the map shown is drawn as the audit compares it: recorded for the map chosen,
-/// and a tube level's electromagnetic maps from the field at the time shown, or at the
-/// run's end where it cannot reach it (as the capture waits for it, `dev_capture`).
-fn map_drawn(game: &Game) -> bool {
+/// on a tube level its picture at the time held (`at`, if any), and its electromagnetic
+/// maps from the field at the time shown, or at the run's end where it cannot reach it (as
+/// the capture waits for it, `dev_capture`).
+fn map_drawn(game: &Game, at: Option<f64>) -> bool {
+    let near = |t: f64| at.is_none_or(|a| (t - a).abs() <= 1e-9 * (1.0 + a.abs()));
     if game.editor.level.is_tube() {
         let field = !matches!(game.map, Some(MapMode::Magnetic | MapMode::EnergyFlow))
-            || game
-                .em_snapshot
-                .as_ref()
-                .is_some_and(|s| (s.t - game.anim_time).abs() < 0.05 || s.at_end);
+            || near(game.anim_time) && capture::field_at_time(game);
         field
             && game
                 .tube_map_shown
                 .as_ref()
-                .is_some_and(|s| Some(s.mode) == game.map)
+                .is_some_and(|s| Some(s.mode) == game.map && near(s.frame.t))
     } else {
         game.map_shown.is_some()
     }
@@ -740,19 +768,34 @@ pub(super) fn dev_map_audit(
     }
     let maps = audit_maps();
     let name = maps.get(state.map).cloned().unwrap_or_default();
-    let path = std::env::var("EM_AUDIT")
-        .unwrap_or_default()
-        .replace("{map}", &name);
+    let tube = game.editor.level.is_tube();
+    let times = if tube {
+        audit_times()
+    } else {
+        vec![(String::new(), 1.0)]
+    };
+    let (label, fraction) = times.get(state.time).cloned().unwrap_or_default();
+    let named = |p: String| p.replace("{map}", &name).replace("{time}", &label);
+    let path = named(std::env::var("EM_AUDIT").unwrap_or_default());
     let level = game.editor.level.name.clone();
     let fail = |e: &str| format!("{{\"level\": {level:?}, \"kind\": \"map\", \"error\": {e:?}}}\n");
     // A meter's average is read from its own textures, which the audit leaves bound.
     let meter = metered(&game);
-    // The report written: the next map, or the exit after the last.
+    // The report written: the next map, after the last the first at the next time, or the
+    // exit after the last.
     let next = |state: &mut MapAuditState, game: &mut Game, exit: &mut MessageWriter<AppExit>| {
         *SHOTS[1].lock().expect("not poisoned") = None;
-        if state.map + 1 < maps.len() {
-            state.map += 1;
-            game.map = map_named(&maps[state.map]);
+        let more_maps = state.map + 1 < maps.len();
+        if more_maps || state.time + 1 < times.len() {
+            if more_maps {
+                state.map += 1;
+            } else {
+                state.map = 0;
+                state.time += 1;
+            }
+            if let Some(m) = maps.get(state.map) {
+                game.map = map_named(m);
+            }
             state.stage = 0;
             state.frames = 0;
             state.tries = 0;
@@ -764,7 +807,27 @@ pub(super) fn dev_map_audit(
         }
     };
     if state.stage == 0 {
-        if !READY.load(Ordering::Relaxed) || !map_drawn(&game) {
+        if !READY.load(Ordering::Relaxed) {
+            return;
+        }
+        // The time shown: the fraction's of the time held (`audit_times`); past the run's
+        // last frame the picture is that frame, at its own time (Self-inductance: its step
+        // does not divide its end, 20, and a meter's steps waited for a picture at 20).
+        let last = game
+            .tube_preview
+            .as_ref()
+            .and_then(|v| v.run.frames.last())
+            .map_or(f64::INFINITY, |f| f.t);
+        let held = capture::capture_time(&game).unwrap_or(game.anim_time);
+        state.t_end = (fraction * held).min(last);
+        // A tube level's map at that time. A meter's steps then go back from it to their
+        // first (stage 5), which restarts the meter there: from an earlier time it stepped
+        // forward from wherever the map had switched (the potential's meter at the second
+        // time, after the electric's at the first, never saw its restart).
+        if tube {
+            HELD.store(state.t_end.to_bits(), Ordering::Relaxed);
+        }
+        if !map_drawn(&game, tube.then_some(state.t_end)) {
             return;
         }
         if state.images.is_none() {
@@ -778,14 +841,6 @@ pub(super) fn dev_map_audit(
         state.stage = if meter { 5 } else { 1 };
         state.frames = 0;
         state.k = 0;
-        // Past the run's last frame the picture is that frame, at its own time (Self-inductance:
-        // its step does not divide its end, 20, and the steps waited for a picture at 20).
-        let last = game
-            .tube_preview
-            .as_ref()
-            .and_then(|v| v.run.frames.last())
-            .map_or(f64::INFINITY, |f| f.t);
-        state.t_end = game.anim_time.min(last);
     }
     let Some([field, marks]) = state.images.clone() else {
         return;
@@ -861,9 +916,7 @@ pub(super) fn dev_map_audit(
                 if let Ok(capture) = std::env::var("EM_CAPTURE")
                     && !capture.is_empty()
                 {
-                    shot.observe(bevy::render::view::screenshot::save_to_disk(
-                        capture.replace("{map}", &name),
-                    ));
+                    shot.observe(bevy::render::view::screenshot::save_to_disk(named(capture)));
                 }
                 state.generation = game.map_generation;
                 let attempt = state.attempt;

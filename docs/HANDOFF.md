@@ -48,7 +48,7 @@ back as `run <job> -- <command>`, a `python scripts/progress.py run <job> --tota
 committing, the checks `python scripts/affected.py note` names, its output in the commit
 message, the co-author lines of the history.
 
-- [ ] **Part 1. What redraws a tube map at a held time.** The sweep (`display-audit-times`,
+- [x] **Part 1. What redraws a tube map at a held time.** The sweep (`display-audit-times`,
   ended 16:10) found no pixel over the range, but 18 reports are errors, "the map kept
   changing" (`crates/game/src/audit.rs`, stage 3: the map redrawn after its readback was
   asked for, 60 times running), all tube maps at the later times (0.667, 1) of Field-tuned
@@ -77,6 +77,16 @@ message, the co-author lines of the history.
   the session of 2026-11-29 below); status `review` (pushing needs the owner's leave).
 
 Notes (each part adds a line for the next):
+- Part 1 (done; committed with the sweep's work): the redraws were the map key's
+  electromagnetic snapshot time, carried for every map while the field followed the
+  playback under the potential and electric maps; now only for the magnetic and
+  energy-flow maps (`maps.rs`). Also fixed: a stale snapshot at the run's end passed for an
+  earlier held time (`capture::field_at_time`). DEC-58's history, 2026-12-01 night.
+  Thermal noise by hand (`target/scratch/part1/`): all reports written, none over. The
+  game binary changed, and the runner's fingerprint hashes it while the summary takes only
+  reports from the current game: the **whole sweep** reruns (job `display-audit-rerun`,
+  907 captures, ~1 h 45 min; the runner continues where an interruption left it). Part 2
+  reads its numbers; its "The sweep with all of it …" sentence to replace is unchanged.
 
 ## The sweep's follow-up (2026-12-01, afternoon: every tube map at three times; the rectangles' multipoles)
 

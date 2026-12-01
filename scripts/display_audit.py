@@ -6,8 +6,9 @@ GPU, read back from its window and compared pixel by pixel with the CPU's f64 fi
 (`potential.wgsl`: a particle level's potential and magnetic maps, every map of a tube
 level), the raw f32 values the shader colours read back from its textures and compared at
 every pixel shown, in units of what shows (a contour or the turning line a pixel off, a
-speckle, a quarter of a colour step: `potential::shows_at`). A tube level is captured at its
-verification window's end (`EM_TIME=verify`: its run at its fullest).
+speckle, a quarter of a colour step: `potential::shows_at`). A tube level's maps are checked
+at a third, two thirds and the whole of its verification window's end (`EM_TIME=verify`, its
+run at its fullest; `EM_TIMES`), in one capture.
 
     python scripts/display_audit.py run [--only PATTERN] [--jobs N] [--time T] [--pixels N]
         (every uncovered pixel of each view; `--pixels N` only about N of them)
@@ -50,6 +51,11 @@ def load(path: str) -> dict[str, Any]:
 # The meter's time constant in the sweep (its steps half of it: a restart and three steps).
 METER_TAU = 2.0
 
+# The times a tube level's maps are audited at, fractions of its verification window's end
+# (`EM_TIMES`): at its end alone the sweep missed a speckle at other times (Self-inductance's
+# potential map, 11 pixels over at t = 17.98 of 20: the GPU's atan; DEC-58's history).
+TUBE_TIMES = ("0.333", "0.667", "1")
+
 
 def tube_maps(level: dict[str, Any]) -> list[str]:
     """A tube level's maps (`main.rs` `map_available`), by their capture names."""
@@ -62,16 +68,19 @@ def tube_maps(level: dict[str, Any]) -> list[str]:
 def views(level: dict[str, Any]) -> list[tuple[str, dict[str, str]]]:
     """The field views a level offers (`main.rs` `map_available`, `radiation.rs`): each a
     name and the capture's environment. A tube level's maps (the potential, electric,
-    magnetic and energy-flow maps; with metals, the current and heat maps) at its
-    verification window's end, all in one capture (`EM_MAPS`: its preview run once, each
-    map's report `<level>.<map>-map.json`), and its meter's averages of the potential and
-    electric maps in another (`EM_TAU`: the audit steps the meter through four pictures to
-    that time; `<level>.<map>-meter.json`); none for a level without shots."""
+    magnetic and energy-flow maps; with metals, the current and heat maps) at three times of
+    its run, a third, two thirds and the whole of its verification window's end, all in one
+    capture (`EM_MAPS`, `EM_TIMES`: its preview run once, each map's report
+    `<level>.<map>@<time>-map.json`), and its meter's averages of the potential and electric
+    maps in another (`EM_TAU`: the audit steps the meter through four pictures to each time;
+    `<level>.<map>@<time>-meter.json`); none for a level without shots."""
     tube = level.get("tube")
     if tube:
-        return [("tube-maps", {"EM_MAPS": ",".join(tube_maps(level)), "EM_TIME": "verify"}),
+        times = ",".join(TUBE_TIMES)
+        return [("tube-maps", {"EM_MAPS": ",".join(tube_maps(level)), "EM_TIMES": times,
+                               "EM_TIME": "verify"}),
                 ("tube-meter", {"EM_MAPS": "potential,electric", "EM_TAU": str(METER_TAU),
-                                "EM_TIME": "verify"})]
+                                "EM_TIMES": times, "EM_TIME": "verify"})]
     if not level.get("shots"):
         return []
     c = level.get("physics", {}).get("c")
@@ -112,9 +121,12 @@ def environment(view: dict[str, str], time: float, pixels: int, level: str, repo
 
 
 def reports(env: dict[str, str]) -> list[str]:
-    """The reports a capture writes (`EM_AUDIT`, one per map of `EM_MAPS`), by name."""
+    """The reports a capture writes (`EM_AUDIT`, one per map of `EM_MAPS` at each time of
+    `EM_TIMES`), by name."""
     path = env["EM_AUDIT"]
-    names = [path.replace("{map}", m) for m in env["EM_MAPS"].split(",")] if "EM_MAPS" in env         else [path]
+    maps = env["EM_MAPS"].split(",") if "EM_MAPS" in env else [""]
+    times = env["EM_TIMES"].split(",") if "EM_TIMES" in env else [""]
+    names = [path.replace("{map}", m).replace("{time}", t) for t in times for m in maps]
     return [os.path.basename(n)[:-5] for n in names]
 
 
@@ -167,16 +179,18 @@ def items(only: str | None, time: float, pixels: int) -> list[runner.Item]:
             ident = f"{slug}.{name}"
             if only and only not in ident:
                 continue
-            # A tube level's maps in one capture, a report each (`{map}`).
+            # A tube level's maps in one capture, a report each (`{map}`) at each time
+            # (`{time}`).
             suffix = "meter" if name == "tube-meter" else "map"
-            stem = f"{slug}.{{map}}-{suffix}" if "EM_MAPS" in env else ident
+            stem = (f"{slug}.{{map}}@{{time}}-{suffix}" if "EM_TIMES" in env else
+                    f"{slug}.{{map}}-{suffix}" if "EM_MAPS" in env else ident)
             report = os.path.join(OUT, f"{stem}.json")
             env = environment(env, time, pixels, path, report, os.path.join(OUT, f"{stem}.png"))
             # A tube level's capture runs its preview to the display's end first (up to
-            # ~50 s), then each map (the electromagnetic ones after the field's run to the
-            # time shown, the comparison's direct sums up to ~10 s): four at a time up to
-            # 220 s for six maps; the runner's limit is four times this.
-            estimate = 60.0 + 25.0 * len(env["EM_MAPS"].split(",")) if "EM_MAPS" in env else 3.0
+            # ~50 s), then each map at each time (the electromagnetic ones after the field's
+            # run to the time shown, the comparison's direct sums up to ~10 s): four at a time
+            # up to 220 s for six maps at one time; the runner's limit is six times this.
+            estimate = 60.0 + 25.0 * len(reports(env)) if "EM_MAPS" in env else 3.0
             out.append(runner.Item(id=ident, cmd=[GAME], inputs=[path], estimate=estimate,
                                    env=env))
     return out
@@ -209,10 +223,13 @@ def summarize(show_all: bool, its: list[runner.Item] | None = None) -> int:
     `display_audit_meter_map_*`) the maps, the pixels checked, the
     maps and pixels that show, the worst of what shows. Each report of `its` must come from
     its capture's last run with the current game (`missing`: listed as an error, not
-    passed, and left out of the totals). Returns how many views and maps have pixels over or
-    no current report."""
+    passed, and left out of the totals); a report the sweep no longer plans (another name,
+    a tube map's from before its times) is left out. Returns how many views and maps have
+    pixels over or no current report."""
     rows = []
     stale = set()
+    planned = {n for it in items(None, 2.0, 0) for n in reports(it.env or {})}
+    leftover = 0
     for ident, why in missing(its or []):
         rows.append((float("inf"), ident, why))
         stale.add(ident)
@@ -225,6 +242,9 @@ def summarize(show_all: bool, its: list[runner.Item] | None = None) -> int:
     for path in sorted(glob.glob(os.path.join(OUT, "*.json"))):
         ident = os.path.basename(path)[:-5]
         if ident in stale:
+            continue
+        if ident not in planned:
+            leftover += 1
             continue
         try:
             r = load(path)
@@ -261,6 +281,8 @@ def summarize(show_all: bool, its: list[runner.Item] | None = None) -> int:
     bad = [row for row in rows if row[0] > 0]
     for worst, ident, line in rows if show_all else bad:
         print(f"{ident:60s} {line}")
+    if leftover:
+        print(f"{leftover} reports in {OUT} the sweep no longer plans: left out")
     print(f"{len(bad)} of {len(rows)} views have pixels over the range ({over} of {checked} "
           f"pixels); {nulls} within it only through a null inside them; the colours' 99th "
           f"percentile at most {q99:.2f} steps")
@@ -326,7 +348,10 @@ def main() -> int:
     if redo:
         print(f"{len(redo)} captures passed without their reports: they run again")
         runner.forget("display-audit", redo, "passed without its reports")
-    print(f"{len(its)} views, about {len(its) * 6.5 / a.jobs / 60:.0f} min at {a.jobs} at a time")
+    # Each capture's own estimate (a tube level's runs its preview and then each map at each
+    # time; the flat 6.5 s a view gave 25 min for a sweep of 1 h 45 min).
+    print(f"{len(its)} views, about {sum(it.estimate or 0.0 for it in its) / a.jobs / 60:.0f} min at "
+          f"{a.jobs} at a time")
     # A capture's limit six times its last time (four, a tube level's electromagnetic map
     # waited past it while three meters' captures shared the machine: Wheatstone bridge).
     runner.Runner("display-audit", its, jobs=a.jobs, job_inputs=[GAME], min_timeout=60.0,

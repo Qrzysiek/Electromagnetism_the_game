@@ -469,8 +469,13 @@ For an interactive simulation or educational game (this project's levels):
     (the last step alone).
   - A shader's elementary functions are not the CPU's: WGSL allows atan 4096 ULP and log
     only an absolute error near 1, so a CPU emulation of the shader (with libm) cannot see
-    their errors. Where their results enter a sum that cancels, use a formulation accurate
-    on the GPU (a reduced argument and a short series), and confirm it on the GPU itself.
+    their errors. Where their results enter a sum that cancels, remove the cancellation (a
+    difference of two atans is one angle, atan(a) − atan(b) = atan2(a − b, 1 + ab)) or use a
+    formulation accurate on the GPU (a reduced argument and a short series), and confirm it
+    on the GPU itself.
+  - A state shown is a sample like a pixel: a picture checked at one time of a run (its
+    end) was clean there and speckled two time units before it. Check each picture at
+    several times, in increasing order where the state is computed forward.
   - A check that ends without its output must fail: a capture whose window the system
     closed (the display powered off) exited cleanly and was counted as passed. Take an
     output only from the run that just passed, and keep what the check needs (the display)

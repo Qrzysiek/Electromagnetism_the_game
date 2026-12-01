@@ -16,10 +16,12 @@ def test_levels_without_shots_have_no_field_views():
     assert names({"physics": {}, "shots": []}) == []
 
 
-def test_tube_levels_have_their_maps_in_one_capture_at_the_verification_end():
+def test_tube_levels_have_their_maps_in_one_capture_at_three_times_to_the_verification_end():
     assert display_audit.views(level(tube=True)) == [
-        ("tube-maps", {"EM_MAPS": "potential,electric,magnetic,energy", "EM_TIME": "verify"}),
-        ("tube-meter", {"EM_MAPS": "potential,electric", "EM_TAU": "2.0", "EM_TIME": "verify"})]
+        ("tube-maps", {"EM_MAPS": "potential,electric,magnetic,energy",
+                       "EM_TIMES": "0.333,0.667,1", "EM_TIME": "verify"}),
+        ("tube-meter", {"EM_MAPS": "potential,electric", "EM_TAU": "2.0",
+                        "EM_TIMES": "0.333,0.667,1", "EM_TIME": "verify"})]
     assert display_audit.views(level(tube=True, metals=1))[0][1]["EM_MAPS"].endswith(
         ",energy,current,heat")
 
@@ -63,14 +65,18 @@ def test_every_particle_level_has_its_potential_and_magnetic_maps():
 
 def test_reports_are_told_apart_by_their_levels_world():
     assert display_audit.is_tube("105_rectifier.potential-map")
+    assert display_audit.is_tube("105_rectifier.potential@0.333-meter")
     assert not display_audit.is_tube("01_first_bend.potential-map")
     assert not display_audit.is_tube("no_such_level.potential-map")
 
 
-def test_a_tube_capture_writes_a_report_per_map():
+def test_a_tube_capture_writes_a_report_per_map_and_time():
     env = display_audit.environment(display_audit.views(level(tube=True, metals=1))[0][1], 2.0, 0,
-                                    "l.json", "out/7_x.{map}-map.json", "c.png")
-    assert display_audit.reports(env) == [f"7_x.{m}-map" for m in
-                                          ("potential", "electric", "magnetic", "energy",
-                                           "current", "heat")]
+                                    "l.json", "out/7_x.{map}@{time}-map.json", "c.png")
+    assert display_audit.reports(env) == [f"7_x.{m}@{t}-map" for t in ("0.333", "0.667", "1")
+                                          for m in ("potential", "electric", "magnetic",
+                                                    "energy", "current", "heat")]
+    assert display_audit.reports({"EM_AUDIT": "out/7_x.{map}-map.json",
+                                  "EM_MAPS": "potential,electric"}) == [
+        "7_x.potential-map", "7_x.electric-map"]
     assert display_audit.reports({"EM_AUDIT": "out/7_x.total-B.json"}) == ["7_x.total-B"]

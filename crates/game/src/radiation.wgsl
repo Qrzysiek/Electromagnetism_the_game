@@ -1035,11 +1035,50 @@ fn points_field(p: vec2<f32>) -> Field {
     return f;
 }
 
+// atan and atan2 to f32's relative accuracy, as potential.wgsl's `atan_acc` and `atan2_acc`
+// (WGSL allows atan 4096 ULP; the panels' β terms cancel between the edges, where it
+// speckled the tube maps: DEC-58's history).
+fn atan_acc(x0: f32) -> f32 {
+    var x = abs(x0);
+    var base = 0.0;
+    var sign = 1.0;
+    if (x > 1.0) {
+        x = 1.0 / x;
+        base = 1.5707963267948966;
+        sign = -1.0;
+    }
+    let y1 = x / (1.0 + sqrt(1.0 + x * x));
+    let y = y1 / (1.0 + sqrt(1.0 + y1 * y1));
+    let y2 = y * y;
+    var q = -1.0 / 15.0;
+    q = q * y2 + 1.0 / 13.0;
+    q = q * y2 - 1.0 / 11.0;
+    q = q * y2 + 1.0 / 9.0;
+    q = q * y2 - 1.0 / 7.0;
+    q = q * y2 + 1.0 / 5.0;
+    q = q * y2 - 1.0 / 3.0;
+    q = q * y2 + 1.0;
+    let a = base + sign * 4.0 * y * q;
+    return select(a, -a, x0 < 0.0);
+}
+
+fn atan2_acc(y: f32, x: f32) -> f32 {
+    if (x > 0.0) {
+        return atan_acc(y / x);
+    }
+    let half = select(1.5707963267948966, -1.5707963267948966, y < 0.0);
+    if (x == 0.0) {
+        return half;
+    }
+    return atan_acc(y / x) + 2.0 * half;
+}
+
 // The gradient of the potential of a uniformly charged triangle (unit density) at r
 // (Wilton et al. 1984, as physics::panel's `integrals`): −Σ m f − n sign(h) β over the
 // edges, with f written without cancellation for f32 as potential.wgsl's `panel_potential`
-// (from (R+ + l+)(R+ − l+) = R0² = (R− + l−)(R− − l−)); no term from an edge's line, where
-// f diverges (on the panel's own edge: inside a body, not drawn).
+// (from (R+ + l+)(R+ − l+) = R0² = (R− + l−)(R− − l−)) and each edge's β, atan(a+) − atan(a−),
+// as the one angle atan2_acc(a+ − a−, 1 + a+ a−); no term from an edge's line, where f
+// diverges (on the panel's own edge: inside a body, not drawn).
 fn panel_gradient(r: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> vec3<f32> {
     let n = normalize(cross(b - a, c - a));
     let h = dot(n, r - a);
@@ -1075,8 +1114,9 @@ fn panel_gradient(r: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> vec
                 f = log((r_plus + l_plus) * (r_minus - l_minus) / r0_sq);
             }
             g = g - m * f;
-            beta_sum = beta_sum + atan(p0 * l_plus / (r0_sq + abs_h * r_plus))
-                - atan(p0 * l_minus / (r0_sq + abs_h * r_minus));
+            let ap = p0 * l_plus / (r0_sq + abs_h * r_plus);
+            let am = p0 * l_minus / (r0_sq + abs_h * r_minus);
+            beta_sum = beta_sum + atan2_acc(ap - am, 1.0 + ap * am);
         }
     }
     return g - n * (sign(h) * beta_sum);

@@ -1062,6 +1062,55 @@ pub(crate) mod tests {
     fn rect_f_f32(u: f32, v: f32) -> f32 {
         u * v * ln_r2_f32(u, v) - 3.0 * u * v + u * w_atan_f32(u, v) + v * w_atan_f32(v, u)
     }
+    /// `rect_closed_rel`, `rect_series_rel` and `rect_potential_rel` of potential.wgsl.
+    fn rect_closed_rel_f32(p: [f32; 2], lo: [f32; 2], hi: [f32; 2], rc2: f32) -> f32 {
+        let (ua, ub) = (p[0] - hi[0], p[0] - lo[0]);
+        let (va, vb) = (p[1] - hi[1], p[1] - lo[1]);
+        let sum = rect_f_f32(ub, vb) - rect_f_f32(ua, vb) - rect_f_f32(ub, va) + rect_f_f32(ua, va);
+        (hi[0] - lo[0]) * (hi[1] - lo[1]) * libm::logf(rc2) - sum
+    }
+    fn rect_series_rel_f32(z: [f32; 2], h: [f32; 2], rc2: f32) -> f32 {
+        let z2 = z[0] * z[0] + z[1] * z[1];
+        let zi = [z[0] / z2, -z[1] / z2];
+        let w = cmul32(zi, zi);
+        let c = cmul32(h, h);
+        let (mut cp, mut wp, mut s) = (c, [1.0_f32, 0.0], 0.0_f32);
+        for j in 1..=8_u16 {
+            cp = cmul32(cp, c);
+            wp = cmul32(wp, w);
+            let k = f32::from(2 * j);
+            s += cp[1] * wp[0] / (k * (k + 1.0) * (k + 2.0));
+        }
+        4.0 * h[0] * h[1] * libm::logf(rc2 / z2) + 8.0 * s
+    }
+    fn rect_potential_rel_f32(p: [f32; 2], lo: [f32; 2], hi: [f32; 2], rc2: f32) -> f32 {
+        let h = [0.5 * (hi[0] - lo[0]), 0.5 * (hi[1] - lo[1])];
+        let c = [lo[0] + h[0], lo[1] + h[1]];
+        let z = [p[0] - c[0], p[1] - c[1]];
+        if z[0] * z[0] + z[1] * z[1] >= 4.0 * (h[0] * h[0] + h[1] * h[1]) {
+            return rect_series_rel_f32(z, h, rc2);
+        }
+        let q = [0.5 * h[0], 0.5 * h[1]];
+        let mut s = 0.0_f32;
+        for k in 0..4_u32 {
+            let cq = [
+                c[0] + if k & 1 == 1 { q[0] } else { -q[0] },
+                c[1] + if k & 2 == 2 { q[1] } else { -q[1] },
+            ];
+            let zq = [p[0] - cq[0], p[1] - cq[1]];
+            if zq[0] * zq[0] + zq[1] * zq[1] >= 4.0 * (q[0] * q[0] + q[1] * q[1]) {
+                s += rect_series_rel_f32(zq, q, rc2);
+            } else {
+                s += rect_closed_rel_f32(
+                    p,
+                    [cq[0] - q[0], cq[1] - q[1]],
+                    [cq[0] + q[0], cq[1] + q[1]],
+                    rc2,
+                );
+            }
+        }
+        s
+    }
     fn rect_fu_f32(u: f32, v: f32) -> f32 {
         v * ln_r2_f32(u, v) - 2.0 * v + 2.0 * w_atan_f32(u, v)
     }
@@ -1120,11 +1169,7 @@ pub(crate) mod tests {
                         j += 1;
                     } else {
                         let hi = charges[start + j + 1];
-                        let (ua, ub) = (p[0] - hi[0], p[0] - q[0]);
-                        let (va, vb) = (p[1] - hi[1], p[1] - q[1]);
-                        let sum = rect_f_f32(ub, vb) - rect_f_f32(ua, vb) - rect_f_f32(ub, va)
-                            + rect_f_f32(ua, va);
-                        s += q[2] * ((hi[0] - q[0]) * (hi[1] - q[1]) * libm::logf(rc2) - sum);
+                        s += q[2] * rect_potential_rel_f32(p, [q[0], q[1]], [hi[0], hi[1]], rc2);
                         j += 2;
                     }
                 }
@@ -1315,8 +1360,9 @@ pub(crate) mod tests {
                     libm::logf((r_plus + l_plus) * (r_minus - l_minus) / r0_sq)
                 };
                 pot += p0 * f;
-                beta += libm::atanf(p0 * l_plus / (r0_sq + abs_h * r_plus))
-                    - libm::atanf(p0 * l_minus / (r0_sq + abs_h * r_minus));
+                let ap = p0 * l_plus / (r0_sq + abs_h * r_plus);
+                let am = p0 * l_minus / (r0_sq + abs_h * r_minus);
+                beta += libm::atan2f(ap - am, 1.0 + ap * am);
             }
         }
         pot - abs_h * beta
@@ -1431,8 +1477,9 @@ pub(crate) mod tests {
                     libm::logf((r_plus + l_plus) * (r_minus - l_minus) / r0_sq)
                 };
                 gz -= m[2] * f;
-                beta += libm::atanf(p0 * l_plus / (r0_sq + abs_h * r_plus))
-                    - libm::atanf(p0 * l_minus / (r0_sq + abs_h * r_minus));
+                let ap = p0 * l_plus / (r0_sq + abs_h * r_plus);
+                let am = p0 * l_minus / (r0_sq + abs_h * r_minus);
+                beta += libm::atan2f(ap - am, 1.0 + ap * am);
             }
         }
         let sign = if h > 0.0 {
@@ -1915,7 +1962,7 @@ pub(crate) mod tests {
             let s0 = (u * u + v * v).max(1e-12);
             let s1 = (w1 * w1 + v * v).max(1e-12);
             let ev = if v.abs() > 1e-9 {
-                2.0 * (libm::atanf(u / v) - libm::atanf(w1 / v))
+                2.0 * libm::atan2f(v * l, v * v + u * w1)
             } else {
                 0.0
             };
@@ -2035,6 +2082,207 @@ pub(crate) mod tests {
             assert!(
                 off < 1e-6 * (1.0 + e.0.hypot(e.1)),
                 "at {p:?}: {e:?} against {numeric:?}"
+            );
+        }
+    }
+
+    /// `atan_acc` and `atan2_acc` of potential.wgsl (and radiation.wgsl) in f32.
+    fn atan_acc_f32(x0: f32) -> f32 {
+        let (mut x, mut base, mut sign) = (x0.abs(), 0.0_f32, 1.0_f32);
+        if x > 1.0 {
+            x = 1.0 / x;
+            base = std::f32::consts::FRAC_PI_2;
+            sign = -1.0;
+        }
+        let y1 = x / (1.0 + (1.0 + x * x).sqrt());
+        let y = y1 / (1.0 + (1.0 + y1 * y1).sqrt());
+        let y2 = y * y;
+        let mut q = -1.0_f32 / 15.0;
+        for c in [13.0_f32, -11.0, 9.0, -7.0, 5.0, -3.0, 1.0] {
+            q = q * y2 + 1.0 / c;
+        }
+        let a = base + sign * 4.0 * y * q;
+        if x0 < 0.0 { -a } else { a }
+    }
+    fn atan2_acc_f32(y: f32, x: f32) -> f32 {
+        if x > 0.0 {
+            return atan_acc_f32(y / x);
+        }
+        let half = if y < 0.0 {
+            -std::f32::consts::FRAC_PI_2
+        } else {
+            std::f32::consts::FRAC_PI_2
+        };
+        if x == 0.0 {
+            return half;
+        }
+        atan_acc_f32(y / x) + 2.0 * half
+    }
+
+    /// The shaders' accurate atan (WGSL allows its own 4096 ULP, which speckled
+    /// Self-inductance's potential map: DEC-58's history) within a few f32 ULP of the f64
+    /// atan over 1e-6 to 1e6 and both signs, and its atan2 in every quadrant within the same
+    /// of the angle's size (π).
+    #[test]
+    fn the_shaders_atan_is_accurate_to_f32() {
+        let mut worst = 0.0_f64;
+        for k in -6000..=6000 {
+            let x = 10f64.powf(f64::from(k) / 1000.0);
+            for x in [x, -x] {
+                #[allow(clippy::cast_possible_truncation)]
+                let x32 = x as f32;
+                let exact = libm::atan(f64::from(x32));
+                let ulp = f64::from(f32::EPSILON) * exact.abs();
+                worst = worst.max((f64::from(atan_acc_f32(x32)) - exact).abs() / ulp);
+            }
+        }
+        measured("atan_acc_ulp", worst, 2);
+        assert!(worst < 4.0, "atan_acc off by {worst:.2} ULP");
+        for k in 0..720 {
+            let th = f64::from(k) * std::f64::consts::PI / 360.0 - std::f64::consts::PI + 1e-3;
+            let (y, x) = (libm::sin(th), libm::cos(th));
+            #[allow(clippy::cast_possible_truncation)]
+            let (y32, x32) = (y as f32, x as f32);
+            let exact = libm::atan2(f64::from(y32), f64::from(x32));
+            let got = f64::from(atan2_acc_f32(y32, x32));
+            assert!(
+                (got - exact).abs() < 4.0 * f64::from(f32::EPSILON) * std::f64::consts::PI,
+                "atan2_acc({y32}, {x32}) = {got} against {exact}"
+            );
+        }
+    }
+
+    /// A rectangle's potential as the map sums it (`rect_potential_rel`: by its multipoles
+    /// from two half-diagonals out, nearer by its quarters, the nearest by the closed form),
+    /// in f64, against the closed form (`physics::zinv::rect_integrals`), around a unit
+    /// square and a 3 x 0.5 strip, inside them to five half-diagonals out: within 1e-8 of
+    /// its charge (the series' truncation, at most ~5e-9 |h|^2: well below f32's 6e-8, the
+    /// most the map's sum keeps); and as the shader computes it
+    /// in f32, within 1e-6 of its charge (the closed form alone, its corner terms growing as
+    /// the squared distance, carried their rounding into the sum: DEC-58's history).
+    #[test]
+    fn rectangles_sum_by_their_multipoles() {
+        let series = |z: [f64; 2], h: [f64; 2], rc2: f64| {
+            let z2 = z[0] * z[0] + z[1] * z[1];
+            let zi = [z[0] / z2, -z[1] / z2];
+            let mul =
+                |a: [f64; 2], b: [f64; 2]| [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+            let (w, c) = (mul(zi, zi), mul(h, h));
+            let (mut cp, mut wp, mut s) = (c, [1.0, 0.0], 0.0);
+            for j in 1..=8_u16 {
+                cp = mul(cp, c);
+                wp = mul(wp, w);
+                let k = f64::from(2 * j);
+                s += cp[1] * wp[0] / (k * (k + 1.0) * (k + 2.0));
+            }
+            4.0 * h[0] * h[1] * libm::log(rc2 / z2) + 8.0 * s
+        };
+        let exact = |p: [f64; 2], lo: [f64; 2], hi: [f64; 2], rc2: f64| {
+            let (f, _) = physics::zinv::rect_integrals(
+                physics::DVec3::new(lo[0], lo[1], 0.0),
+                physics::DVec3::new(hi[0], hi[1], 0.0),
+                physics::DVec3::new(p[0], p[1], 0.0),
+            );
+            (hi[0] - lo[0]) * (hi[1] - lo[1]) * libm::log(rc2) + f
+        };
+        let (mut worst64, mut worst32, mut closed32) = (0.0_f64, 0.0_f64, 0.0_f64);
+        for (lo, hi) in [([2.0_f64, 3.0], [3.0, 4.0]), ([-1.0, 0.25], [2.0, 0.75])] {
+            let h = [0.5 * (hi[0] - lo[0]), 0.5 * (hi[1] - lo[1])];
+            let c = [lo[0] + h[0], lo[1] + h[1]];
+            let rho = h[0].hypot(h[1]);
+            let area = 4.0 * h[0] * h[1];
+            for i in 0..=40 {
+                for j in 0..=40 {
+                    let p = [
+                        c[0] + 5.0 * rho * (f64::from(i) / 20.0 - 1.0) + 1e-3,
+                        c[1] + 5.0 * rho * (f64::from(j) / 20.0 - 1.0) + 2e-3,
+                    ];
+                    let z = [p[0] - c[0], p[1] - c[1]];
+                    let rc2 = (z[0] * z[0] + z[1] * z[1]).max(0.0625);
+                    let want = exact(p, lo, hi, rc2);
+                    // f64: the same split as the shader.
+                    let got = if z[0] * z[0] + z[1] * z[1] >= 4.0 * rho * rho {
+                        series(z, h, rc2)
+                    } else {
+                        let q = [0.5 * h[0], 0.5 * h[1]];
+                        (0..4_u32)
+                            .map(|k| {
+                                let cq = [
+                                    c[0] + if k & 1 == 1 { q[0] } else { -q[0] },
+                                    c[1] + if k & 2 == 2 { q[1] } else { -q[1] },
+                                ];
+                                let zq = [p[0] - cq[0], p[1] - cq[1]];
+                                let (ql, qh) =
+                                    ([cq[0] - q[0], cq[1] - q[1]], [cq[0] + q[0], cq[1] + q[1]]);
+                                if zq[0] * zq[0] + zq[1] * zq[1]
+                                    >= 4.0 * (q[0] * q[0] + q[1] * q[1])
+                                {
+                                    series(zq, q, rc2)
+                                } else {
+                                    exact(p, ql, qh, rc2)
+                                }
+                            })
+                            .sum()
+                    };
+                    worst64 = worst64.max((got - want).abs() / area);
+                    #[allow(clippy::cast_possible_truncation)]
+                    let f = |a: [f64; 2]| [a[0] as f32, a[1] as f32];
+                    #[allow(clippy::cast_possible_truncation)]
+                    let rc32 = rc2 as f32;
+                    let got32 = rect_potential_rel_f32(f(p), f(lo), f(hi), rc32);
+                    worst32 = worst32.max((f64::from(got32) - want).abs() / area);
+                    let alone = rect_closed_rel_f32(f(p), f(lo), f(hi), rc32);
+                    closed32 = closed32.max((f64::from(alone) - want).abs() / area);
+                }
+            }
+        }
+        measured("rect_multipoles_f32", worst32, 2);
+        measured("rect_closed_f32", closed32, 2);
+        assert!(
+            worst64 < 1e-8,
+            "the split in f64 off by {worst64:e} of the charge"
+        );
+        assert!(
+            worst32 < 1e-6,
+            "in f32 off by {worst32:e} of the charge (closed form {closed32:e})"
+        );
+    }
+
+    /// A difference of two atans taken as the one angle it is (`atan2_acc` in the shaders:
+    /// a segment's field across it, the electrode panels' β terms): atan(a) − atan(b) =
+    /// atan2(a − b, 1 + ab) for all a, b (both cosines are positive), across the signs,
+    /// through 1 + ab = 0 and at large a, b; and the segment's 2 atan2(v l, v² + u w1) =
+    /// 2[atan(u/v) − atan(w1/v)] around a segment of length 3.
+    #[test]
+    fn a_difference_of_atans_is_one_angle() {
+        let xs = [
+            -1e6, -30.0, -2.0, -1.0, -0.5, -1e-3, 0.0, 1e-3, 0.5, 1.0, 2.0, 30.0, 1e6,
+        ];
+        for a in xs {
+            for b in xs {
+                let two = libm::atan(a) - libm::atan(b);
+                let one = libm::atan2(a - b, 1.0 + a * b);
+                assert!(
+                    (two - one).abs() < 1e-12,
+                    "atan({a}) - atan({b}): {two} against {one}"
+                );
+            }
+        }
+        let l = 3.0;
+        for (u, v) in [
+            (1.0, 0.5),
+            (-2.0, 0.1),
+            (5.0, -0.2),
+            (1.5, -4.0),
+            (100.0, 0.01),
+            (-0.3, 2.0),
+        ] {
+            let w1 = u - l;
+            let two = libm::atan(u / v) - libm::atan(w1 / v);
+            let one = libm::atan2(v * l, v * v + u * w1);
+            assert!(
+                (two - one).abs() < 1e-12,
+                "at ({u}, {v}): {two} against {one}"
             );
         }
     }
