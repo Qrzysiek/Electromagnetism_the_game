@@ -2860,3 +2860,62 @@ Entries are numbered in order and never renumbered.
     (`tube_field`, `atan(u/v) − atan(w1/v)`), the electrode panels' β terms
     (`panel_potential`, `panel_grad_z`) and `radiation.wgsl`'s. The maps' sweep with this
     binary is still to run (HANDOFF.md).
+
+## DEC-59: Context economy: a session keeps only what its next steps need
+
+- **Status:** in use (since 2026-12-01)
+- **Area:** process
+- **Choice:** a chain of tasks is split into parts that each need only what the handoff
+  carries (`docs/HANDOFF.md`): at the end of a part, or once the context is large and the
+  rest no longer needs its details, the session writes the handoff's Start section (the
+  state, the next steps as commands, where each result goes, drafts and numbers) and says
+  that it can be cleared; the next part starts fresh from it. Before launching a run longer
+  than the prompt cache lasts (an hour; five minutes on the short cache) the session decides
+  by cost: hand off before launching (the steps after the run in the handoff), or wait warm,
+  a background `python scripts/progress.py wait <job>` that returns at the run's end or after
+  50 minutes and is re-armed at once with no other work, chosen only when the steps after
+  the run need the session's context and that context is small. Either way it prepares all
+  that does not need the run's results while it runs. CLAUDE.md (context economy),
+  docs/PROGRESS.md (step 5), playbook P-20.
+- **Purpose:** the owner, 2026-12-01: "I don't want to waste tokens on context reload each
+  time you run some longer task"; a fixed monthly budget, so tokens spent re-reading a
+  session are work not done. A session's whole context is read on every turn, from the
+  cache at about a tenth of the input price while it lasts, written to it again at 1.25–2
+  times the price after: this session waited 1 h 45 min on a sweep with a context of a few
+  hundred thousand tokens, and every later turn would have re-read it all.
+- **Alternatives:** compaction (`/compact`: a lossy summary, made by reading everything);
+  third-party handoff plugins (claude-handoff, remembrall, CLEAR, handoff skills: they write
+  and reload a handoff document, which the project keeps already, P-3; unverified code
+  with hooks); a subagent per part (each starts cold and re-derives its context: right for a
+  self-contained search, not for work that builds on the session's); a headless chain of
+  sessions started by a script (`claude -p`: unattended permissions, no owner in the loop);
+  waking at a fixed interval regardless of the run (the wakes a run-aware wait saves).
+- **Where:** CLAUDE.md, docs/PROGRESS.md, `scripts/progress.py` (`wait`, `job_state`; test
+  `scripts/tests/test_progress_wait.py`), playbook P-20 and its template.
+- **History:**
+  - 2026-12-01: chosen (the owner's two requests the same afternoon: waiting past the
+    cache, then chains of parts with handoffs prepared).
+  - 2026-12-01, evening: a subagent per part, turned down above, chosen for chains (the
+    owner asked for it). What was wrong with the objection: a part need not re-derive the
+    session's context when the handoff makes it self-contained; its cold start is the fixed
+    system prompt, tools and CLAUDE.md, read from the cache (each part of the dry run: a
+    context of about 50 000 tokens, 4–5 calls), while a session that carries every part
+    re-reads all of them on every turn. The main session coordinates: it keeps only the
+    chain's plan (a section of `docs/HANDOFF.md`) and the parts' reports of at most 150
+    words with a status line (`continue`, `run <job> -- <command>`, `review`, `blocked`);
+    a part never waits on a long run but hands it back, and the coordinator launches it and
+    waits at no token cost. Guards: 25 parts a chain, a stop file (`target/relay/STOP`), a
+    part failing twice becomes blocked. The log costs no tokens: hooks
+    (`.claude/settings.json`, `scripts/hooks/relay.py`) append each finished subagent's and
+    each cleared session's transcript as Markdown (`scripts/transcript_log.py`) to
+    `target/relay/<date>.md`, and after `/clear` print the handoff's Start section. Dry run
+    (a toy chain of three parts): CLAUDE.md is in a subagent's context from its start; the
+    run handed back by part 2 ran under `progress.py` and part 3 read its log; the hook
+    logged a part once the settings were in the folder the session started in (the main
+    checkout; read again while the session runs); each part followed the chain section
+    where it differed from the prompt (no commit in a dry run), now written into the
+    prompt. Alternatives: a headless chain (`claude -p`, turned down above); a log made by
+    the coordinator (tokens); a part per subagent type `fork` (inherits the whole context).
+    Where, added: docs/PROGRESS.md (chains of parts), `scripts/transcript_log.py`,
+    `scripts/hooks/relay.py`, `.claude/settings.json`, test
+    `scripts/tests/test_transcript_log.py`, `scripts/cleanup.py` (`relay` in `KNOWN`).

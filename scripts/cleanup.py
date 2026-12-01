@@ -50,6 +50,7 @@ KNOWN = {
     "level-docs": "scripts/level_docs.py: the level documents' builds",
     "pairs": "scripts/pairs.py",
     "display_audit": "scripts/display_audit.py: the field views' reports and captures",
+    "relay": "scripts/hooks/relay.py: the chains' log, a Markdown file a day (DEC-59)",
     "screenshots": "scripts/readme_shots.py: the captures before conversion",
     "scratch": "a session's scripts and outputs (pruned after SCRATCH_DAYS days)",
     "temp": "temporary target directories and outputs (deleted whole)",

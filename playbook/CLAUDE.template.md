@@ -91,6 +91,27 @@ it works and how it is validated, `README.md` how to run it.
   work (a cached or recorded result is not a computation's time).
 - Keep the machine awake during an unattended run, and let it sleep after only when asked.
 
+### Context economy (P-20)
+- A session's whole context is read again on every turn: from the prompt cache at about a
+  tenth of the input price while it lasts (an hour, or five minutes), at full price after.
+  Keep in a session only what its next steps need.
+- Split a chain of tasks into parts that each need only what a handoff carries. At the end
+  of a part, or once the context is large and the rest no longer needs its details, write
+  the handoff's Start section (the state, the next steps as commands, where each result
+  goes, drafts and numbers) and say that the session can be cleared.
+- Before launching a run longer than the cache lasts, decide: hand off (the steps after the
+  run in the handoff, then clear), or, when those steps need this session's context and it
+  is small, wait warm: a background wait that returns at the run's end or before the cache
+  lapses (`progress.py wait <job>`), re-armed at once with no other work. Prepare all that
+  does not need the run's results while it runs.
+- A chain longer than one session should carry runs as parts, each a fresh subagent with a
+  fixed short prompt (read the handoff's chain section, do part k only, the checks, commit,
+  tick it, reply in at most 150 words ending in a status line); the main session
+  coordinates: it keeps only the plan and the reports, launches the runs a part hands back
+  and waits on them. A trivial step the coordinator does itself; a short follow-up that
+  needs a part's context, that part. Guards: a cap on the parts, a stop file, two failures
+  make a part blocked. The log: hooks render each transcript as Markdown (no tokens).
+
 ### Disk (P-14)
 - Builds go only to `<the build directories>`. A temporary build directory goes under
   `target/temp/` and is removed when done.

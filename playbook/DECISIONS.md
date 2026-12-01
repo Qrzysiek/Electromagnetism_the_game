@@ -480,3 +480,44 @@ For an interactive simulation or educational game (this project's levels):
   validation ("visual only": how the map bug lived).
 - **Adapt:** as is; the approximations follow the domain (here Laplace's and Maxwell's
   equations, the Boltzmann equation, circuits).
+
+## P-20: Context economy: parts that start fresh from a handoff (DEC-59)
+
+- **Choice:**
+  - Keep in a session only what its next steps need. A chain of tasks is split into parts
+    that each need only what the handoff carries (P-3). At the end of a part, or once the
+    context is large and the rest no longer needs its details, the session writes the
+    handoff's Start section (the next steps as commands, where each result goes, drafts and
+    numbers) and says that it can be cleared.
+  - Before launching a run longer than the prompt cache lasts (an hour, or five minutes), the
+    session decides: hand off before launching, or wait warm. Waiting warm is a background
+    `progress.py wait <job>` that returns at the run's end or after 50 minutes and is
+    re-armed at once with no other work. It is chosen only when the steps after the run need
+    the session's context and that context is small.
+  - A chain longer than one session should carry runs as parts, each a fresh subagent; the
+    main session is a lean coordinator. It keeps only the plan (a chain section of the
+    handoff: numbered parts with checkboxes, notes for the next) and each part's report of
+    at most 150 words ending in a status line (`continue`, `run <job> -- <command>`,
+    `review`, `blocked: <question>`). A part never waits on a long run: it hands it back,
+    and the coordinator launches it and waits at no token cost. Weigh each step: the
+    coordinator does a trivial one itself, a part a short follow-up that needs its context,
+    a fresh agent the rest. Guards: a cap on the parts, a stop file, a part failing twice
+    becomes blocked. Hooks log every subagent's and every cleared session's transcript as
+    Markdown, and print the handoff's Start section after a clear.
+- **Why:** a session's whole context is read again on every turn: from the cache at about a
+  tenth of the input price, written to it again at 1.25–2 times the price once the cache has
+  lapsed. A session that waited 1 h 45 min on a sweep with a large context would have read
+  it cold at the end, and every later turn re-reads it all even from the cache. A fresh
+  session reads the rules and the handoff only. With a fixed budget, tokens spent on
+  re-reading are work not done (the owner, 2026-12-01).
+- **Alternatives:** compaction (a lossy summary, made at the cost of reading everything);
+  third-party handoff plugins (the project already keeps a handoff, P-3); a subagent per part
+  (each starts cold and re-derives its context: right for a self-contained search, not for
+  work that builds on the session's); a headless chain of sessions started by a script
+  (unattended permissions); waking at a fixed interval regardless of the run (wakes that a
+  run-aware wait saves). Subagents per part were first turned down (each starts cold), then
+  chosen for chains whose parts the handoff makes self-contained: a part's cold start is the
+  fixed prompt, mostly cached, and the coordinator never grows (the owner, 2026-12-01).
+- **Adapt:** as is; the cache's lifetime and prices are the provider's, so check them. Hooks:
+  project settings load from the folder the session started in, so a hook added in a
+  worktree acts only once merged (or in a session started there).

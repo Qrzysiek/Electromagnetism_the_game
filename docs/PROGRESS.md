@@ -18,6 +18,69 @@ and lose at most an hour of work when interrupted (the owner, 2026-10-20). The r
    where it is.
 4. **When woken or asked, check**: measured per item against the estimate. Over 1.5 times
    slower: find out why before waiting longer.
+5. **Waiting on it costs context** (CLAUDE.md, context economy; DEC-59). A session woken after
+   its prompt cache has lapsed (an hour) reads its whole context again at full price, and
+   every turn of a large session re-reads it all even from the cache. Before launching a run
+   longer than the cache lasts, either hand off (the steps after the run written into
+   `docs/HANDOFF.md`, the session cleared, a fresh one finishing from it), or, when the steps
+   after it need this session's context and it is small, wait warm:
+   `python scripts/progress.py wait <job>` as a background task returns at the run's end or
+   after 50 minutes (`--max`, seconds; exit 0 done, 1 failed or lost, 3 still running), and
+   is re-armed at once, with no other work, while the run goes on. In a chain (below) the
+   coordinator waits, not a part.
+
+## Chains of parts: a fresh subagent per part (DEC-59)
+
+A chain of tasks longer than one session should carry runs as parts, each a fresh subagent,
+the main session a lean coordinator (the owner asked for subagents per part, 2026-12-01; the
+system prompt otherwise says not to spawn agents unasked).
+
+- **The plan** is a section of `docs/HANDOFF.md`, "Chain <name>": numbered parts, each with a
+  checkbox, its goal, its first steps as commands, where its results go; a "Notes" list that
+  each part extends for the next. The coordinator keeps in its context only the plan and
+  each part's report.
+- **A part** is one `general-purpose` subagent (the Agent tool, in the background) with this
+  prompt and nothing more:
+  > Chain <name>, part <k>: read docs/HANDOFF.md's chain section and do part <k> only; the
+  > checks CLAUDE.md requires; commit (never push); update the handoff (tick part <k>, notes
+  > for the next); where the chain section's rules differ from this prompt, they win; reply
+  > in at most 150 words ending with one line
+  > `status: continue | run <job> -- <command> | review | blocked: <question>`.
+
+  CLAUDE.md is in a subagent's context from its start (the dry run, 2026-12-01), so the
+  prompt need not point to it. A part's cost is about 50 000 tokens of context, nearly all
+  the fixed start read from the cache.
+- **A run** longer than a few minutes is never waited on by a part: it prepares everything
+  and returns `run <job> -- <command>` (the command a `progress.py run` line). The
+  coordinator launches it as its own background task (it must outlive the part), waits at no
+  token cost (the task's notification at its end; past the cache's hour, `progress.py wait
+  <job>` re-armed), then spawns the next part, which reads the results.
+- **The status line:** `continue`, the next part at once; `run`, as above; `review` or
+  `blocked`, stop, with the part's summary or question as the chat's last message (not
+  cleared: the owner reads it there).
+- **Weigh each step:** the coordinator does a trivial one itself (a status check, a one-line
+  fix); a part may take a short follow-up step in its own context when it needs that
+  context; a fresh agent when the next step is independent of the current context or that
+  context is large. Every agent's fixed start (the system prompt, the tools, CLAUDE.md) is
+  the same each time and mostly read from the cache.
+- **A usage limit:** `~/.claude/tools/watch_limit.py`, a background task of the coordinator,
+  wakes it at the reset; it spawns the interrupted part again (the handoff and `git status`
+  say where it stopped).
+- **Guards:** at most 25 parts a chain; before each spawn the coordinator checks
+  `target/relay/STOP` (the owner's brake: any file there stops the chain with a report); a
+  part that fails twice (no status line, or its checks failing) becomes `blocked`.
+- **The log, at no token cost:** hooks (`.claude/settings.json`, `scripts/hooks/relay.py`)
+  append each finished subagent's transcript and each cleared session's to
+  `target/relay/<date>.md`, rendered by `scripts/transcript_log.py` (the prompts, the
+  assistant's text, each tool call summarized with its result cut to 20 lines, the tokens:
+  the context at the end, the cache's reads and writes, the output). After `/clear` the
+  SessionStart hook prints the handoff's Start section into the new context, so "continue"
+  suffices. A hook never fails the session (its errors: `target/relay/hook-errors.log`).
+  Claude Code reads the project's settings from the folder the session started in, and
+  reloads them while it runs: a session started in the main checkout and working in a
+  worktree gets the hooks once they are in the main checkout's `.claude/settings.json`; the
+  hook then runs the scripts of the checkout it is called in (`git rev-parse`), else of the
+  main one.
 
 ## Chunks: never more than an hour of work at risk
 

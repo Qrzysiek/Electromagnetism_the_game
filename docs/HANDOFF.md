@@ -2,17 +2,152 @@
 
 Read this instead of the previous sessions' transcripts. Project rules: `CLAUDE.md`; the
 self-field plan and its log: `docs/DARWIN.md` §4–5; the metals' plan: `docs/DRUDE.md`
-"Implementation plan"; decisions: `docs/DECISIONS.md` (DEC-58 the latest).
+"Implementation plan"; decisions: `docs/DECISIONS.md` (DEC-59 the latest).
 
 Levels are named here, not numbered: the numbers move when a level is added (the Corbino
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
 quoted (#34, #61) are a past session's list, kept as labels only.
 
-## Start here (2026-12-01, night, later: the GPU's atan found and replaced)
+## Start here (2026-12-01, night): coordinate "Chain sweep" (a fresh session)
 
-**State.** Committed on `worktree-tubes-next` after `1ec650d`, not pushed (the owner pushes
-or gives leave): seven commits past `origin/main`. Game crate and documents only;
-`affected.py` selects no heavy test.
+**The chain workflow is built and committed** (DEC-59's history, 2026-12-01 evening; the
+protocol: `docs/PROGRESS.md`, "Chains of parts"). This session is the chain's coordinator:
+keep only this section and the parts' reports in context. For each part below whose box is
+empty, in order: check `target/relay/STOP` (present: stop and report); spawn one
+`general-purpose` subagent in the background (Agent tool) with exactly this prompt, `<k>` the
+part's number:
+
+> Chain sweep, part <k>: read docs/HANDOFF.md's chain section and do part <k> only; the
+> checks CLAUDE.md requires; commit (never push); update the handoff (tick part <k>, notes
+> for the next); where the chain section's rules differ from this prompt, they win; reply in
+> at most 150 words ending with one line
+> `status: continue | run <job> -- <command> | review | blocked: <question>`.
+
+Then act on its status line: `continue`, the next part; `run <job> -- <command>`, launch the
+command as your own background task (Bash, `run_in_background`), wait for its notification
+(past 50 minutes, `python scripts/progress.py wait <job>` in the background, re-armed), then
+the next part; `review` or `blocked`, stop with the part's summary or question as your last
+message. A part that fails twice (no status line, or its checks failing) is `blocked`. Do a
+trivial step yourself rather than spawn. If the session hits a usage limit, start
+`~/.claude/tools/watch_limit.py` in the background; at the reset spawn the interrupted part
+again.
+
+Facts for the coordinator: the hooks log each part's transcript to
+`target/relay/<date>.md` (no tokens; Claude Code reads the hooks from the main checkout's
+`.claude/settings.json`, now an **untracked copy** of this branch's file: delete it before
+merging this branch into `main`, or git refuses the merge). The parts' reports arrive as
+messages from the agent; the log is for the owner.
+
+### Chain sweep
+
+Rules for every part: the work is in the worktree `worktree-tubes-next`; details, commands
+and the method in "The sweep's follow-up" below and DEC-58's history; never push (the
+owner's leave); never wait on a run longer than about 5 minutes (prepare it and hand it
+back as `run <job> -- <command>`, a `python scripts/progress.py run <job> --total N --each S
+--match "<regex>" -- <command>` line, estimate per item and in total in the report); before
+committing, the checks `python scripts/affected.py note` names, its output in the commit
+message, the co-author lines of the history.
+
+- [ ] **Part 1. What redraws a tube map at a held time.** The sweep (`display-audit-times`,
+  ended 16:10) found no pixel over the range, but 18 reports are errors, "the map kept
+  changing" (`crates/game/src/audit.rs`, stage 3: the map redrawn after its readback was
+  asked for, 60 times running), all tube maps at the later times (0.667, 1) of Field-tuned
+  damping, Lock-in Hall, Thermal noise and others (the list: `python
+  scripts/display_audit.py report`). Find what keeps redrawing at a held time short of the
+  run's end (log `Game::map_generation`'s increments and their cause, e.g.
+  `EM_MAPS=potential EM_TIME=verify EM_TIMES=0.667` on Thermal noise: a field snapshot that
+  keeps arriving, or the stream?), fix it, and confirm on one level by hand. Then commit
+  the uncommitted sweep work with the fix (`audit.rs`, `capture.rs`, `potential.rs`,
+  `potential.wgsl`, `radiation.wgsl`, `display_audit.py` and its test, PHYSICS.md,
+  docs/TOOLS.md, CLAUDE.md's "and whenever it shows", DECISIONS.md's DEC-58 and DEC-50
+  history, the playbook's P-19 lines; checks: fmt, clippy, `cargo test -p game`, mypy,
+  pytest). Hand back the rerun of the levels with errors (`display_audit.py run
+  --only=<level>` for each, or the whole sweep if the fix invalidates the runner's ledger:
+  say which and why) as `run display-audit-rerun -- …`.
+- [ ] **Part 2. The sweep's numbers.** `python scripts/display_audit.py report`: no errors
+  and no pixel over expected (Self-inductance's potential map at most 0.27, its meter 0.15).
+  Anything over: `blocked` with its report (`target/display_audit/<name>.json`,
+  `worst_pixel`). Clean: `python scripts/measured.py update`, `measured.py check` (no
+  differences), `python scripts/physics_pdf.py`; in DEC-58's history (2026-12-01, day)
+  replace the sentence "The sweep with all of it (907 captures, ~1 h 45 min) ran at the
+  commit; its numbers follow (HANDOFF.md)." with the totals (field views, particle maps,
+  tube maps and meters: how many with pixels over, the worst); in docs/TOOLS.md's sweep
+  paragraph the measured durations (`target/progress/display-audit-times.log`, the
+  runner's ledger). Commit; update the Start section (the next: the rest of the audit list,
+  the session of 2026-11-29 below); status `review` (pushing needs the owner's leave).
+
+Notes (each part adds a line for the next):
+
+## The sweep's follow-up (2026-12-01, afternoon: every tube map at three times; the rectangles' multipoles)
+
+(Its next steps are now Chain sweep's parts, in the Start section above.)
+
+**State.** `main` = `origin/main` = `24d3fd1` (the seven commits pushed by the owner's leave).
+In the worktree `worktree-tubes-next`, **uncommitted** (meant as one commit once the sweep
+below is in): `audit.rs` (`EM_TIMES`, `audit_times`; the meter's restart at each time),
+`capture.rs` (`capture_time`), `potential.wgsl` (`atan2_acc`; the segment's field and the
+panels' β as one angle; `rect_series_rel`, `rect_closed_rel`, `rect_potential_rel`: the
+background rectangles by multipoles), `radiation.wgsl` (the panels' β, `atan_acc`,
+`atan2_acc`), `potential.rs` (the f32 emulation mirrored; tests
+`the_shaders_atan_is_accurate_to_f32`, `a_difference_of_atans_is_one_angle`,
+`rectangles_sum_by_their_multipoles`), `scripts/display_audit.py` (`TUBE_TIMES`, reports
+`<level>.<map>@<time>-map|meter.json`, unplanned reports left out of the summary, the
+estimate from the items), `scripts/progress.py` (`wait`, test `test_progress_wait.py`);
+CLAUDE.md (context economy; "and whenever it shows"), docs/PROGRESS.md (step 5),
+docs/DECISIONS.md (DEC-58's history 2026-12-01 day and open item 6 resolved, DEC-50's
+history, DEC-59 new), PHYSICS.md (the rectangles' method, the audit at three times),
+docs/TOOLS.md (`EM_TIMES`), the playbook (P-19's line, P-20 new). Checks passed on this
+state: `cargo fmt`, `cargo clippy --workspace`-equivalent for game (`-p game --all-targets`),
+`cargo test -p game` (33 passed), mypy, pytest (60 passed); `affected.py note` (saved in
+`target/scratch/affected_times.txt`): no heavy test.
+
+**Running:** the whole display audit with this binary, job `display-audit-times` (907
+captures, 1573 reports, ~1 h 45 min from 15:05; `python scripts/progress.py status`).
+
+**The sweep ended (16:10):** no pixel over the range anywhere: field views 0 of 342 M pixels,
+particle maps 0 of 196 (worst 0.107), tube maps 0 of 516 (worst 0.78), meters 0 of 198
+(worst 0.31). But 18 reports are errors, "the map kept changing" (`audit.rs`, stage 3: the
+map redrawn after its readback was asked for, 60 times running), all tube maps at the later
+times (0.667, 1) of Field-tuned damping, Lock-in Hall, Thermal noise and others (the list:
+`python scripts/display_audit.py report`). Not seen before the times: at a held time short of
+the run's end something keeps redrawing the map (`Game::map_generation`: a field snapshot
+that keeps arriving, or the stream?). First find what redraws (log `map_generation`'s
+increments and their cause at such a time, e.g. `EM_MAPS=potential EM_TIME=verify
+EM_TIMES=0.667` on Thermal noise), fix it, rerun only those (`display_audit.py run
+--only=<level>`), then continue with step 3. Its summary counted the 18 errors among the
+field views' "views over" (18 of 663): don't `measured.py update` before they are gone.
+
+**Next, first (a fresh session; nothing here needs the last session's context):**
+1. `python scripts/progress.py wait display-audit-times` until it says done (exit 0) or
+   failed (1: the report lists what showed). If it says lost (the sweep's process ended
+   with the old session), run the same sweep again under the wrapper:
+   `python scripts/progress.py run display-audit-times --total 907 --each 7 --match "^\[\d+/\d+\] " -- python scripts/display_audit.py run --jobs 4`;
+   the runner's ledger keeps every finished capture, and only the rest run. Then `python scripts/display_audit.py report`
+   (each line: a view or map with pixels over the range). Expected from the targeted runs:
+   none; Self-inductance's potential map at most 0.27 at five times, its meter 0.15.
+2. Anything over: open its report (`target/display_audit/<name>.json`, `worst_pixel`) and
+   follow DEC-58's history (2026-12-01, day) for the method: the readback's unused channels
+   for the potential's parts (scratch edit to the audit pass), second differences pixel to
+   pixel to find the noisy part.
+3. `python scripts/measured.py update` (writes the sweep's totals into PHYSICS.md:
+   `display_audit_*`, `display_audit_map_*`, `display_audit_tube_map_*`,
+   `display_audit_meter_map_*`), then `python scripts/measured.py check` (no differences)
+   and `python scripts/physics_pdf.py`.
+4. Write the sweep's results into DEC-58's history entry (2026-12-01, day): replace its last
+   sentence "The sweep with all of it (907 captures, ~1 h 45 min) ran at the commit; its
+   numbers follow (HANDOFF.md)." with the totals (field views, particle maps, tube maps and
+   meters: how many with pixels over, worst), and into docs/TOOLS.md's sweep paragraph the
+   measured durations (`--only=tube-maps`, `--only=-m`, the whole sweep; from
+   `target/progress/display-audit-times.log` and the runner's ledger).
+5. Commit everything as one commit (its message: the change, then the saved `affected.py`
+   note; the co-author lines), and update this Start section. Pushing needs the owner's
+   leave.
+
+Then the rest of the audit list (the session of 2026-11-29 below).
+
+## The session of 2026-12-01, night, later: the GPU's atan found and replaced
+
+**State.** Committed as `24d3fd1`, pushed by the owner's leave (2026-12-01).
 
 **Done (DEC-58's open item 6, mostly; its history, 2026-12-01, night, later).** The speckle
 on Self-inductance's potential map at other times was the GPU's atan (WGSL allows 4096 ULP):
@@ -23,13 +158,9 @@ t = 16.98 to 19.98: none over (at most 0.69); its electric map at most 0.04; its
 pixels over (at most 1.14, from 480). The logs of ratios near 1 tried first: no effect,
 reverted.
 
-**Next, first:** the maps' sweep with this binary, `python scripts/display_audit.py run
---only=-m` (about 50 min: 196 particle maps, 33 tube captures, 33 meters; the quotes in
-PHYSICS.md then by `measured.py update`). Then: the meter's 3 pixels (Self-inductance,
-potential, at most 1.14); the class's other places (atan in `tube_field`'s segment term, the
-electrode panels' β terms, `radiation.wgsl`; every elementary function whose result enters a
-cancelling sum); the sweep at several times a level (`EM_TIMES` beside `EM_MAPS`, DEC-50's
-history). Then the rest of the audit list (the session of 2026-11-29 below).
+**Its next steps:** done the next session (the Start section above): the sweep (tube maps
+0 of 178 at the end, worst 0.37; the meter's 3 pixels), the meter's pixels (the rectangles'
+closed form), the class's other places (one angle), the sweep at three times.
 
 ## The session of 2026-12-01, night: the meter's averages read back too
 

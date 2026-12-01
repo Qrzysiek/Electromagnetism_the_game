@@ -1,0 +1,39 @@
+{
+  "hooks": {
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "r=\"$(git rev-parse --show-toplevel 2>/dev/null)\"; [ -f \"$r/scripts/hooks/relay.py\" ] || r=\"$CLAUDE_PROJECT_DIR\"; [ -f \"$r/scripts/hooks/relay.py\" ] && python \"$r/scripts/hooks/relay.py\" subagent-stop; exit 0",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "matcher": "clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "r=\"$(git rev-parse --show-toplevel 2>/dev/null)\"; [ -f \"$r/scripts/hooks/relay.py\" ] || r=\"$CLAUDE_PROJECT_DIR\"; [ -f \"$r/scripts/hooks/relay.py\" ] && python \"$r/scripts/hooks/relay.py\" session-end; exit 0",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "r=\"$(git rev-parse --show-toplevel 2>/dev/null)\"; [ -f \"$r/scripts/hooks/relay.py\" ] || r=\"$CLAUDE_PROJECT_DIR\"; [ -f \"$r/scripts/hooks/relay.py\" ] && python \"$r/scripts/hooks/relay.py\" session-start; exit 0",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

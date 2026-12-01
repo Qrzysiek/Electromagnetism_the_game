@@ -17,6 +17,12 @@
         estimate, ETA, its log's last line (read-only); --all: finished ones too
     python scripts/progress.py estimate <level.json> [--refine N]
         a metal tube level's run to its goals' end: carriers, steps, estimated seconds
+    python scripts/progress.py wait <job> [--max S]
+        returns at the job's (or chain's) end or after S seconds (default 3000), whichever
+        comes first, with a line saying which: exit 0 done, 1 failed or lost, 3 still
+        running. A session waiting on a run longer than its prompt cache lasts (an hour) runs
+        it in the background and re-arms it at once while the run goes on, so that it wakes
+        with its context still cached (CLAUDE.md, long computations; DEC-59)
 
 The counts are read from the logs whenever the status is asked for, so a status is right
 even if the wrapper stopped.
@@ -259,6 +265,42 @@ def status(args):
     print("\n".join(lines))
 
 
+def job_state(job: str) -> tuple[str | None, dict | None]:
+    """A job's or chain's state ("lost" for one whose process ended without recording its
+    end) and its record; (None, None) without one."""
+    for path in (job_path(job), os.path.join(DIR, f"{job}.chain.json")):
+        try:
+            with open(path, encoding="utf-8") as f:
+                info = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            continue
+        state = info.get("state")
+        if state == "running" and not alive(info.get("pid")):
+            state = "lost"
+        return state, info
+    return None, None
+
+
+def wait(job: str, max_seconds: float, every: float = 20.0) -> int:
+    """Waits for the job's end or `max_seconds`, whichever comes first: 0 done, 1 failed, lost
+    or unknown, 3 still running."""
+    deadline = time.time() + max_seconds
+    while True:
+        state, info = job_state(job)
+        if state != "running":
+            last = measure(info)[2] if info and "log" in info else ""
+            print(f"{job}: {state or 'no such job'}" + (f"; its log's last line: {last}" if last else ""),
+                  flush=True)
+            return 0 if state == "done" else 1
+        left = deadline - time.time()
+        if left <= 0:
+            done = measure(info)[0] if info and "log" in info else 0
+            total = (info or {}).get("total")
+            print(f"{job}: still running ({done}/{total or '?'}); wait again", flush=True)
+            return 3
+        time.sleep(min(every, left))
+
+
 def estimate(args):
     lvl = json.load(open(args.level, encoding="utf-8"))
     t = lvl.get("tube")
@@ -312,6 +354,10 @@ def main():
     e = sub.add_parser("estimate")
     e.add_argument("level")
     e.add_argument("--refine", type=int)
+    t = sub.add_parser("wait")
+    t.add_argument("job")
+    # 50 minutes: the session's prompt cache lasts an hour.
+    t.add_argument("--max", type=float, default=3000.0)
     # The command follows the first "--" (argparse's remainder took the options too).
     argv = sys.argv[1:]
     cmd = []
@@ -332,6 +378,8 @@ def main():
         watch(args)
     elif args.what == "status":
         status(args)
+    elif args.what == "wait":
+        sys.exit(wait(args.job, args.max))
     else:
         estimate(args)
 

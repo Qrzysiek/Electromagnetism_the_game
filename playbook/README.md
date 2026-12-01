@@ -7,7 +7,7 @@ project, extracted so another repository can start with it:
   for any repository, B for numerical or scientific code, C for a Rust workspace, D for an
   interactive simulation or educational game, and E for Claude Code on Windows.
 - [`DECISIONS.md`](DECISIONS.md): the process and tooling decisions behind those rules
-  (P-0 to P-19). Each gives the choice, why it was made, what was turned down, and what to
+  (P-0 to P-20). Each gives the choice, why it was made, what was turned down, and what to
   adapt. Most rules came from a failure here, and the entry says which.
 
 The game's own decisions (its physics, levels and display) stay in `docs/DECISIONS.md`.
@@ -37,10 +37,11 @@ here in the same commit (DEC-38).
 | File | What it does | What to adapt |
 |---|---|---|
 | `scripts/runner.py` (+ `scripts/tests/test_runner.py`) | runs many independent items, N at a time, with a ledger keyed by their inputs; pause, resume, skip and stop while running; a hang stops the job (P-8) | nothing |
-| `scripts/progress.py` | wraps a long run with a progress count, ETA and chunk chains; `status` for `/progress` (P-8) | drop or rewrite `estimate` (this game's cost model) |
+| `scripts/progress.py` | wraps a long run with a progress count, ETA and chunk chains; `status` for `/progress` (P-8); `wait`, a session's wait on a run within its prompt cache (P-20) | drop or rewrite `estimate` (this game's cost model) |
 | `scripts/measured.py` (+ `test_measured.py`) and `measured()` in `crates/physics/tests/common/mod.rs` | writes test-measured numbers into marked spots in the documents (P-6) | its list of documents; the helper in the tests' language |
 | `scripts/cleanup.py` (+ `test_cleanup.py`) | reports disk use; deletes leftovers, over-cap builds, stale caches and old uncited scratch (P-14) | `KNOWN`, `CAPS`, the rebuild after a cap, the run-cache rule |
 | `scripts/affected.py` (+ `test_affected.py`, `test_selection.py`) | selects the heavy tests by their inputs (the engine's code without comments or unit tests, the build, each item's data and golden value), runs them, names each commit's checks and writes its change note (P-7) | Rust- and project-specific: the engine's crates, the heavy test program, the sample's file; in another language, reuse the design |
+| `scripts/transcript_log.py`, `scripts/hooks/relay.py` (+ `test_transcript_log.py`), `.claude/settings.json` | a chain's log at no token cost: hooks append each finished subagent's transcript and each cleared session's as Markdown to `target/relay/<date>.md`; after `/clear` the handoff's Start section printed into the new context (P-20) | the handoff's path and its Start heading |
 | `mypy.ini`, `pytest.ini` | type checks and tests for the scripts (P-9) | nothing |
 | `rust-toolchain.toml`, `deny.toml`, `clippy.toml`, `.config/nextest.toml` | pinned toolchain, dependency hygiene, deterministic math (P-10, P-12) | versions; the disallowed list fits any deterministic f64 code |
 | `.claude/skills/progress/SKILL.md` | `/progress`, a read-only report of the long runs | nothing |
