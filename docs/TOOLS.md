@@ -19,7 +19,7 @@ in its own window, saves a screenshot of it and exits.
       [EM_MAP_AT=<frame:map,...>] [EM_LEVEL_AT=<frame:level,...>] [EM_MINIMIZE=1]
       [EM_FRAME=<n>] [EM_WAIT=1] [EM_SPHERE_TEST=1] [EM_MODEL=1] [EM_REALITY=1] [EM_SCALES=1]
       [EM_TIMING=1] [EM_AUDIT=<report.json>] [EM_AUDIT_PIXELS=<n>] [EM_AUDIT_KEEP=1]
-      [EM_MAPS=<map,...>] [EM_AUDIT_SCALE=<factor>]
+      [EM_MAPS=<map,...>] [EM_AUDIT_SCALE=<factor>] [EM_AUDIT_METER_LAST=<n>]
       target/.../game
 
 The screenshot is taken at frame `EM_FRAME` (default 120; the game runs at several hundred
@@ -93,13 +93,20 @@ picture shown (`TubeRun::field_at`, as the probe sums it: every segment and ever
 directly, 2 to 8 s a map on 16 threads), the grid's samples interpolated bilinearly in f64,
 each glowing particle's Gaussian. The electric map is measured on its own colour scale (linear
 in log |E| over its decades, `potential::Shade::Log`), a grid map by its colour
-(`potential::grid_shows`), the glow by its mix (`glow_shows`).
+(`potential::grid_shows`), the glow by its mix (`glow_shows`). With the meter on
+(`EM_TAU=<τ>`, the potential and electric maps) the audit first steps it: it holds the time
+at `t − 3h`, `t − 2h`, `t − h`, `t` (`h` = τ/2; the first going back restarts the meter), one
+picture each, which `update_map` records with their weights (`Game::meter_steps`), then reads
+the meter's own textures back against the same recursion over the same pictures in f64.
+`EM_AUDIT_METER_LAST=<n>` takes only the last n of them (1: the instant alone), to show the
+comparison tells the meter's average from it.
 
 `python scripts/display_audit.py run [--only <part of a name>] [--time T]` runs it on every
 particle level's views (each map with B_z, |E| and, at finite c, the energy flow; the
 radiation alone; a beam's part left out by the model) and its potential and magnetic maps
 (`--only=-map` those alone, about 10 min), and every tube level's maps (one capture a level,
-20 s to 4 min; `--only=tube-maps` those alone, about 25 min), through `runner.py` (job
+20 s to 4 min; `--only=tube-maps` those alone, about 25 min) and its meter's (`tube-meter`,
+τ = 2; `--only=-m` every map and meter, about 45 min), through `runner.py` (job
 `display-audit`; a rerun after a change runs only the views whose game or level changed),
 2 to 9 s a view (an electrode level's total view about 20), ~650 views in about 18 min at 4
 at a time, the display kept on (a display that powered off closed the captures' windows,

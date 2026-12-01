@@ -41,6 +41,16 @@ pub(super) fn update_map(
             && m.params.average.x > 0.5
         {
             m.params.average.z = 1.0;
+            // The audit's record: the meter starts again from the last picture.
+            if let Some((last, _)) = game.meter_steps.pop() {
+                game.meter_steps = vec![(
+                    last,
+                    average::Step {
+                        w: 1.0,
+                        reset: true,
+                    },
+                )];
+            }
             if let Some(meter) = game.map_average.images.as_mut()
                 && meter.size != size
             {
@@ -138,6 +148,15 @@ pub(super) fn update_map(
         (None, None)
     };
     let step = averaged.as_ref().map(|(_, s)| *s);
+    // The map audit's record of the meter's steps since its restart (`audit.rs`).
+    if audit::active()
+        && let Some((picture, step)) = &averaged
+    {
+        if step.reset {
+            game.meter_steps.clear();
+        }
+        game.meter_steps.push((picture.clone(), *step));
+    }
     let level = &game.editor.level;
     let bounds = level.bounds();
     if let Ok(mut t) = transforms.get_mut(quad.entity) {

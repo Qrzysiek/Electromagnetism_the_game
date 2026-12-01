@@ -134,6 +134,10 @@ pub(super) fn dev_capture(
     }) {
         game.anim_time = t;
     }
+    // The map audit's steps of a meter (`audit.rs`): the times it holds.
+    if let Some(t) = audit::held_time() {
+        game.anim_time = t;
+    }
     // A zoom on the board's centre (tube levels: 1 the whole board).
     if let Some(z) = std::env::var("EM_ZOOM")
         .ok()

@@ -33,7 +33,7 @@
 //! from textures, against the f64 values at every pixel shown).
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
@@ -618,6 +618,27 @@ static MAP_DATA: [Mutex<Option<Taken>>; 2] = [const { Mutex::new(None) }; 2];
 /// A readback and the attempt that took it.
 type Taken = (u32, Vec<u8>);
 
+/// The time the map audit holds the animation at (`f64` bits; NaN: none, `EM_TIME`'s): the
+/// meter's steps (`dev_map_audit`).
+static HELD: AtomicU64 = AtomicU64::new(f64::NAN.to_bits());
+
+/// The time the map audit holds the animation at, if any (`dev_capture` shows it).
+pub(super) fn held_time() -> Option<f64> {
+    let t = f64::from_bits(HELD.load(Ordering::Relaxed));
+    (!t.is_nan()).then_some(t)
+}
+
+/// The meter's steps the audit drives: a restart and then steps of `τ/2` to the time shown.
+const METER_STEPS: usize = 4;
+
+/// Whether the map audited is a tube level's averaged per pixel on the GPU (the meter on, the
+/// potential or electric map: `average.rs`).
+fn metered(game: &Game) -> bool {
+    game.editor.level.is_tube()
+        && game.map_tau > 0.0
+        && matches!(game.map, Some(MapMode::Potential | MapMode::Electric))
+}
+
 /// Whether the capture's map is one the map audit checks (`dev_map_audit`) instead of the
 /// radiation views' audit (`dev_audit`): a particle level's potential or magnetic map, any
 /// map of a tube level.
@@ -644,6 +665,9 @@ pub(super) struct MapAuditState {
     attempt: u32,
     /// The map audited: its place in `audit_maps`.
     map: usize,
+    /// The meter's steps driven so far, and the time shown (the last step's).
+    k: usize,
+    t_end: f64,
 }
 
 /// The maps a capture audits in turn (`EM_MAPS`: their capture names, as `EM_MAP`'s,
@@ -721,6 +745,8 @@ pub(super) fn dev_map_audit(
         .replace("{map}", &name);
     let level = game.editor.level.name.clone();
     let fail = |e: &str| format!("{{\"level\": {level:?}, \"kind\": \"map\", \"error\": {e:?}}}\n");
+    // A meter's average is read from its own textures, which the audit leaves bound.
+    let meter = metered(&game);
     // The report written: the next map, or the exit after the last.
     let next = |state: &mut MapAuditState, game: &mut Game, exit: &mut MessageWriter<AppExit>| {
         *SHOTS[1].lock().expect("not poisoned") = None;
@@ -731,6 +757,7 @@ pub(super) fn dev_map_audit(
             state.frames = 0;
             state.tries = 0;
             state.attempt += 1;
+            state.k = 0;
         } else {
             state.stage = 4;
             exit.write(AppExit::Success);
@@ -747,8 +774,18 @@ pub(super) fn dev_map_audit(
                 images.add(average::meter_image(size)),
             ]);
         }
-        state.stage = 1;
+        // A meter: first its steps (stage 5), the time shown their last.
+        state.stage = if meter { 5 } else { 1 };
         state.frames = 0;
+        state.k = 0;
+        // Past the run's last frame the picture is that frame, at its own time (Self-inductance:
+        // its step does not divide its end, 20, and the steps waited for a picture at 20).
+        let last = game
+            .tube_preview
+            .as_ref()
+            .and_then(|v| v.run.frames.last())
+            .map_or(f64::INFINITY, |f| f.t);
+        state.t_end = game.anim_time.min(last);
     }
     let Some([field, marks]) = state.images.clone() else {
         return;
@@ -756,15 +793,44 @@ pub(super) fn dev_map_audit(
     // Each frame the textures and the pass's flag (a redraw of the map's parameters drops
     // them; this runs after it, `update_map`).
     if let Some(mut m) = materials.get_mut(&quad.material) {
-        m.average_out = field.clone();
-        m.glow_out = marks.clone();
+        if !meter {
+            m.average_out = field.clone();
+            m.glow_out = marks.clone();
+        }
         m.params.average.w = match state.stage {
             1 => 2.0,
-            2 | 3 => 1.0,
+            2 | 3 if !meter => 1.0,
             _ => 0.0,
         };
     }
     match state.stage {
+        5 => {
+            // The meter restarted at `t_end − (K − 1) h`, then stepped by `h` to `t_end`, each
+            // step one picture (`update_map` records it in `Game::meter_steps`).
+            #[allow(clippy::cast_precision_loss)]
+            let h = (0.5 * game.map_tau).min(state.t_end / METER_STEPS as f64);
+            #[allow(clippy::cast_precision_loss)]
+            let at = |k: usize| state.t_end - (METER_STEPS - 1 - k) as f64 * h;
+            let t = at(state.k);
+            HELD.store(t.to_bits(), Ordering::Relaxed);
+            let near = |a: f64, b: f64| (a - b).abs() <= 1e-9 * (1.0 + b.abs());
+            let reached = game
+                .meter_steps
+                .first()
+                .is_some_and(|(f, s)| s.reset && near(f.t, at(0)))
+                && game.meter_steps.last().is_some_and(|(f, _)| near(f.t, t));
+            state.frames += 1;
+            if reached {
+                state.k += 1;
+                state.frames = 0;
+                if state.k == METER_STEPS {
+                    state.stage = 1;
+                }
+            } else if state.frames > 600 {
+                let _ = std::fs::write(&path, fail("the meter never stepped"));
+                next(&mut state, &mut game, &mut exit);
+            }
+        }
         1 => {
             state.frames += 1;
             if state.frames == SETTLE {
@@ -801,7 +867,14 @@ pub(super) fn dev_map_audit(
                 }
                 state.generation = game.map_generation;
                 let attempt = state.attempt;
-                for (k, image) in [field, marks].into_iter().enumerate() {
+                // A meter's: the textures its last step wrote (`maps.rs`, `bind_meter`).
+                let read = match (meter, game.map_average.images.as_ref()) {
+                    (true, Some(m)) => {
+                        [m.field[1 - m.parity].clone(), m.glow[1 - m.parity].clone()]
+                    }
+                    _ => [field, marks],
+                };
+                for (k, image) in read.into_iter().enumerate() {
                     commands.spawn(Readback::texture(image)).observe(
                         move |done: On<ReadbackComplete>, mut commands: Commands| {
                             let mut slot = MAP_DATA[k].lock().expect("not poisoned");
@@ -878,6 +951,10 @@ struct MapReference<'a> {
     values: Box<dyn Fn(physics::DVec3) -> MapValues + Sync + 'a>,
     measure: Box<Measure<'a>>,
     view: String,
+    /// Read from a meter's textures, `(φ, E_x, E_y, 0)` and the glow's `(neg, pos, 0, 0)`,
+    /// which it writes at every pixel of the map; else the audit's, `(φ, B, E_x, E_y)` and
+    /// `(1, neg, pos, 0)` (the 1 marks a pixel written).
+    meter: bool,
 }
 
 /// The reference of the map shown: a tube level's (`tube_reference`) or a particle level's
@@ -900,7 +977,19 @@ fn map_reference<'a>(
                 shown.mode
             ));
         }
-        Ok(tube_reference(&view.run, shown, params))
+        let steps = if metered(game) {
+            let s = &game.meter_steps;
+            if !s.first().is_some_and(|(_, st)| st.reset)
+                // The last step's picture is the one recorded with the map (the same frame).
+                || !s.last().is_some_and(|(f, _)| f.t.to_bits() == shown.frame.t.to_bits())
+            {
+                return Err("the meter's steps were not recorded from its restart".to_string());
+            }
+            Some(s.as_slice())
+        } else {
+            None
+        };
+        Ok(tube_reference(&view.run, shown, steps, params))
     } else {
         let shown = game.map_shown.as_ref().ok_or("no map shown")?;
         Ok(particle_reference(shown, mode, params))
@@ -983,6 +1072,7 @@ fn particle_reference<'a>(
             worst
         }),
         view,
+        meter: false,
     }
 }
 
@@ -991,11 +1081,14 @@ fn particle_reference<'a>(
 /// its unit (`grid_shows`); and the particles' glow where it is drawn. The CPU's values:
 /// the run's own field at the picture shown (`TubeRun::field_at`: every segment exactly,
 /// every particle as the probe sums them), the grid's samples interpolated in f64, the
-/// glow's Gaussians of every particle outside the metals within its cut.
-#[allow(clippy::cast_possible_truncation)]
+/// glow's Gaussians of every particle outside the metals within its cut. With the meter's
+/// `steps` (its pictures and weights since its restart), their average as the meter forms it,
+/// `ā ← ā + w (a − ā)`, each picture's values in f64.
+#[allow(clippy::cast_possible_truncation, clippy::too_many_lines)]
 fn tube_reference<'a>(
     run: &'a level::tube::TubeRun,
     s: &'a potential::TubeMapShown,
+    steps: Option<&'a [(level::tube::TubeFrame, average::Step)]>,
     p: &potential::PotentialParams,
 ) -> MapReference<'a> {
     let glow = p.glow.z > 0.5;
@@ -1006,20 +1099,21 @@ fn tube_reference<'a>(
     // The particles that glow (outside the metals: the map's first group), by their cells
     // (an index: a particle glows to `3/√gx` from it, the cut).
     let reach = 3.0 / gx.max(1e-30).sqrt() + 0.5 * map_cells::CELL;
-    let free: Vec<FreeCell> = if glow {
-        map_cells::MapCells::new(run, &s.frame)
-            .free
-            .cells
-            .into_iter()
-            .map(|c| (c.centre, c.particles))
-            .collect()
-    } else {
-        Vec::new()
+    let free = |frame: &level::tube::TubeFrame| -> Vec<FreeCell> {
+        if glow {
+            map_cells::MapCells::new(run, frame)
+                .free
+                .cells
+                .into_iter()
+                .map(|c| (c.centre, c.particles))
+                .collect()
+        } else {
+            Vec::new()
+        }
     };
-    let values = move |x: physics::DVec3| {
-        let v = s.values(run, x);
+    let sums = move |free: &[FreeCell], x: physics::DVec3| {
         let mut sums = [0.0_f64; 2];
-        for (centre, particles) in &free {
+        for (centre, particles) in free {
             if (x.x - centre[0]).abs().max((x.y - centre[1]).abs()) > reach {
                 continue;
             }
@@ -1031,7 +1125,63 @@ fn tube_reference<'a>(
                 }
             }
         }
-        [v[0], v[1], v[2], v[3], sums[0], sums[1]]
+        sums
+    };
+    // The pictures averaged (a meter's steps), or the picture shown alone.
+    // `EM_AUDIT_METER_LAST=<n>`: only the last n of the meter's pictures, the first of them
+    // a restart (1: the picture shown alone), to show the comparison fails where the meter
+    // does not average.
+    let last = std::env::var("EM_AUDIT_METER_LAST")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok());
+    let pictures: Vec<(Vec<FreeCell>, &level::tube::TubeFrame, average::Step)> = match steps {
+        Some(st) => {
+            let from = last.map_or(0, |n| st.len().saturating_sub(n.max(1)));
+            st[from..]
+                .iter()
+                .enumerate()
+                .map(|(k, (f, w))| {
+                    let w = if k == 0 {
+                        average::Step {
+                            w: 1.0,
+                            reset: true,
+                        }
+                    } else {
+                        *w
+                    };
+                    (free(f), f, w)
+                })
+                .collect()
+        }
+        None => vec![(
+            free(&s.frame),
+            &s.frame,
+            average::Step {
+                w: 1.0,
+                reset: true,
+            },
+        )],
+    };
+    let averaged = pictures.len();
+    let values = move |x: physics::DVec3| {
+        if s.grid.is_some() {
+            let (v, g) = (s.values(run, x), sums(&pictures[0].0, x));
+            return [v[0], v[1], v[2], v[3], g[0], g[1]];
+        }
+        let mut a = [0.0_f64; 6];
+        for (free, frame, step) in &pictures {
+            let (phi, e) = run.field_at(frame, x);
+            let g = sums(free, x);
+            let v = [phi, 0.0, e.x, e.y, g[0], g[1]];
+            if step.reset {
+                a = v;
+            } else {
+                for (a, v) in a.iter_mut().zip(v) {
+                    *a += step.w * (v - *a);
+                }
+            }
+        }
+        a
     };
     let (w32, ua32, e_ref32, unit32) = (p.phi_weight, p.u_a, p.e_ref, p.grid.w);
     let range = s.decades;
@@ -1090,8 +1240,9 @@ fn tube_reference<'a>(
         }
         worst
     };
+    let meter = steps.is_some();
     let view = format!(
-        "{:?} map t {:.4} weight {:.4e} u_a {:.4e} e_ref {:.4e} decades {} grid {} glow {glow}",
+        "{:?} map t {:.4} weight {:.4e} u_a {:.4e} e_ref {:.4e} decades {} grid {} glow {glow}{}",
         s.mode,
         s.frame.t,
         s.weight,
@@ -1105,11 +1256,17 @@ fn tube_reference<'a>(
                 g.nx, g.ny, g.t
             )
         ),
+        if meter {
+            format!(" meter: {averaged} pictures")
+        } else {
+            String::new()
+        },
     );
     MapReference {
         values: Box::new(values),
         measure: Box::new(measure),
         view,
+        meter,
     }
 }
 
@@ -1194,7 +1351,7 @@ fn compare_map(
     };
     let started = std::time::Instant::now();
     // The shader marks each pixel it wrote with 1 (the textures start undefined).
-    let marked = |i: u32, j: u32| texel(written, i, j)[0] > 0.5;
+    let marked = |i: u32, j: u32| reference.meter || texel(written, i, j)[0] > 0.5;
     let shown_px =
         |i: u32, j: u32| i < w && j < h && probe.get_pixel(i, j).0[..3] == PROBE && marked(i, j);
     let index = |i: u32, j: u32| j as usize * w as usize + i as usize;
@@ -1221,7 +1378,11 @@ fn compare_map(
         .collect();
     let gpu = |i: u32, j: u32| -> MapValues {
         let (v, m) = (texel(values, i, j), texel(written, i, j));
-        [v[0], v[1], v[2], v[3], m[1], m[2]].map(f64::from)
+        if reference.meter {
+            [v[0], 0.0, v[1], v[2], m[0], m[1]].map(f64::from)
+        } else {
+            [v[0], v[1], v[2], v[3], m[1], m[2]].map(f64::from)
+        }
     };
     // Per pixel the worst of the measures, and which.
     let checked: Vec<(u32, u32, f64, &str)> = (0..h)

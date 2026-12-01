@@ -222,6 +222,9 @@ pub struct Game {
     /// Counts the map's redraws (new parameters or sources): the map audit's readback is
     /// compared only with the map it was taken of.
     pub map_generation: u64,
+    /// A tube level's meter: the pictures it averaged since its last restart and each step
+    /// (the map audit's reference; kept only while auditing).
+    pub meter_steps: Vec<(level::tube::TubeFrame, average::Step)>,
     pub field_lines: Vec<DrawnFieldLine>,
     /// Distance between neighbouring field lines, in cells.
     pub field_line_spacing: f64,
@@ -478,6 +481,7 @@ impl Game {
             map_shown: None,
             tube_map_shown: None,
             map_generation: 0,
+            meter_steps: Vec::new(),
             field_lines: Vec::new(),
             field_line_spacing: 1.5,
             field_line_opacity: 0.2,

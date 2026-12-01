@@ -8,11 +8,41 @@ Levels are named here, not numbered: the numbers move when a level is added (the
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
 quoted (#34, #61) are a past session's list, kept as labels only.
 
-## Start here (2026-12-01, night: every tube level's maps read back from the GPU)
+## Start here (2026-12-01, night: the meter's averages read back too)
 
-**State.** Committed on `worktree-tubes-next` after `2776eaf`, not pushed (the owner pushes
-or gives leave): five commits past `origin/main`. Game crate, scripts and documents only;
+**State.** Committed on `worktree-tubes-next` after `7c7bf2e`, not pushed (the owner pushes
+or gives leave): six commits past `origin/main`. Game crate, scripts and documents only;
 `affected.py` selects no heavy test.
+
+**Done (DEC-58's open item 5; its history, 2026-12-01, night).** A tube level's meter (the
+potential and electric maps and the glow averaged per pixel on the GPU, `average.rs`) is
+checked as drawn: under `EM_AUDIT` `update_map` records the meter's steps since its restart
+(`Game::meter_steps`); the audit holds the time (`audit::held_time`) at `t − 3h` (a restart),
+`t − 2h`, `t − h`, `t` (h = τ/2), then reads back the meter's own textures against the same
+recursion over the same pictures in f64, each a direct sum at every pixel. Shown to fail:
+`EM_AUDIT_METER_LAST=1` (the instant alone) puts 373 701 of Eddy currents' 517 130 potential
+pixels over. The sweep's meters (`tube-meter`, τ = 2): 65 of 66 clean (worst 0.40);
+Self-inductance's potential meter has 480 pixels over (worst 1.83), the f32 rounding of its
+pictures themselves, found so: its plain potential map at t = 17.98 has 11 pixels over (up
+to 1.71), at 18.98 one, at the verification end (the only time the sweep takes) none. The
+drive ends at the run's last frame when the time shown lies past it.
+
+**Checks before committing:** fmt, clippy, the game's fast tier, mypy, pytest,
+measured.py check, physics_pdf.py; the meter sweep (66 maps) with the final binary; the maps'
+sweep (196 particle maps, 178 tube maps) with the binary before its last change, which
+touches only the meter's drive.
+
+**Next:** DEC-58's open item 6. (1) Find the large f32 partial sums by Self-inductance's
+board corner at t = 17.98 (`EM_MAPS=potential EM_TIME=17.9848`, the worst pixel (168, 68)
+at (0.65, 23.35): Φ off by +1.8e-3, −5.2e-4, −6.8e-4 at three neighbours): the metal's 144
+cells' multipoles far away, or the groups' reference terms (`tube_potential`), and keep
+them small as DEC-54/56 did. (2) Apply the class (DEC-50's history, night): audit several
+times a level in one capture (`EM_TIMES` beside `EM_MAPS`), so a speckle at another time
+shows. Then the rest of the audit list (the session of 2026-11-29 below).
+
+## The session of 2026-12-01, night: every tube level's maps read back from the GPU
+
+**State.** Committed as `7c7bf2e`, not pushed.
 
 **Done (DEC-58's open item 3, the tube levels' half; its history, 2026-12-01, later).** Every
 map of a tube level (potential, electric, magnetic, energy flow; with metals current and
@@ -41,11 +71,7 @@ with the final binary, unchanged (none of 196, worst 0.11).
 pytest (scripts), measured.py check, physics_pdf.py; both map sweeps with the final binary.
 The radiation views' sweep (645 views, clean) is not rerun: their code is unchanged.
 
-**Next:** DEC-58's open item 5, the meter: a tube level's maps averaged per pixel on the GPU
-(`average.rs`) are not read back; their reference is the recursion over the pictures the
-meter averaged, each a direct sum at every pixel (record the steps under `EM_AUDIT`, or have
-the audit drive a few fixed steps). Then the rest of the audit list (the session of
-2026-11-29 below: the numbers shown, single-reference physics tests).
+**Next:** DEC-58's open item 5, the meter (done next, above).
 
 ## The session of 2026-12-01, later: the particle levels' maps read back from the GPU
 

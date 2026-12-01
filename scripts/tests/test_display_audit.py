@@ -18,7 +18,8 @@ def test_levels_without_shots_have_no_field_views():
 
 def test_tube_levels_have_their_maps_in_one_capture_at_the_verification_end():
     assert display_audit.views(level(tube=True)) == [
-        ("tube-maps", {"EM_MAPS": "potential,electric,magnetic,energy", "EM_TIME": "verify"})]
+        ("tube-maps", {"EM_MAPS": "potential,electric,magnetic,energy", "EM_TIME": "verify"}),
+        ("tube-meter", {"EM_MAPS": "potential,electric", "EM_TAU": "2.0", "EM_TIME": "verify"})]
     assert display_audit.views(level(tube=True, metals=1))[0][1]["EM_MAPS"].endswith(
         ",energy,current,heat")
 

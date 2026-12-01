@@ -47,6 +47,10 @@ def load(path: str) -> dict[str, Any]:
     return level
 
 
+# The meter's time constant in the sweep (its steps half of it: a restart and three steps).
+METER_TAU = 2.0
+
+
 def tube_maps(level: dict[str, Any]) -> list[str]:
     """A tube level's maps (`main.rs` `map_available`), by their capture names."""
     maps = ["potential", "electric", "magnetic", "energy"]
@@ -60,10 +64,14 @@ def views(level: dict[str, Any]) -> list[tuple[str, dict[str, str]]]:
     name and the capture's environment. A tube level's maps (the potential, electric,
     magnetic and energy-flow maps; with metals, the current and heat maps) at its
     verification window's end, all in one capture (`EM_MAPS`: its preview run once, each
-    map's report `<level>.<map>-map.json`); none for a level without shots."""
+    map's report `<level>.<map>-map.json`), and its meter's averages of the potential and
+    electric maps in another (`EM_TAU`: the audit steps the meter through four pictures to
+    that time; `<level>.<map>-meter.json`); none for a level without shots."""
     tube = level.get("tube")
     if tube:
-        return [("tube-maps", {"EM_MAPS": ",".join(tube_maps(level)), "EM_TIME": "verify"})]
+        return [("tube-maps", {"EM_MAPS": ",".join(tube_maps(level)), "EM_TIME": "verify"}),
+                ("tube-meter", {"EM_MAPS": "potential,electric", "EM_TAU": str(METER_TAU),
+                                "EM_TIME": "verify"})]
     if not level.get("shots"):
         return []
     c = level.get("physics", {}).get("c")
@@ -160,7 +168,8 @@ def items(only: str | None, time: float, pixels: int) -> list[runner.Item]:
             if only and only not in ident:
                 continue
             # A tube level's maps in one capture, a report each (`{map}`).
-            stem = f"{slug}.{{map}}-map" if "EM_MAPS" in env else ident
+            suffix = "meter" if name == "tube-meter" else "map"
+            stem = f"{slug}.{{map}}-{suffix}" if "EM_MAPS" in env else ident
             report = os.path.join(OUT, f"{stem}.json")
             env = environment(env, time, pixels, path, report, os.path.join(OUT, f"{stem}.png"))
             # A tube level's capture runs its preview to the display's end first (up to
@@ -195,8 +204,9 @@ def summarize(show_all: bool, its: list[runner.Item] | None = None) -> int:
     """Prints the reports and records the sweep's totals for the documents: of the field
     views the views, the pixels checked, the views and pixels over the range, the pixels
     within it only through a null inside them, the largest 99th percentile of the colours'
-    difference where both draw; of the particle levels' maps and of the tube levels' apart
-    (`display_audit_map_*`, `display_audit_tube_map_*`) the maps, the pixels checked, the
+    difference where both draw; of the particle levels' maps, the tube levels' and the tube
+    levels' meters apart (`display_audit_map_*`, `display_audit_tube_map_*`,
+    `display_audit_meter_map_*`) the maps, the pixels checked, the
     maps and pixels that show, the worst of what shows. Each report of `its` must come from
     its capture's last run with the current game (`missing`: listed as an error, not
     passed, and left out of the totals). Returns how many views and maps have pixels over or
@@ -210,7 +220,8 @@ def summarize(show_all: bool, its: list[runner.Item] | None = None) -> int:
     q99 = 0.0
     # Per world: its maps' rows, the pixels checked and showing, the worst.
     groups: dict[str, dict[str, Any]] = {
-        w: {"maps": [], "checked": 0, "over": 0, "worst": 0.0} for w in ("particle", "tube")}
+        w: {"maps": [], "checked": 0, "over": 0, "worst": 0.0}
+        for w in ("particle", "tube", "meter")}
     for path in sorted(glob.glob(os.path.join(OUT, "*.json"))):
         ident = os.path.basename(path)[:-5]
         if ident in stale:
@@ -224,7 +235,8 @@ def summarize(show_all: bool, its: list[runner.Item] | None = None) -> int:
             rows.append((float("inf"), ident, r["error"]))
             continue
         if r.get("kind") == "map":
-            g = groups["tube" if is_tube(ident) else "particle"]
+            g = groups["meter" if ident.endswith("-meter") else
+                       "tube" if is_tube(ident) else "particle"]
             g["checked"] += r["checked"]
             g["over"] += r["over"]
             g["worst"] = max(g["worst"], r["worst"])
@@ -259,17 +271,26 @@ def summarize(show_all: bool, its: list[runner.Item] | None = None) -> int:
         map_bad_total += len(map_bad)
         for _, _, ident, line in maps if show_all else map_bad:
             print(f"{ident:60s} {line}")
-        print(f"{len(map_bad)} of {len(maps)} {world} levels' maps have pixels that show "
+        what = "tube levels' meters" if world == "meter" else f"{world} levels' maps"
+        print(f"{len(map_bad)} of {len(maps)} {what} have pixels that show "
               f"({g['over']} of {g['checked']}); the worst {g['worst']:.3f} of what shows")
         if not maps:
             continue
-        prefix = "display_audit_tube_map" if world == "tube" else "display_audit_map"
+        if stale:
+            continue
+        prefix = {"tube": "display_audit_tube_map", "meter": "display_audit_meter_map",
+                  "particle": "display_audit_map"}[world]
         for key, value in ((f"{prefix}s", str(len(maps))),
                            (f"{prefix}_bad", str(len(map_bad))),
                            (f"{prefix}_pixels", str(g["checked"])),
                            (f"{prefix}_over", str(g["over"])),
                            (f"{prefix}_worst", f"{g['worst']:.2f}")):
             record(key, value)
+    if stale:
+        # The documents' numbers only from current reports (a report from an older game
+        # counted as an error had put 1019 views "over" into them).
+        print(f"{len(stale)} reports not from the current game: the documents' numbers kept")
+        return len(bad) + map_bad_total
     for key, value in (("display_audit_views", str(len(rows))), ("display_audit_bad", str(len(bad))),
                        ("display_audit_pixels", str(checked)), ("display_audit_over", str(over)),
                        ("display_audit_nulls", str(nulls)),
@@ -306,7 +327,10 @@ def main() -> int:
         print(f"{len(redo)} captures passed without their reports: they run again")
         runner.forget("display-audit", redo, "passed without its reports")
     print(f"{len(its)} views, about {len(its) * 6.5 / a.jobs / 60:.0f} min at {a.jobs} at a time")
-    runner.Runner("display-audit", its, jobs=a.jobs, job_inputs=[GAME], min_timeout=60.0).run()
+    # A capture's limit six times its last time (four, a tube level's electromagnetic map
+    # waited past it while three meters' captures shared the machine: Wheatstone bridge).
+    runner.Runner("display-audit", its, jobs=a.jobs, job_inputs=[GAME], min_timeout=60.0,
+                  timeout_factor=6.0).run()
     return 1 if summarize(False, its) else 0
 
 

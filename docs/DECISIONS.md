@@ -2069,6 +2069,25 @@ Entries are numbered in order and never renumbered.
     (`particle_maps_agree_with_the_physics`, `tube_maps_agree_with_the_run`; the tube
     levels' electric map is logarithmic too), whose readback at every pixel is the audit's
     next item (HANDOFF.md).
+  - 2026-12-01: an escape in a check's own tooling, caught before it hid anything: the
+    display audit's sweep counted as passed four tube levels' captures that wrote no report
+    (the display powered off, its monitors were removed, Bevy closed the windows and the
+    captures exited cleanly; the summary read the reports that existed). The independent
+    knowledge it missed: which reports each capture must write, and that only the run that
+    just passed may supply them. The class: a check judged by its exit status alone, its
+    outputs read apart from it. Its other place, the heavy tests' job (`affected.py`, the
+    other user of `runner.py`), already requires its test's "1 passed" in the output (a name
+    the program does not list runs nothing and exits 0). Now
+    the sweep keeps the display on, the summary takes a report only from its capture's last
+    passing run (the runner's ledger, `display_audit.missing`), and a capture that passed
+    without its reports runs again (`runner.forget`); playbook P-19.
+  - 2026-12-01, night: the sampling class again, over time: the tube maps' audit sweeps
+    one time a level (the verification window's end) and the emulation test one (t = 1);
+    Self-inductance's potential map speckles over the range at t = 17.98 and 18.98 (up to
+    1.7 of what shows; DEC-58's open item 6), clean at both. A map's sums change with the
+    state (the charges' layout, the potential's unit), so a state is a sample like a pixel:
+    the guide's "wherever it shows" covers the times shown. To apply (HANDOFF.md): several
+    times a level in one capture, as its maps are (`EM_MAPS`).
 
 ## DEC-51: Tuned tank (level 127): Ringing tank's circuit driven at its resonance
 
@@ -2541,7 +2560,15 @@ Entries are numbered in order and never renumbered.
   pixel (the history, 2026-11-30, night). (5) A tube level's meter (the potential and
   electric maps and the glow averaged per pixel on the GPU, `average.rs`) is not read back:
   its reference is the same recursion over the pictures it averaged, each a direct sum at
-  every pixel (added 2026-12-01). (4) resolved (the history, 2026-11-30, night: the
+  every pixel (added 2026-12-01; resolved, the history, 2026-12-01, night). (6) The tube
+  maps' f32 rounding at other times than the sweep's one (its verification window's end):
+  Self-inductance's potential map at t = 17.98 has 11 pixels over the range (worst 1.71 of
+  what shows, by the board's corner at (0.65, 23.35): Φ off by +1.8e-3, −5.2e-4 and −6.8e-4
+  at three neighbouring pixels, a speckle, partial sums of ~1e4 rounded in f32), at 18.98
+  one (1.15), at its end none (0.53); its meter, averaging 16.98 to 19.98, 480 (worst 1.83,
+  Φ off by 8.6e-4: the same rounding, weighed in the end time's units). Next: find the
+  large partial sums there (the metal's 144 cells' multipoles far away, or the groups'
+  reference terms) and sweep several times a level (added 2026-12-01, night). (4) resolved (the history, 2026-11-30, night: the
   period-averaged flow's f32 cancellation on a dipole's axis): one pixel in each of
   Jackson's resonance's three energy-flow views, in every sweep: the
   GPU's colour up to 0.9 steps beyond the range where the CPU's spans ~75 steps inside the
@@ -2785,3 +2812,31 @@ Entries are numbered in order and never renumbered.
     the shader sums, ten times cheaper, but their truncation then checked only at the
     emulation test's 900 points a level); a capture per map (above). The meter's average is
     not read back yet (open item 5).
+  - 2026-12-01, night: open item (5), the meter: a tube level's potential and electric maps
+    averaged per pixel on the GPU (`average.rs`) checked as drawn. Under `EM_AUDIT`,
+    `update_map` records each step of the meter, its picture and weight, since its last
+    restart (`Game::meter_steps`; a view's change, which restarts it from the last picture,
+    recorded so). The audit drives a short history instead of the stream's: it holds the time
+    (`audit::held_time`, which the capture shows) at `t − 3h`, `t − 2h`, `t − h`, `t` with
+    `h = τ/2`, the first going back and so restarting the meter, waits for each step to be
+    recorded, then reads back the meter's own textures (the step's output, `field[1 − parity]`
+    and its glow's), which it writes at every pixel of the map, and compares them with the
+    same recursion `ā ← ā + w (a − ā)` over the same pictures in f64, each picture's field a
+    direct sum at every pixel and its glow every particle's Gaussian, by the maps' measures.
+    Eddy currents at τ = 2: the potential map at most 0.33 of what shows, the electric 0.13,
+    13 s of the CPU's a map for the four pictures. Shown to fail (`EM_AUDIT_METER_LAST`, only
+    the last pictures of the recursion): against the last picture alone 373 701 of 517 130
+    potential pixels show (worst 5144) and 496 725 of 507 007 electric ones (897); against
+    the last three, 382 414 and 465 253: every step of the average shows. The sweep (a
+    capture a level, `tube-meter`, τ = 2): 65 of 66 maps show nowhere (33 million pixels;
+    the worst 0.40, Eddy silicon's potential); Self-inductance's potential meter has 480 of
+    452 839 pixels over (worst 1.83, Φ off by 8.6e-4), the f32 rounding of its pictures
+    themselves: its plain potential map at t = 17.98, one of the four, has 11 pixels over
+    (1.71), the sweep's time a level never saw it (open item 6). The drive ends at the run's
+    last frame when the time shown lies past it (Self-inductance's step does not divide its
+    end, 20: the steps had waited for a picture at 20). With the meters' captures beside
+    the maps', Wheatstone bridge's magnetic map waited for its field past its limit (four
+    times its last time, 583 s); the sweep's limits are now six times. Alternatives: the stream's own
+    history of steps (the frames as they arrived: tens of pictures, a direct sum each, and
+    another history on each run); the f32 emulation of the blend (not the GPU's textures,
+    parity or restart, which are what can go wrong).

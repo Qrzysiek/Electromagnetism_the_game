@@ -462,6 +462,15 @@ For an interactive simulation or educational game (this project's levels):
     when that is affordable (a direct sum over every source, seconds per picture on all
     cores), rather than against the same approximation in higher precision: the latter
     checks the arithmetic, not the approximation's truncation.
+  - A display with state (a running average, an accumulation) is checked by driving it
+    through a short history the check chooses and records (a restart, then a few steps),
+    then comparing it with the same recursion computed independently; the history it
+    happened to accumulate is long and unrepeatable. Show the check fails without the state
+    (the last step alone).
+  - A check that ends without its output must fail: a capture whose window the system
+    closed (the display powered off) exited cleanly and was counted as passed. Take an
+    output only from the run that just passed, and keep what the check needs (the display)
+    on while it runs.
 - **Alternatives:** a growing list of specific rules, one per failure (each catches its
   instance and little else, and the list hides the principle); leaving displays out of
   validation ("visual only": how the map bug lived).
