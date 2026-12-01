@@ -8,11 +8,32 @@ Levels are named here, not numbered: the numbers move when a level is added (the
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
 quoted (#34, #61) are a past session's list, kept as labels only.
 
-## Start here (2026-12-01, night: the meter's averages read back too)
+## Start here (2026-12-01, night, later: the GPU's atan found and replaced)
 
-**State.** Committed on `worktree-tubes-next` after `7c7bf2e`, not pushed (the owner pushes
-or gives leave): six commits past `origin/main`. Game crate, scripts and documents only;
+**State.** Committed on `worktree-tubes-next` after `1ec650d`, not pushed (the owner pushes
+or gives leave): seven commits past `origin/main`. Game crate and documents only;
 `affected.py` selects no heavy test.
+
+**Done (DEC-58's open item 6, mostly; its history, 2026-12-01, night, later).** The speckle
+on Self-inductance's potential map at other times was the GPU's atan (WGSL allows 4096 ULP):
+the CPU's f32 emulation erred by 6e-5 at the board's corner where the GPU erred by 1.8e-3.
+`potential.wgsl` now takes an accurate atan in the tube sums' closed forms (`atan_acc`, a
+segment's potential and the metal rectangles' terms). Self-inductance's potential map at
+t = 16.98 to 19.98: none over (at most 0.69); its electric map at most 0.04; its meter 3
+pixels over (at most 1.14, from 480). The logs of ratios near 1 tried first: no effect,
+reverted.
+
+**Next, first:** the maps' sweep with this binary, `python scripts/display_audit.py run
+--only=-m` (about 50 min: 196 particle maps, 33 tube captures, 33 meters; the quotes in
+PHYSICS.md then by `measured.py update`). Then: the meter's 3 pixels (Self-inductance,
+potential, at most 1.14); the class's other places (atan in `tube_field`'s segment term, the
+electrode panels' β terms, `radiation.wgsl`; every elementary function whose result enters a
+cancelling sum); the sweep at several times a level (`EM_TIMES` beside `EM_MAPS`, DEC-50's
+history). Then the rest of the audit list (the session of 2026-11-29 below).
+
+## The session of 2026-12-01, night: the meter's averages read back too
+
+**State.** Committed as `1ec650d`, not pushed.
 
 **Done (DEC-58's open item 5; its history, 2026-12-01, night).** A tube level's meter (the
 potential and electric maps and the glow averaged per pixel on the GPU, `average.rs`) is

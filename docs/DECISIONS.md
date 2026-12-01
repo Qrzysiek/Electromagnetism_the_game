@@ -2566,9 +2566,10 @@ Entries are numbered in order and never renumbered.
   what shows, by the board's corner at (0.65, 23.35): Φ off by +1.8e-3, −5.2e-4 and −6.8e-4
   at three neighbouring pixels, a speckle, partial sums of ~1e4 rounded in f32), at 18.98
   one (1.15), at its end none (0.53); its meter, averaging 16.98 to 19.98, 480 (worst 1.83,
-  Φ off by 8.6e-4: the same rounding, weighed in the end time's units). Next: find the
-  large partial sums there (the metal's 144 cells' multipoles far away, or the groups'
-  reference terms) and sweep several times a level (added 2026-12-01, night). (4) resolved (the history, 2026-11-30, night: the
+  Φ off by 8.6e-4: the same rounding, weighed in the end time's units) (added 2026-12-01,
+  night; mostly resolved the same night, the history: the GPU's atan; left: the meter's 3
+  pixels, at most 1.14, the maps' sweep with the fix, and the class's other places).
+  (4) resolved (the history, 2026-11-30, night: the
   period-averaged flow's f32 cancellation on a dipole's axis): one pixel in each of
   Jackson's resonance's three energy-flow views, in every sweep: the
   GPU's colour up to 0.9 steps beyond the range where the CPU's spans ~75 steps inside the
@@ -2840,3 +2841,22 @@ Entries are numbered in order and never renumbered.
     history of steps (the frames as they arrived: tens of pictures, a direct sum each, and
     another history on each run); the f32 emulation of the blend (not the GPU's textures,
     parity or restart, which are what can go wrong).
+  - 2026-12-01, night, later: open item (6), its cause the GPU's atan. The CPU's f32
+    emulation of the shader (libm's logf and atanf) erred by 5.7e-5 at Self-inductance's
+    corner where the GPU erred by 1.8e-3. Tried first, the logs of ratios near 1 (WGSL
+    promises log only an absolute 2^-21 in [1/2, 2]) taken as 2 atanh((x − 1)/(x + 1)) by its
+    series: no change (11 pixels, 1.709 against 1.711), reverted; then an accurate atan
+    (WGSL allows atan 4096 ULP) in the tube sums' closed forms, a segment's potential and
+    the metal rectangles' terms (`atan_acc`: |x| > 1 by π/2 − atan(1/x), two half-angle
+    reductions to |y| ≤ tan(π/16), the series to y^15): Self-inductance's potential map at
+    t = 16.98, 17.98, 18.98, 19.98 none over (at most 0.27, 0.69, 0.35, 0.37, from 0.65,
+    1.71, 1.15, 0.53), its electric map at most 0.04 (from 0.65: the rectangles' field takes
+    the same atan); its meter 3 pixels over, at most 1.14 (from 480, 1.83; with the log
+    change too, 2, 1.14); Eddy currents' potential 0.19 (from 0.37), Ion diode's 0.01. Cost:
+    two square roots and a short polynomial where an atan was. The class (an escape: the
+    emulation's arithmetic is the CPU's, DEC-58's own lesson, here its elementary functions):
+    every atan, log, exp and pow in a shader whose result enters a sum that cancels. Its
+    other places, to check with the sweep at several times: the tube field's segment term
+    (`tube_field`, `atan(u/v) − atan(w1/v)`), the electrode panels' β terms
+    (`panel_potential`, `panel_grad_z`) and `radiation.wgsl`'s. The maps' sweep with this
+    binary is still to run (HANDOFF.md).

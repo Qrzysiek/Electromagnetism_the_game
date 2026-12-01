@@ -189,8 +189,8 @@ fn line_segment_potential(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
     var g0 = w0 * log(s0) - 2.0 * w0;
     var g1 = w1 * log(s1) - 2.0 * w1;
     if (abs(v) > 1e-9) {
-        g0 = g0 + 2.0 * v * atan(w0 / v);
-        g1 = g1 + 2.0 * v * atan(w1 / v);
+        g0 = g0 + 2.0 * v * atan_acc(w0 / v);
+        g1 = g1 + 2.0 * v * atan_acc(w1 / v);
     }
     return -(g0 - g1);
 }
@@ -503,7 +503,7 @@ fn ln_r2(u: f32, v: f32) -> f32 {
     return select(0.0, log(r2), r2 > 0.0);
 }
 fn w_atan(w: f32, z: f32) -> f32 {
-    return select(w * atan(z / w), 0.0, w == 0.0);
+    return select(w * atan_acc(z / w), 0.0, w == 0.0);
 }
 
 // A rectangle of unit charge per area (a metal's background in a cell), as
@@ -605,6 +605,38 @@ fn segment_potential_rel(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, re2: f32) -> 
     let x2 = 0.25 * l * l / r2;
     return -l * (log(r2 / re2) - x2 * c2 / 3.0 - 0.1 * x2 * x2 * c4);
 }
+
+// atan to f32's relative accuracy, for the tube sums' closed forms (a segment's potential,
+// a metal's background rectangles): WGSL allows atan 4096 ULP, and this GPU's speckled
+// Self-inductance's potential map by ~1e-3 at its board's corner (t = 17.98: 11 pixels up to
+// 1.7 of what shows; the CPU's f32 emulation, with libm's atanf, erred by 6e-5 there; with
+// this, none over, at most 0.69: DEC-58's history). |x| > 1 by pi/2 - atan(1/x), then two
+// half-angle reductions y -> y / (1 + sqrt(1 + y^2)) to |y| <= tan(pi/16) ~ 0.2, its series to
+// y^15 (the next term below 2e-12), times 4.
+fn atan_acc(x0: f32) -> f32 {
+    var x = abs(x0);
+    var base = 0.0;
+    var sign = 1.0;
+    if (x > 1.0) {
+        x = 1.0 / x;
+        base = 1.5707963267948966;
+        sign = -1.0;
+    }
+    let y1 = x / (1.0 + sqrt(1.0 + x * x));
+    let y = y1 / (1.0 + sqrt(1.0 + y1 * y1));
+    let y2 = y * y;
+    var q = -1.0 / 15.0;
+    q = q * y2 + 1.0 / 13.0;
+    q = q * y2 - 1.0 / 11.0;
+    q = q * y2 + 1.0 / 9.0;
+    q = q * y2 - 1.0 / 7.0;
+    q = q * y2 + 1.0 / 5.0;
+    q = q * y2 - 1.0 / 3.0;
+    q = q * y2 + 1.0;
+    let a = base + sign * 4.0 * y * q;
+    return select(a, -a, x0 < 0.0);
+}
+
 
 // Tube levels: charged segments and line charges (potential -2 lambda ln r). Each group's
 // term is taken against the board's centre, -Q_g ln(R_g^2 / R_0^2), and the total charge's
