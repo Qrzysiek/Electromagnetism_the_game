@@ -967,6 +967,16 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // (average.rs); the colours from the averages.
     let averaged = params.average.x > 0.5;
     let px = vec2<i32>(floor(in.position.xy));
+    // The map audit (audit.rs): w 2, the probe pass (the pixels nothing else covers, in an
+    // opaque probe colour); w 1, the raw values the colours come from, in the shader's own
+    // f32 at every pixel the map covers (the potential, B_z / b_ref and E), and a mark.
+    if (params.average.w > 1.5) {
+        return vec4<f32>(1.0, 0.0, 1.0, 1.0);
+    }
+    if (params.average.w > 0.5) {
+        textureStore(average_out, px, vec4<f32>(potential(p), magnetic_field(p), electric_field(p)));
+        textureStore(glow_out, px, vec4<f32>(1.0, 0.0, 0.0, 0.0));
+    }
     var col: vec3<f32>;
     if (params.mode == 1u) {
         col = magnetic_colour(p);

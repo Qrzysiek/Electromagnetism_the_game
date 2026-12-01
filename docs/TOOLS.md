@@ -65,9 +65,24 @@ spread of the colours where both draw, and `<report>.png` marks those
 pixels over the dimmed view (red, yellow, blue). `EM_AUDIT_KEEP=1` keeps the other two
 screenshots and every checked pixel (`<report>.csv`).
 
+With a particle level's potential or magnetic map (`EM_MAP=potential` or `magnetic`) it
+checks the map's sums instead, in the GPU's own arithmetic: a probe pass marks the pixels
+the map shows, then the shader writes the raw f32 values its colours come from (the
+potential and B_z / b_ref) into two textures (`params.average.w`, `potential.wgsl`), which
+are read back (Bevy's `Readback`) and compared at every pixel shown with the CPU's f64
+field the map was drawn from (`Game::map_shown`), in units of what shows
+(`potential::shows_at`: a contour or the turning line a pixel off, a speckle, a quarter of a
+colour step; the neighbours to the right and below give the pixel-to-pixel change; the
+GPU's sample point taken anywhere within 1/512 of a pixel of the centre, `RASTER_SNAP`: its
+rasterizer snaps the vertices to 1/256 of a pixel). The pixel's centre in the world is the
+exact f64 pre-image of the GPU's f32 matrices (Bevy's `viewport_to_world_2d` inverts them
+in f32). The report (`"kind": "map"`) gives the pixels that show (1 or more), the worst with
+the raw values there and at its two neighbours (GPU, CPU), and the quantiles.
+
 `python scripts/display_audit.py run [--only <part of a name>] [--time T]` runs it on every
 particle level's views (each map with B_z, |E| and, at finite c, the energy flow; the
-radiation alone; a beam's part left out by the model), through `runner.py` (job
+radiation alone; a beam's part left out by the model) and its potential and magnetic maps
+(`--only=-map` those alone, about 10 min), through `runner.py` (job
 `display-audit`; a rerun after a change runs only the views whose game or level changed),
 2 to 9 s a view (an electrode level's total view about 20), ~650 views in about 18 min at 4
 at a time; `display_audit.py report [--all]` summarises the reports in

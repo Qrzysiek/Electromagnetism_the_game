@@ -2,7 +2,10 @@
 (`radiation.rs`: waves, particle field, total; B_z, |E| and the energy flow, the parts a
 beam's quasi-static interaction leaves out and the radiation alone) drawn by the game on the
 GPU, read back from its window and compared pixel by pixel with the CPU's f64 field
-(`EM_AUDIT`, `crates/game/src/audit.rs`), in 8-bit steps of what shows.
+(`EM_AUDIT`, `crates/game/src/audit.rs`), in 8-bit steps of what shows; and their potential
+and magnetic maps (`potential.wgsl`), the raw f32 values the shader colours read back from
+its textures and compared at every pixel shown, in units of what shows (a contour or the
+turning line a pixel off, a speckle, a quarter of a colour step: `potential::shows_at`).
 
     python scripts/display_audit.py run [--only PATTERN] [--jobs N] [--time T] [--pixels N]
         (every uncovered pixel of each view; `--pixels N` only about N of them)
@@ -56,7 +59,8 @@ def views(level: dict[str, Any]) -> list[tuple[str, dict[str, str]]]:
     beams = (any(s.get("beam") for s in shots) or bool(level.get("free_particles"))
              or level.get("limits", {}).get("max_free", 0) > 0)
     quantities = ["B", "E"] + (["S"] if finite else [])
-    out: list[tuple[str, dict[str, str]]] = []
+    out: list[tuple[str, dict[str, str]]] = [("potential-map", {"EM_MAP": "potential"}),
+                                             ("magnetic-map", {"EM_MAP": "magnetic"})]
     maps = ["total"] + (["particle"] if particle else []) + (["waves"] if waves else [])
     for m in maps:
         for q in quantities:
@@ -99,13 +103,18 @@ def record(key: str, value: str) -> None:
 
 
 def summarize(show_all: bool) -> int:
-    """Prints the reports and records the sweep's totals for the documents (the views, the
-    pixels checked, the views and pixels over the range, the pixels within it only through a
-    null inside them, the largest 99th percentile of the colours' difference where both
-    draw); returns how many views have pixels over the range."""
+    """Prints the reports and records the sweep's totals for the documents: of the field
+    views the views, the pixels checked, the views and pixels over the range, the pixels
+    within it only through a null inside them, the largest 99th percentile of the colours'
+    difference where both draw; of the maps the maps, the pixels checked, the maps and
+    pixels that show, the worst of what shows. Returns how many views and maps have pixels
+    over."""
     rows = []
     checked = over = nulls = 0
     q99 = 0.0
+    maps = []
+    map_checked = map_over = 0
+    map_worst = 0.0
     for path in sorted(glob.glob(os.path.join(OUT, "*.json"))):
         ident = os.path.basename(path)[:-5]
         try:
@@ -115,6 +124,16 @@ def summarize(show_all: bool) -> int:
             continue
         if "error" in r:
             rows.append((float("inf"), ident, r["error"]))
+            continue
+        if r.get("kind") == "map":
+            map_checked += r["checked"]
+            map_over += r["over"]
+            map_worst = max(map_worst, r["worst"])
+            what = (r.get("worst_pixel") or {}).get("what", "")
+            q = r["shows_quantiles"]
+            line = (f"{r['over']:6d} of {r['checked']:6d} show, worst {r['worst']:.3f} of what "
+                    f"shows ({what}); 99 % {q['99']:.3f}")
+            maps.append((r["worst"] if r["over"] else 0.0, r["worst"], ident, line))
             continue
         kinds = {k: r[k]["count"] for k in ("colour", "drawn_in_mask", "masked_in_field")}
         q = r["diff_quantiles"]
@@ -134,12 +153,24 @@ def summarize(show_all: bool) -> int:
     print(f"{len(bad)} of {len(rows)} views have pixels over the range ({over} of {checked} "
           f"pixels); {nulls} within it only through a null inside them; the colours' 99th "
           f"percentile at most {q99:.2f} steps")
+    maps.sort(key=lambda x: (-x[0], -x[1], x[2]))
+    map_bad = [m for m in maps if m[0] > 0]
+    for _, _, ident, line in maps if show_all else map_bad:
+        print(f"{ident:60s} {line}")
+    print(f"{len(map_bad)} of {len(maps)} maps have pixels that show ({map_over} of "
+          f"{map_checked}); the worst {map_worst:.3f} of what shows")
+    for key, value in (("display_audit_maps", str(len(maps))),
+                       ("display_audit_map_bad", str(len(map_bad))),
+                       ("display_audit_map_pixels", str(map_checked)),
+                       ("display_audit_map_over", str(map_over)),
+                       ("display_audit_map_worst", f"{map_worst:.2f}")):
+        record(key, value)
     for key, value in (("display_audit_views", str(len(rows))), ("display_audit_bad", str(len(bad))),
                        ("display_audit_pixels", str(checked)), ("display_audit_over", str(over)),
                        ("display_audit_nulls", str(nulls)),
                        ("display_audit_q99", f"{q99:.2f}")):
         record(key, value)
-    return len(bad)
+    return len(bad) + len(map_bad)
 
 
 def main() -> int:

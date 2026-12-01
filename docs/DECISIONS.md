@@ -2534,7 +2534,9 @@ Entries are numbered in order and never renumbered.
   with 1 to 14 of ~16 000 pixels over, at most 2.1 steps (Beam pipe's flow; bilinear: fewer
   pixels, at most 3.4 steps in Real einzel lens's); their panels' field in the shader (the
   potential map sums their potential, DEC-55; the field needs the panel integrals'
-  gradients). (3) The potential and tube maps (`potential.wgsl`) are checked only
+  gradients). (3) half resolved (the history, 2026-12-01: the particle levels' maps read
+  back at every pixel; the tube levels' remain): the potential and tube maps
+  (`potential.wgsl`) are checked only
   by their f32 emulations: their readback is the class's next place (HANDOFF.md), at every
   pixel (the history, 2026-11-30, night). (4) resolved (the history, 2026-11-30, night: the
   period-averaged flow's f32 cancellation on a dipole's axis): one pixel in each of
@@ -2693,3 +2695,37 @@ Entries are numbered in order and never renumbered.
     0.95 ms against 0.39 (680 frames a second), Image charge and High-voltage dome 0.71
     against 0.40, Two spheres 1.11 against 0.41 (610 frames a second); below the
     electrodes' 2.85 ms accepted above.
+  - 2026-12-01: open item (3), the particle levels' half: their potential and magnetic maps
+    checked as the GPU computed them. A colour readback of these maps would need the CPU
+    to redraw their contours, which the shader antialiases by `fwidth` over each 2 × 2
+    quad (not reproducible exactly: false findings wherever a contour crosses a pixel); so
+    the shader writes the raw f32 values its colours come from (Φ, B_z / b_ref, E) per
+    pixel into two storage textures under an audit flag (`params.average.w`; the meter's
+    textures, now with COPY_SRC), the capture reads them back (Bevy's `Readback`) after a
+    probe pass that marks the pixels the map shows, and the emulation test's measure, now on
+    values (`potential::shows_at`: a contour or the turning line a pixel off, a speckle, a
+    quarter of a colour step, the neighbours to the right and below giving the
+    pixel-to-pixel change), compares them with the CPU's f64 field the map was drawn from
+    (`Game::map_shown`, `MapShown::values`) at every pixel shown (`audit::dev_map_audit`).
+    Shown to fail: the reference's Φ scaled by 1 + 1e-2 put 43 384 of Real einzel lens's
+    572 530 pixels over (worst 2.2 of what shows), 1 + 3e-2 171 218 (6.4, three times),
+    1 + 1e-4 none (its contours then move 1 % of a pixel). The first sweep (196 maps, 107
+    million pixels) found two maps over, Jackson's cross section's potential (50 pixels, up
+    to 17.8) and Jackson's magnetosphere's magnetic map (3, 2.7), both where the colour
+    crosses its band within a fraction of a pixel (78 and 160 contour steps a pixel: the
+    launch point's equipotential next to a charge, B_z's zero between two opposed magnets).
+    There the GPU's values matched the f64 field 0.0014 pixels along its gradient from the
+    pixel's centre, three neighbouring pixels alike: not the f32 sums (their rounding is
+    1e-7 of Φ, the gap 3.4e-5) nor the reference's place (Bevy's f32 unprojection, replaced
+    by the exact f64 pre-image of the same f32 matrices: the CPU's value moved by 4e-6), but
+    the rasterizer, which snaps the vertices to 1/256 of a pixel (`subPixelPrecisionBits`
+    8 on this GPU under Vulkan), so a pixel is sampled up to 1/512 of a pixel from its
+    centre. `shows_at` now takes the reference as the nearest f64 value within that
+    distance (`RASTER_SNAP`; 0 in the emulation test, which evaluates both at one point).
+    Alternatives: the colour's change across the pixel as the tolerance (the radiation
+    audit's footprint; here it would hide a contour displaced by up to half a pixel, 256
+    times the rasterizer's offset). The sweep then (7 min): none of 196 maps shows at any of its 107 million pixels; the
+    worst 0.11 of what shows (Shielding's potential map, 10 cells below its plate), the CPU's
+    reference up to 13 s a map. The tube levels' maps remain
+    (open item 3): their reference at every pixel needs the run's field in f64 from every
+    particle (the cells' multipoles in f64, DEC-57, against the probe).

@@ -511,6 +511,7 @@ pub(super) fn update_map(
         t_shown,
     );
     game.map_in_time = in_time;
+    game.map_shown = Some(potential::map_shown(&scenario, unit, t_shown));
     if let Some(mut m) = materials.get_mut(&quad.material) {
         m.params = params;
         if let Some(mut b) = buffers.get_mut(&m.items) {

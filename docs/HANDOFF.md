@@ -8,11 +8,46 @@ Levels are named here, not numbered: the numbers move when a level is added (the
 disc moved every later level up by one: Self-inductance from 125 to 126). The task numbers
 quoted (#34, #61) are a past session's list, kept as labels only.
 
-## Start here (2026-12-01: the field views checked at every pixel; the panels, ferrites and spheres exact)
+## Start here (2026-12-01, later: the particle levels' maps read back from the GPU)
 
-**State.** Committed on `worktree-tubes-next` after `6851822`, not pushed (the owner pushes
-or gives leave): three commits past `origin/main` (`1b3b78a` DEC-58, `6851822` the part
-left out by the model, and this one). Game crate, scripts and documents only;
+**State.** Committed on `worktree-tubes-next` after `51dbb17`, not pushed (the owner pushes
+or gives leave): four commits past `origin/main`. Game crate, scripts and documents only;
+`affected.py` selects no heavy test.
+
+**Done (DEC-58's open item 3, the particle levels' half; its history, 2026-12-01).** The
+potential and magnetic maps are checked as the GPU computed them: under an audit flag
+(`params.average.w`) `potential.wgsl` writes the raw f32 values its colours come from (Φ,
+B_z / b_ref, E) into the meter's storage textures; the capture (`EM_MAP=potential` or
+`magnetic` with `EM_AUDIT`) runs a probe pass, reads both textures back (Bevy's `Readback`,
+rows padded to 256 bytes) and compares every pixel shown with the f64 field the map was
+drawn from (`Game::map_shown`, `MapShown::values`) by the emulation test's measure, now on
+values (`potential::shows_at`). `display_audit.py` runs them (`--only=-map`, 7 min for 196
+maps). Shown to fail: the reference perturbed by 1e-2 put 43 384 pixels over. Found: the
+rasterizer samples a pixel up to 1/512 of a pixel from its centre (vertices snapped to 1/256,
+`subPixelPrecisionBits` 8), several colour steps where the colour crosses its band within a
+fraction of a pixel (Jackson's cross section, magnetosphere); the reference now allows that
+offset (`RASTER_SNAP`) and takes the pixel's position as the exact f64 pre-image of the
+GPU's matrices. The sweep: **none of 196 maps shows at any of 107 million pixels**, the worst
+0.11 of what shows.
+
+**Checks before committing:** fmt, clippy, the game's fast tier (30 passed), mypy, pytest
+(51); the map sweep with the final binary. The radiation views' sweep (645 views, clean) is
+the previous commit's: their code is unchanged but for the audit's dispatch.
+
+**Next:** DEC-58's open item 3, the tube levels' half: their maps (potential, electric,
+magnetic and energy flow, the meter's average) read back the same way. The reference at
+every pixel needs the run's field from every particle in f64: the cells' multipoles
+(`map_cells.rs`) evaluated in f64 (measured at most 0.006 of what shows against the probe,
+DEC-57), or the probe's direct sum where the particles are few; the em grid's maps
+(magnetic, energy flow) against the em snapshot's own interpolation. Then the rest of the
+audit list (the session of 2026-11-29 below: the numbers shown, single-reference physics
+tests).
+
+## The session of 2026-12-01: the field views checked at every pixel; the panels, ferrites and spheres exact
+
+**State.** Committed on `worktree-tubes-next` (`51dbb17`), not pushed (the owner pushes or
+gives leave): three commits past `origin/main` (`1b3b78a` DEC-58, `6851822` the part left
+out by the model, and this one). Game crate, scripts and documents only;
 `affected.py` selects no heavy test (no engine or level change).
 
 **Done (DEC-58's open items 2 and 4, and the audit made to check every pixel; DEC-58's

@@ -92,7 +92,8 @@ pub struct PotentialParams {
     /// and the total charge of the segments and line charges (`tube_potential`).
     pub reference: Vec4,
     /// Tube levels, the meter (`average.rs`): x 1 to show the average per pixel, y the
-    /// step's weight, z 1 to restart it from the instant.
+    /// step's weight, z 1 to restart it from the instant. w: the map audit (`audit.rs`), 2
+    /// its probe pass, 1 the raw values written per pixel.
     pub average: Vec4,
 }
 
@@ -433,6 +434,128 @@ fn v4(a: f64, b: f64, c: f64, d: f64) -> [f32; 4] {
     [a as f32, b as f32, c as f32, d as f32]
 }
 
+/// What a particle level's potential and magnetic maps show, in f64 (`params` takes its
+/// units from it; the map audit, `audit.rs`, its field): the static part of the flight's
+/// field at the flight time `t` shown, the shot's energy unit `t0` and the magnetic map's
+/// `b_ref`, the particle's charge and moment, and the shift of the CPU's potential to the
+/// shader's zero of a uniform field (the launch point).
+#[derive(Clone, Debug)]
+pub struct MapShown {
+    pub field: LevelField,
+    pub t: f64,
+    /// The launch point: the potential map's zero.
+    pub x0: physics::DVec3,
+    pub t0: f64,
+    pub b_ref: f64,
+    pub q: f64,
+    pub m: f64,
+    pub shift: f64,
+}
+
+impl MapShown {
+    /// The shader's potential `Φ` and `B_z / b_ref` at `x` (`potential`, `magnetic_field`).
+    #[must_use]
+    pub fn values(&self, x: physics::DVec3) -> (f64, f64) {
+        let s = self.field.sample(x, self.t);
+        (s.phi + self.shift, s.b.z / self.b_ref)
+    }
+}
+
+/// The units of a shot's maps at flight time `t` (`MapShown`).
+#[must_use]
+pub fn map_shown(scn: &Scenario<LevelField>, energy_unit: f64, t: f64) -> MapShown {
+    let kin = physics::dynamics::Kinematics::new(scn.particle.mass, scn.c);
+    // Colours in units of the shot's energy unit (its T₀, or for a particle launched at
+    // rest the kinetic energy it reaches, `Game::energy_unit`).
+    let t0 = kin.kinetic_energy(scn.p0).max(energy_unit).max(1e-300);
+    let (q, m) = (scn.particle.charge, scn.particle.moment);
+    // The momentum of the energy unit (a particle launched at rest: of the largest
+    // kinetic energy it reaches; with |p₀| it once gave b_ref = 1e-300 and an infinite map).
+    let p_unit = kin
+        .momentum_from_kinetic_energy(t0, physics::DVec3::X)
+        .length();
+    let b_ref = if q != 0.0 {
+        (p_unit / (q.abs() * GYRO_REFERENCE)).max(1e-300)
+    } else if m != 0.0 {
+        t0 / m.abs()
+    } else {
+        1.0
+    };
+    let field = static_part(&scn.field);
+    // The uniform stray fields (static disturbance terms); their potential is −E·x on the
+    // CPU, −E·(x − origin) in the shader: CPU potentials are shifted by E·origin to match.
+    let e_u: physics::DVec3 = field
+        .external
+        .iter()
+        .map(|ext| ext.sample(physics::DVec3::ZERO, 0.0).e)
+        .sum();
+    let shift = e_u.dot(scn.x0);
+    MapShown {
+        field,
+        t,
+        x0: scn.x0,
+        t0,
+        b_ref,
+        q,
+        m,
+        shift,
+    }
+}
+
+/// How far the GPU may sample a pixel from its centre, in pixels: it snaps the vertices to
+/// a sub-pixel grid (`subPixelPrecisionBits`, 8 on the owner's Radeon RX 9070 XT under
+/// Vulkan: 1/256 of a pixel; D3D12 requires 8, Vulkan only 4), so an interpolated position
+/// is off by up to half a grid step. Measured: Jackson's cross section's potential map
+/// matched the f64 field 0.0014 pixels along its gradient from the pixel's centre, three
+/// neighbouring pixels alike (the map audit, `audit.rs`, 2026-12-01).
+pub const RASTER_SNAP: f64 = 1.0 / 512.0;
+
+/// How far a map's f32 value is from the physics' f64 one at a pixel, in units of what
+/// would show (> 1: it shows); `k32` and `k64` are the map's contour variable (contours at
+/// the integers; with `only_zero` a line at 0 alone, the turning line) at the pixel and at
+/// its neighbours one pixel along x and along y. What shows: a contour or the line
+/// displaced by a pixel, a speckle of half the pixel-to-pixel change, the colour
+/// `tanh(k/6)` by 2e-3 (a quarter of an 8-bit step of its 0.55 range). A displacement or a
+/// speckle shows only where a contour lies within its reach (the difference and two
+/// pixels' change of the nearest level): elsewhere both values colour the pixel alike.
+/// Where the contours crowd closer than 4 pixels the shader fades them out, and only the
+/// colour counts. `allow_px`: how far from the centre the f32 value may have been
+/// sampled (0 when both are evaluated at the same point; `RASTER_SNAP` for the GPU's own
+/// values): the f64 reference is then the nearest within that distance, by the
+/// pixel-to-pixel change (where the colour crosses its band within a fraction of a pixel,
+/// 1/512 of a pixel is several colour steps).
+#[must_use]
+pub fn shows_at(k32: [f64; 3], k64: [f64; 3], only_zero: bool, allow_px: f64) -> f64 {
+    let (a32, a64) = (k32[0], k64[0]);
+    let (dx32, dx64) = (k32[1] - a32, k64[1] - a64);
+    let (dy32, dy64) = (k32[2] - a32, k64[2] - a64);
+    let fw = dx64.abs() + dy64.abs();
+    let allow = if fw.is_finite() { allow_px * fw } else { 0.0 };
+    let near = if a32.is_nan() {
+        a32
+    } else {
+        a32.clamp(a64 - allow, a64 + allow)
+    };
+    let colour = if only_zero {
+        0.0
+    } else {
+        (libm::tanh(a32 / 6.0) - libm::tanh(near / 6.0)).abs() / 2e-3
+    };
+    // Crowded contours fade out; the turning line is always drawn.
+    if (!only_zero && fw > 0.25) || !fw.is_finite() {
+        return colour;
+    }
+    let noise = (dx32 - dx64).abs() + (dy32 - dy64).abs();
+    let reach = (a32 - a64).abs() + noise + 2.0 * fw;
+    let level = if only_zero { 0.0 } else { libm::round(a64) };
+    if (a64 - level).abs() > reach {
+        return colour;
+    }
+    let shift = (a32 - near).abs() / (fw + 1e-3);
+    let speckle = noise / (0.5 * fw + 1e-3);
+    colour.max(shift).max(speckle)
+}
+
 /// Shader parameters and sources for one shot. The shader sums the potential `Φ` of the
 /// static sources and the field `B_z / b_ref` of the magnetic ones (pre-scaled by
 /// `1/b_ref`, with `b_ref = p / (|q| r_ref)` for the momentum `p` of the energy unit `T₀`,
@@ -462,26 +585,15 @@ pub fn params(
     t: f64,
 ) -> (PotentialParams, Vec<[f32; 4]>) {
     let (charge_radius, magnet_radius, antenna_radius) = radii;
-    let kin = physics::dynamics::Kinematics::new(scn.particle.mass, scn.c);
-    // Colours in units of the shot's energy unit (its T₀, or for a particle launched at
-    // rest the kinetic energy it reaches, `Game::energy_unit`).
-    let t0 = kin.kinetic_energy(scn.p0).max(energy_unit).max(1e-300);
-    let (q, m) = (scn.particle.charge, scn.particle.moment);
-    // The momentum of the energy unit (a particle launched at rest: of the largest
-    // kinetic energy it reaches; with |p₀| it once gave b_ref = 1e-300 and an infinite map).
-    let p_unit = kin
-        .momentum_from_kinetic_energy(t0, physics::DVec3::X)
-        .length();
-    let b_ref = if q != 0.0 {
-        (p_unit / (q.abs() * GYRO_REFERENCE)).max(1e-300)
-    } else if m != 0.0 {
-        t0 / m.abs()
-    } else {
-        1.0
-    };
-    let f = static_part(&scn.field);
-    // The uniform stray fields (static disturbance terms); their potential is −E·x on the
-    // CPU, −E·(x − origin) in the shader: CPU potentials are shifted by E·origin to match.
+    let MapShown {
+        field: f,
+        t0,
+        b_ref,
+        q,
+        m,
+        shift,
+        ..
+    } = map_shown(scn, energy_unit, t);
     let (mut e_u, mut b_u) = (physics::DVec3::ZERO, 0.0);
     for ext in &f.external {
         let s = ext.sample(physics::DVec3::ZERO, 0.0);
@@ -489,7 +601,6 @@ pub fn params(
         b_u += s.b.z;
     }
     let origin = scn.x0;
-    let shift = e_u.dot(origin);
     let energy_at = |x: physics::DVec3, qx: f64, mx: f64| {
         let s = f.sample(x, t);
         qx * (s.phi + shift) - mx * s.b.z
@@ -1290,22 +1401,8 @@ pub(crate) mod tests {
     /// crowd closer than 4 pixels the shader fades them out, and only the colour counts.
     fn shows(k32: &dyn Fn(f64, f64) -> f64, k64: &dyn Fn(f64, f64) -> f64, x: f64, y: f64) -> f64 {
         const PIXEL: f64 = 0.01;
-        let (a32, a64) = (k32(x, y), k64(x, y));
-        let colour = (libm::tanh(a32 / 6.0) - libm::tanh(a64 / 6.0)).abs() / 2e-3;
-        let (dx32, dx64) = (k32(x + PIXEL, y) - a32, k64(x + PIXEL, y) - a64);
-        let (dy32, dy64) = (k32(x, y + PIXEL) - a32, k64(x, y + PIXEL) - a64);
-        let fw = dx64.abs() + dy64.abs();
-        if fw > 0.25 || !fw.is_finite() {
-            return colour;
-        }
-        let noise = (dx32 - dx64).abs() + (dy32 - dy64).abs();
-        let reach = (a32 - a64).abs() + noise + 2.0 * fw;
-        if (a64 - libm::round(a64)).abs() > reach {
-            return colour;
-        }
-        let shift = (a32 - a64).abs() / (fw + 1e-3);
-        let speckle = noise / (0.5 * fw + 1e-3);
-        colour.max(shift).max(speckle)
+        let at = |k: &dyn Fn(f64, f64) -> f64| [k(x, y), k(x + PIXEL, y), k(x, y + PIXEL)];
+        super::shows_at(at(k32), at(k64), false, 0.0)
     }
 
     /// One flight's potential and magnetic maps at flight time `t` against its f64 field,

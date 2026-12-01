@@ -214,6 +214,8 @@ pub struct Game {
     /// The particle level's map changes in time (a circuit's electrodes or coils, a ramped
     /// coil): it is redrawn at the flight time shown.
     pub map_in_time: bool,
+    /// What the particle level's map drew, in f64 (the map audit's reference).
+    pub map_shown: Option<potential::MapShown>,
     pub field_lines: Vec<DrawnFieldLine>,
     /// Distance between neighbouring field lines, in cells.
     pub field_line_spacing: f64,
@@ -467,6 +469,7 @@ impl Game {
             em_units: (0, 0.0, 0.0),
             map_key: (0, 0, 0, false, None, false, 0, (0, 0)),
             map_in_time: false,
+            map_shown: None,
             field_lines: Vec::new(),
             field_line_spacing: 1.5,
             field_line_opacity: 0.2,
@@ -913,7 +916,7 @@ fn main() {
                 .before(radiation::update)
                 .before(draw::draw),
         )
-        .add_systems(Update, (dev_timing, audit::dev_audit))
+        .add_systems(Update, (dev_timing, audit::dev_audit, audit::dev_map_audit))
         .add_systems(Update, radiation::update.after(animate).before(draw::draw))
         .run();
 }

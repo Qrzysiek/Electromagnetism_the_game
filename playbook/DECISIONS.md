@@ -448,6 +448,12 @@ For an interactive simulation or educational game (this project's levels):
     full check is made cheap without changing its verdict (here: a pixel within a step of
     its centre's expected colour passes, so the footprint around it is evaluated only for
     the others), not thinned.
+  - A readback compares the GPU's value at a pixel with a reference at the pixel's centre,
+    but the rasterizer snaps vertices to a sub-pixel grid (1/256 of a pixel with 8 bits),
+    so the GPU samples up to half a grid step away; where a colour crosses its range within
+    a fraction of a pixel, that alone is several colour steps. Hence: compute the
+    reference's position exactly (an f32 unprojection was itself 2e-3 of a pixel off) and
+    accept the reference anywhere within the rasterizer's offset, no further.
 - **Alternatives:** a growing list of specific rules, one per failure (each catches its
   instance and little else, and the list hides the principle); leaving displays out of
   validation ("visual only": how the map bug lived).
