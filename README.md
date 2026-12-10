@@ -174,3 +174,12 @@ Antennas are small oscillating electric dipoles in the plane. They run at the le
 ## Disturbances
 
 Some levels have fields from outside the arena: a stray field that is sometimes switched on, mains hum at different phases, the Earth's field for different orientations. Every shot is flown under every listed disturbance, and the setup must work for all of them. The panel lists the disturbances with their status. Selecting one shows its flight in detail and draws it brightest; the other flights of the shot are drawn fainter, as a bundle. The potential map and the field lines show the level's own sources only. In the sandbox, disturbances are edited in the "Disturbances" section.
+
+## License
+
+The code, the levels and the documents may be used under either of
+
+- the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), or
+- the MIT license ([LICENSE-MIT](LICENSE-MIT)),
+
+at your option (the workspace's `Cargo.toml` declares the same: `MIT OR Apache-2.0`). Both allow copying, changing and redistributing the work, also inside other projects, on the condition that copies keep the copyright notice: an acknowledgement of where the work comes from. A credit such as "based on Electromagnetism the game by Qrzysiek (https://github.com/Qrzysiek/Electromagnetism_the_game)" is appreciated.
